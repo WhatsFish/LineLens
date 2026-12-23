@@ -12,7 +12,7 @@ internal static class OutlinedCheck
     {
         const int width = 1280, height = 720;
         const string sentence = "We can still get there before the rain.";
-        foreach (var background in new[] { "bright", "mixed", "slope" })
+        foreach (var background in new[] { "bright", "mixed", "slope", "stripes" })
         foreach (var expected in new[] { sentence, "" })
         {
             var scene = new DrawingVisual();
@@ -32,6 +32,13 @@ internal static class OutlinedCheck
                     dc.PushTransform(new RotateTransform(-3, 500, 625));
                     dc.DrawRectangle(Brushes.LightGray, null, new Rect(0, 570, 1000, 55));
                     dc.Pop();
+                }
+                if (background == "stripes")
+                {
+                    dc.DrawRectangle(Brushes.Gray, null, new Rect(0, 0, 1000, 670));
+                    var highlight = new LinearGradientBrush(Colors.LightGray, Colors.WhiteSmoke, 90);
+                    for (int y = 496; y < 668; y += 40)
+                        dc.DrawRectangle(highlight, null, new Rect(0, y, 1000, 12));
                 }
                 dc.DrawRectangle(Brushes.Black, null, new Rect(1000, 0, 280, height));
                 dc.DrawRectangle(Brushes.Black, null, new Rect(0, 670, width, 50));
@@ -61,6 +68,6 @@ internal static class OutlinedCheck
             var result = await SystemOcr.ReadAsync(image, "", web: false);
             if (result != expected) throw new InvalidOperationException($"Outlined caption ({background}): <{result}> instead of <{expected}>");
         }
-        Console.WriteLine("PASS outlined bilingual subtitles on bright, mixed and sloping backgrounds, playlist and player controls");
+        Console.WriteLine("PASS outlined bilingual subtitles on bright, mixed, sloping and striped backgrounds, playlist and player controls");
     }
 }

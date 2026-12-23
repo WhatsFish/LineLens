@@ -39,10 +39,10 @@ internal static class SystemOcr
         foreach (var row in rows)
         {
             var ink = Contrast(row.Box, pixels, offset, width, height);
-            if (ink is Ink.DarkBackground or Ink.Mixed) captions.Add(row);
+            if (ink is Ink.DarkBackground or Ink.Mixed || (!web && ink == Ink.MixedOutline)) captions.Add(row);
             if (row.X / width is > 0.25 and < 0.68 && row.Box.Height >= height * 0.033)
             {
-                if (ink == Ink.Glare || (ink == Ink.Outline && retry == Ink.None)) retry = ink;
+                if (ink >= Ink.Outline && ink > retry) retry = ink;
                 if (ink == Ink.Mixed) mixed.Union(row.Box);
             }
         }
@@ -65,14 +65,16 @@ internal static class SystemOcr
         foreach (var row in await RecognizeAsync(english, enhanced, cancellation, source))
         {
             var ink = Contrast(row.Box, pixels, retryOffset, width, retryHeight);
-            if (ink is Ink.Mixed or Ink.Outline or Ink.Glare)
+            if (ink is Ink.Mixed or Ink.Outline or Ink.MixedOutline or Ink.Glare)
                 recovered.Add(row with { Outlined = ink != Ink.Mixed });
         }
         await RemoveChineseAsync(recovered, enhanced, cancellation);
         var text = Subtitles.Select(recovered.Select(row => row with { Box = Rect.Offset(row.Box, 0, top) }),
             width, height, title);
-        // Don't replace a longer first reading with a fragment from the retry.
-        return text.Length < original.Length * 0.8 ? original : text;
+        // A retry can lose punctuation or clip the end without correcting any of the original text.
+        if (text.Length < original.Length * 0.8 || original.StartsWith(text, StringComparison.Ordinal))
+            return original;
+        return text;
     }
 
     private static SoftwareBitmap Enhance(ReadOnlySpan<byte> source, int width, int height, Ink retry)
@@ -154,11 +156,12 @@ internal static class SystemOcr
         return matches >= Math.Max(1, (bottom - top) / 3);
     }
 
-    private enum Ink { None, DarkBackground, Mixed, Outline, Glare }
+    // Outlined variants are ordered by retry priority when several rows share a band.
+    private enum Ink { None, DarkBackground, Mixed, Outline, MixedOutline, Glare }
 
     private static Ink Contrast(Rect box, byte[] pixels, int offset, int width, int height)
     {
-        int dark = 0, bright = 0, edged = 0, midtones = 0, white = 0, outlined = 0, count = 0;
+        int dark = 0, bright = 0, edged = 0, midtones = 0, white = 0, outlined = 0, maskInk = 0, count = 0;
         for (int y = Math.Max(0, (int)box.Top); y < Math.Min(height, box.Bottom); y++)
         for (int x = Math.Max(0, (int)box.Left); x < Math.Min(width, box.Right); x++)
         {
@@ -166,6 +169,7 @@ internal static class SystemOcr
             int value = pixels[i];
             if (value < 110) dark++;
             if (value > 195) bright++;
+            if (OutlineMask[value] == 0) maskInk++;
             if (value > 240) white++;
             if (value >= 85 && x >= 2 && x < width - 2 && y >= 2 && y < height - 2)
             {
@@ -181,8 +185,10 @@ internal static class SystemOcr
         if (bright > count * 0.025 && dark > count * 0.41)
             return midtones > count * 0.01 && midtones < count * 0.3 ? Ink.Mixed : Ink.DarkBackground;
 
-        // A pale surface can itself exceed the bright threshold. Check the white stroke cores separately.
-        if (bright > count * 0.3 && outlined > count * 0.04 && outlined > white * 0.4) return Ink.Glare;
+        // Isolate white cores only if most of the row would be ink in the outline mask.
+        // On intermittent highlights, keep the antialiased strokes instead.
+        if (bright > count * 0.3 && outlined > count * 0.04 && outlined > white * 0.4)
+            return maskInk > count / 2 ? Ink.Glare : Ink.MixedOutline;
         return edged > count * 0.04 && edged > bright * 0.4 ? Ink.Outline : Ink.None;
     }
 }
