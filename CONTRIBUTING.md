@@ -13,6 +13,8 @@
 
 涉及系统权限、浮窗或模型调用的变更，请在本机验证一个视频窗口、一次指定查词、停止跟看和取消操作。CI 不需要账号、API Key 或录屏权限。
 
+开发阶段暂不在 PR 或推送到 `main` 时自动运行 macOS CI，以本地检查为主。需要远程验证时，在 Actions → macOS CI → Run workflow 选择分支，或运行 `gh workflow run build.yml --ref main`。手动运行不会发布。恢复自动检查时，在 `.github/workflows/build.yml` 的 `on` 下恢复 `pull_request:`，在 `push` 下恢复 `branches: [main]`，保留现有标签和手动触发器。
+
 ## 更新素材
 
 官网首屏与 README 共用 `docs/assets/scene.jpg`。替换实拍图时同步更新 `docs/index.html` 的宽高、台词和说明，以及 README 中的例句。该图由用户提供，剧集画面归原权利人所有，独立于 MIT 源码许可。
@@ -22,7 +24,7 @@
 ## 发预览版
 
 1. 更新 `Info.plist` 中的版本号及递增的构建号，并在 `CHANGELOG.md` 顶部新增同版本的 `## x.y.z` 小节。公开发布说明直接取该小节，需写清安装包签名状态。
-2. 合并到 `main` 后检查 macOS CI。确认将要发布的提交和更新记录，运行 `python3 scripts/release.py` 预览正文。
+2. 合并到 `main` 后，确认将要发布的提交和更新记录，运行 `python3 scripts/release.py` 预览正文。推送 `v*` 标签仍会自动运行 macOS CI，只有 `verify` 通过后才会发布预览版。
 3. 在该提交上运行以下命令。CI 会校验版本、测试、打包、重新核对校验和，并发布标为预览的 GitHub Release。失败时先检查 Actions，已有版本请用新版本号修正。
 
 ```bash

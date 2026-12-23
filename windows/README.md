@@ -1,0 +1,87 @@
+# LineLens for Windows · 单句精读原型
+
+双击 **`windows\run.cmd`**。脚本会启动 .NET 构建并等待应用退出，首次还原 Windows SDK 引用需要联网。
+
+1. **只试本机识别**：点「打开示例」→「识别字幕」，应读出 **We decided to call it a day.**。也可在下拉框选择播放器或浏览器窗口后点「识别字幕」。即使已经配置模型，这个按钮也不会发送文字。
+2. **启用精读**：已有设置会继续使用。首次启动会在后台查找本机 Magpie。看到「Magpie · 模型 ID」即可使用；若连接失败，请启动 Magpie，在「模型设置」中刷新列表、选择或手填模型，再点「保存并启用」。也可直接粘贴或修正英文台词，点「AI 精读」提交。
+3. **从视频取句**：让视频窗口位于前台，暂停在英文字幕处，按窗口上方显示的组合键。默认 **Ctrl+Alt+L**，冲突时自动改用 **Shift+Ctrl+Alt+L**，均被占用时仍可手动选窗。模型就绪后，热键会自动发送本次识别出的原句；没有可用设置时只识别。热键不会捕获 LineLens 自己的窗口，内置示例请用第 1 步。
+4. 浮窗中点「取消」可终止等待，按 **Esc** 会取消操作、最小化浮窗并尝试返回视频。已发出的文字无法撤回，服务可能仍计费。关闭主窗口退出并释放热键。
+
+## 模型与隐私
+
+**Magpie**：没有保存配置时，启动仅匿名请求 `http://127.0.0.1:3425/v1/models`，不使用代理、其他工具的凭据或重定向。优先选 `copilot/gpt-4.1`，若未列出则从返回列表中排除常见非文本模型，优先其他 `copilot/gpt-` 模型。自动选择只在本次运行有效，不覆盖已保存的选择。离线时仍可识别。需要鉴权时，在「模型设置」选择 Magpie、输入 API Key 并刷新；也可以手填模型。Magpie 只允许回环地址，默认使用流式 Responses，兼容 JSON 回答，也可选 Chat Completions。
+
+OpenAI 使用 `https://api.openai.com/v1` 的 Responses 接口；DeepSeek 使用 `https://api.deepseek.com` 的 Chat Completions 接口。自定义兼容服务可选这两种协议，填基础地址（例如 `http://127.0.0.1:8080/v1`），不要附带 `/responses` 或 `/chat/completions`。仅本机地址允许 HTTP；远程地址须用 HTTPS。兼容服务若不需要鉴权，密钥可留空。手动刷新列表使用当前地址和输入的密钥，不发送台词。请求不跟随重定向。
+
+保存不发请求。一次只保存一组配置，含密钥的配置由 Windows DPAPI 按当前用户加密，写入 `%LOCALAPPDATA%\LineLens\model.dat`，在「模型设置」中可清除。清除后本次运行仅本地识别，下次启动会重新发现 Magpie。更换服务或编辑地址会清空密钥输入框。**模型就绪后，按取句快捷键或点「AI 精读」会把当前原句、精读提示和模型 ID 发给所选服务**，不发送窗口标题、截图或历史。若想先确认 OCR 文字，请先用「识别字幕」。本阶段不跟看、不保存历史。
+
+## 工作范围
+
+- 打开下拉框才列出窗口标题和句柄，不抓取缩略图。每次用 Windows Graphics Capture 截取所选窗口或按热键时的前台窗口的一帧，不回退到桌面。画面只在内存中处理。切换标签、标题改变或窗口最小化后，请还原并重新选择。
+- 普通播放器读取窗口底部 39%，寻找居中的一至两行英文。浏览器（Chrome、Edge、Firefox、Brave、Opera、Vivaldi）改读下方 80%，同时考虑居中播放和左侧播放、右侧推荐的布局；根据窗口标题、文字位置和常见控件名排除页面干扰，不读取网页 DOM。
+- 使用系统 `en-US` OCR，优先浅色深底字幕。普通播放器遇到描边字或首轮没有字幕时会提取亮字重读，并用原始像素验证暗色描边，兼顾因播放列表而偏左的字幕。装有 `zh-Hans-CN` 时，额外用中文 OCR 排除主要由汉字构成的重叠行。中英文在同一行时可能整行被排除。窗口太小、非典型页面布局、低对比度、受保护内容都可能漏读或误读。空结果不等于确认受保护。
+- 这是未打包的开发验证，不是发行版。这里实测可以调用系统 OCR，但[微软仅正式支持具有包身份的桌面应用使用 Windows.Media.Ocr](https://learn.microsoft.com/uwp/api/windows.media.ocr)。正式分发前需验证带包身份的安装和运行，或替换 `SystemOcr`；捕获和 `Subtitles` 筛选可独立保留。
+
+## 在另一台开发机上准备
+
+Windows 11 22H2 或更新版本、x64、可用的交互式桌面、英语（美国）OCR，建议同时安装简体中文 OCR。已有 .NET 10 SDK 可直接启动。若没有，在 PowerShell 中按以下步骤将微软原版 SDK 安装到当前用户目录；不修改系统 PATH、执行策略或证书。
+
+```powershell
+$sdk = "$env:LOCALAPPDATA\LineLens\dotnet"
+$zip = "$env:TEMP\LineLens-dotnet-sdk-10.0.405-win-x64.zip"
+if ((Test-Path $sdk) -or (Test-Path $zip)) { throw 'SDK directory or download already exists' }
+curl.exe --fail --location https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-win-x64.zip -o $zip
+if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+if ((Get-FileHash $zip -Algorithm SHA512).Hash -ne '0f6f74b00a3a610520f722ae54ef00fdd5039df797eae23f42ed705a0d7d156759ca4aedbf888f5039d60d75e9a547e330e03e3f73a567a06c519fb09237c282') { throw 'SHA512 mismatch' }
+New-Item -ItemType Directory -Path $sdk -ErrorAction Stop | Out-Null
+tar.exe -xf $zip -C $sdk
+if ($LASTEXITCODE -ne 0) { throw 'Extraction failed' }
+Remove-Item -LiteralPath $zip
+```
+
+## 复现检查
+
+在仓库根目录的 PowerShell 中依次运行。首次构建后，各项检查都可以离线运行，不需要账号、用户视频或 API Key。最后两项需要相应浏览器和可见的交互式桌面。
+
+```powershell
+$sdk = "$env:LOCALAPPDATA\LineLens\dotnet"
+if (Test-Path "$sdk\dotnet.exe") {
+    $env:DOTNET_ROOT = $sdk
+    $env:PATH = "$sdk;$env:PATH"
+}
+$env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
+$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+dotnet build .\windows\Checks -c Release
+dotnet run --project .\windows\Checks -c Release --no-build
+dotnet run --project .\windows\Checks -c Release --no-build -- --live
+dotnet run --project .\windows\Checks -c Release --no-build -- --video
+dotnet run --project .\windows\Checks -c Release --no-build -- --magpie
+dotnet run --project .\windows\Checks -c Release --no-build -- --study
+dotnet run --project .\windows\Checks -c Release --no-build -- --browser chrome
+dotnet run --project .\windows\Checks -c Release --no-build -- --browser edge
+```
+
+不带参数只测文本、布局与服务地址规则。`--live` 只捕获检查程序自己的窗口，覆盖单行、双行、中英上下两种排列、纯中文、空白、播放器控件、主界面示例和窗口改名/关闭；可追加一个不存在的 PNG 路径保存主界面截图。`--video` 用系统媒体组件把两张自制字幕图编码成 8 秒 720p H.264 MP4，在 WPF 播放中两次截帧，结束后清理临时素材。
+
+`--live` 另含自制浅色背景、双语描边字幕、右侧列表和无字幕对照。可选 `--image <本机图片路径> "<预期英文>"` 只在内存中逐字符比对，不输出图片或识别文字；不要提交私人样本。
+
+`--magpie` 使用回环模拟服务检查自动发现、列表选择、密钥隔离、失败恢复、SSE 正文和完成事件、取消、截断及 JSON 回退。要单独验证本机已运行的 Magpie，可用 `--discover`，它只对上述固定本机地址获取模型列表，不生成内容。
+
+`--study` 请先退出运行中的 LineLens，单独运行检查，期间不要切换窗口或按键。检查使用独立测试窗口、临时 DPAPI 文件、随机测试值和只监听回环地址的本地模拟服务，不读取实际配置。它在确认测试窗口获得前台后模拟取句按键和 Esc；可追加一个不存在的 PNG 路径保存模拟精读结果。
+
+本机实测 Magpie 列表返回 19 个模型，应用自动选中 `copilot/gpt-4.1`。默认组合键被系统拒绝（1409），自动启用的备用键完成了前台捕获 → OCR → 本机模拟请求 → 中文浮窗 → Esc 返回，以及重新注册后自动选择模拟 Magpie 并流式精读。另覆盖双键冲突与手动输入、密钥加密、编辑后提交、取消、迟到结果、401/429、拒绝重定向、损坏的 JSON 和两种响应协议。**没有使用真实密钥或调用线上模型生成内容**，不能据此判断模型讲解质量或费用。
+
+本机记录：Windows 11 x64（26200）、.NET SDK 10.0.405、英文和简中 OCR。上述检查通过；一次 946 × 573 的播放窗口实测如下。耗时为单次截帧和 OCR（含筛选），不是性能承诺。
+
+| 播放位置 | 识别结果 | 截帧 | OCR |
+| --- | --- | ---: | ---: |
+| 1.04 s | See you tomorrow. | 175 ms | 49 ms |
+| 5.05 s | We decided to call it a day. | 62 ms | 33 ms |
+
+### 浏览器左侧播放器
+
+`--browser` 在新建的临时访客配置中打开本地 HTML，使用回环代理和阻止域名解析的启动参数。页面左侧播放器占视口宽度的 62%，下方是标题和订阅按钮，右侧是推荐栏。自制 MP4 前 4 秒有两行英文，后 4 秒没有字幕。测试根据已呈现的视频帧更新页面标题，只捕获进程 ID 和随机标题标记均匹配的测试窗口。结束后关闭该实例并清理临时目录。
+
+本机 Chrome 159.0.8154.113 和 Edge 159.0.4402.78 均捕获到 1246 × 983 的窗口。改动前两者都漏掉双行，空白段均返回空；改动后都读出 `We decided to call it a day.`，空白段仍为空，未混入页面标题、订阅按钮或推荐文字。
+
+只验证了上述本地页面和 WPF 播放器，未验证真实流媒体网站、其他浏览器、受保护视频、多显示器缩放、其他机器或 MSIX 安装。

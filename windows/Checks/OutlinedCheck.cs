@@ -1,0 +1,51 @@
+using System.Globalization;
+using System.Runtime.InteropServices.WindowsRuntime;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using LineLens;
+using Windows.Graphics.Imaging;
+
+internal static class OutlinedCheck
+{
+    public static async Task RunAsync()
+    {
+        const int width = 1280, height = 720;
+        const string sentence = "We can still get there before the rain.";
+        foreach (var expected in new[] { sentence, "" })
+        {
+            var scene = new DrawingVisual();
+            using (var dc = scene.RenderOpen())
+            {
+                dc.DrawRectangle(Brushes.LightSteelBlue, null, new Rect(0, 0, width, height));
+                dc.DrawRectangle(Brushes.Black, null, new Rect(1000, 0, 280, height));
+                dc.DrawRectangle(Brushes.Black, null, new Rect(0, 670, width, 50));
+                Draw("More from this album", 1140, 510, 19);
+                Draw("Settings", 500, 695, 18);
+                if (expected.Length > 0)
+                {
+                    Draw("我们还能赶在下雨前到达。", 500, 570, 32);
+                    Draw(sentence, 500, 614, 26);
+                }
+
+                void Draw(string value, int x, int y, int size)
+                {
+                    var text = new FormattedText(value, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                        new Typeface("Segoe UI, Microsoft YaHei UI"), size, Brushes.White, 1);
+                    var glyphs = text.BuildGeometry(new Point(x - text.Width / 2, y - text.Height / 2));
+                    dc.DrawGeometry(null, new Pen(Brushes.Black, 4), glyphs);
+                    dc.DrawGeometry(Brushes.White, null, glyphs);
+                }
+            }
+            var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(scene);
+            var pixels = new byte[width * height * 4];
+            bitmap.CopyPixels(pixels, width * 4, 0);
+            using var image = SoftwareBitmap.CreateCopyFromBuffer(pixels.AsBuffer(), BitmapPixelFormat.Bgra8,
+                width, height, BitmapAlphaMode.Ignore);
+            var result = await SystemOcr.ReadAsync(image, "", web: false);
+            if (result != expected) throw new InvalidOperationException($"Outlined caption: <{result}> instead of <{expected}>");
+        }
+        Console.WriteLine("PASS outlined bilingual subtitle on bright scene, playlist and player controls");
+    }
+}

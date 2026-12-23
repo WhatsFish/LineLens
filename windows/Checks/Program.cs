@@ -1,0 +1,161 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using LineLens;
+using Windows.Graphics.Imaging;
+
+internal static class Program
+{
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        if (args is ["--source"])
+            return new Application().Run(new SampleWindow { ShowActivated = true, Title = "LineLens · 本地测试视频" });
+
+        CheckRules();
+        StudyCheck.CheckAddresses();
+        if (args.Length == 0) return 0;
+        if (args is not (["--live"] or ["--live", _] or ["--video"] or ["--browser", "chrome" or "edge"]
+            or ["--study"] or ["--study", _] or ["--image", _, _] or ["--magpie"] or ["--discover"]))
+        {
+            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --magpie | --discover]");
+            return 2;
+        }
+
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        Task? run = null;
+        app.Startup += (_, _) =>
+        {
+            run = args[0] switch
+            {
+                "--video" => VideoCheck.PlayAsync(),
+                "--browser" => BrowserCheck.PlayAsync(args[1]),
+                "--study" => StudyCheck.RunAsync(args.ElementAtOrDefault(1)),
+                "--image" => CheckImageAsync(args[1], args[2]),
+                "--magpie" => StudyCheck.CheckMagpieAsync(),
+                "--discover" => StudyCheck.CheckDiscoveryAsync(),
+                _ => CheckWindowsAsync(args.ElementAtOrDefault(1))
+            };
+            run.ContinueWith(_ => app.Shutdown(), TaskScheduler.FromCurrentSynchronizationContext());
+        };
+        app.Run();
+        run!.GetAwaiter().GetResult();
+        return 0;
+    }
+
+    private static void Expect(string expected, string actual)
+    {
+        if (actual != expected)
+            throw new InvalidOperationException($"Expected <{expected}>, got <{actual}>.");
+    }
+
+    private static async Task CheckImageAsync(string path, string expected)
+    {
+        using var input = File.OpenRead(path);
+        using var stream = input.AsRandomAccessStream();
+        var decoder = await BitmapDecoder.CreateAsync(stream);
+        using var image = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore);
+        var actual = await SystemOcr.ReadAsync(image, "", web: false);
+        if (actual != expected)
+            throw new InvalidOperationException($"Caption mismatch: expected {expected.Length} characters; got {actual.Length}.");
+        Console.WriteLine($"PASS local image {image.PixelWidth}x{image.PixelHeight}: exact caption ({actual.Length} characters)");
+    }
+
+    private static void CheckRules()
+    {
+        Expect("", Subtitles.EnglishRow("感觉就像是从瓶底爬出来"));
+        Expect("Doesn't help much.", Subtitles.EnglishRow("‡ž‡ùAJıðŁÆÎ1†4#ÉJ Doesn't help much."));
+        Expect("tens of thousands", Subtitles.EnglishRow("tens ¿of thousands"));
+        Expect("", Subtitles.EnglishRow("01:24 / 23:04"));
+        static Row Line(string text, int y, int x = 400) => new(text, new Rect(x, y, 200, 24));
+        static string Read(params Row[] rows) => Subtitles.Select(rows, 1000, 200, "A walk in the park - Browser");
+        Expect("We decided to call it a day.", Read(Line("it a day.", 96), Line("We decided to call", 58),
+            Line("今天就到这里。", 134), Line("Settings", 162), Line("Watermark", 12, 10)));
+        Expect("", Read(Line("Subscribe", 165), Line("A walk in the park", 130), Line("App | Video", 90)));
+        Expect("Turn around!", Read(Line("Turn around!", 130), Line("Other words", 10)));
+        Expect("Save me!", Read(Line("Save me!", 130)));
+        Row[] page = [Line("A walk in the park", 540, 230), Line("Subscribe", 600, 230), Line("Up next", 310, 720)];
+        static string Web(params Row[] rows) => Subtitles.Select(rows, 1000, 800, "A walk in the park - Browser", web: true);
+        Expect("", Web(page));
+        Expect("We decided to call it a day.", Web([.. page, Line("it a day.", 320, 230), Line("We decided to call", 280, 230)]));
+        Expect("See you tomorrow.", Web(Line("See you tomorrow.", 635)));
+        Expect("", Read(Line("Off center", 130, 230)));
+        Console.WriteLine("PASS offline: cleanup, geometry, ordering, controls, page title and browser layout");
+    }
+
+    internal static VideoWindow Target(Window window) =>
+        VideoWindow.Describe(new WindowInteropHelper(window).Handle)
+            ?? throw new InvalidOperationException("Test window unavailable.");
+
+    internal static async Task CheckFrameAsync(Window window, string name, string expected) =>
+        Expect(expected, await ReadFrameAsync(Target(window), name));
+
+    internal static async Task<string> ReadFrameAsync(VideoWindow target, string name)
+    {
+        var timer = Stopwatch.StartNew();
+        using var image = await WindowCapture.SnapshotAsync(target);
+        long capture = timer.ElapsedMilliseconds;
+        var result = await SystemOcr.ReadAsync(image, target);
+        Console.WriteLine($"{name} {image.PixelWidth}x{image.PixelHeight}: <{result}> " +
+            $"(WGC {capture} ms, OCR {timer.ElapsedMilliseconds - capture} ms)");
+        return result;
+    }
+
+    private static async Task CheckWindowsAsync(string? screenshot)
+    {
+        var sample = new SampleWindow();
+        sample.Show();
+        foreach (var (name, text, expected) in new[]
+        {
+            ("single", "See you tomorrow.", "See you tomorrow."),
+            ("two lines", "We decided to call\nit a day.", "We decided to call it a day."),
+            ("bilingual", "See you tomorrow.\n明天见。", "See you tomorrow."),
+            ("Chinese above", "明天见。\nSee you tomorrow.", "See you tomorrow."),
+            ("Chinese only", "感觉就像是从瓶底爬出来", ""),
+            ("blank", "", ""),
+            ("player controls", "Settings", "")
+        })
+        {
+            sample.Captions.Text = text;
+            await Task.Delay(350);
+            await CheckFrameAsync(sample, name, expected);
+        }
+
+        sample.Close();
+        await OutlinedCheck.RunAsync();
+        var store = new SettingsStore(Path.Combine(Path.GetTempPath(), $"LineLens-{Guid.NewGuid():N}.dat"));
+        var main = new MainWindow(store, null);
+        main.Show();
+        if (main.Capture.IsEnabled) throw new InvalidOperationException("No window should be preselected.");
+        main.Sample.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Task.Delay(450);
+        await main.ReadCaptionAsync();
+        Console.WriteLine($"UI: {main.Result.Text} ({main.Status.Text})");
+        Expect("We decided to call it a day.", main.Result.Text);
+        if (screenshot != null) await ScreenshotAsync(main, screenshot);
+        var selected = Application.Current.Windows.OfType<SampleWindow>().Single();
+        selected.Title = "Changed test window";
+        await main.ReadCaptionAsync();
+        Expect("", main.Result.Text);
+        if (!main.Status.Text.Contains("重新选择")) throw new InvalidOperationException(main.Status.Text);
+        selected.Close();
+        await main.ReadCaptionAsync();
+        if (!main.Status.Text.Contains("重新选择")) throw new InvalidOperationException(main.Status.Text);
+        Console.WriteLine("PASS changed/closed window: cleared result and requested reselection");
+        main.Close();
+        Console.WriteLine("PASS live: selected-window capture, OCR and WPF sample");
+    }
+
+    internal static async Task ScreenshotAsync(MainWindow main, string path)
+    {
+        await Task.Delay(350);
+        using var image = await WindowCapture.SnapshotAsync(Target(main));
+        using var output = File.Open(path, FileMode.CreateNew, FileAccess.ReadWrite);
+        using var stream = output.AsRandomAccessStream();
+        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
+        encoder.SetSoftwareBitmap(image);
+        await encoder.FlushAsync();
+    }
+}
