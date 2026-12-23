@@ -4,6 +4,11 @@ using System.Text;
 
 namespace LineLens;
 
+internal sealed class TargetUnavailableException(string message, bool closed = false) : InvalidOperationException(message)
+{
+    public bool Closed { get; } = closed;
+}
+
 internal sealed record VideoWindow(nint Handle, uint ProcessId, string Title)
 {
     public override string ToString() => $"{Title}  ·  {Handle:X}";
@@ -61,8 +66,13 @@ internal sealed record VideoWindow(nint Handle, uint ProcessId, string Title)
 
     public void Validate()
     {
-        if (Describe(Handle) != this)
-            throw new InvalidOperationException("窗口已关闭、最小化或标题已更改。请还原并重新选择。");
+        if (GetWindowThreadProcessId(Handle, out uint pid) == 0 || pid != ProcessId)
+            throw new TargetUnavailableException("窗口已关闭，请重新选择。", closed: true);
+        var current = Describe(Handle);
+        if (current == null)
+            throw new TargetUnavailableException("等待窗口恢复，或重新选择。");
+        if (current != this)
+            throw new TargetUnavailableException("标题已更改，请切回原视频或重新选择。");
     }
 
     private delegate bool EnumProc(nint hwnd, nint param);

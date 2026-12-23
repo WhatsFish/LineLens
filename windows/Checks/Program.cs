@@ -15,6 +15,7 @@ internal static class Program
             return new Application().Run(new SampleWindow { ShowActivated = true, Title = "LineLens · 本地测试视频" });
 
         CheckRules();
+        FollowCheck.CheckCoreAsync().GetAwaiter().GetResult();
         WordCheck.CheckRules();
         StudyCheck.CheckAddresses();
         if (args.Length == 0) return 0;
