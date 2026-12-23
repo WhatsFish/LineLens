@@ -95,17 +95,17 @@ public partial class MainWindow : Window
             using var image = await WindowCapture.SnapshotAsync(selected);
             stage = "识别英文字幕";
             Status.Text = $"正在{stage}…";
-            var text = await SystemOcr.ReadAsync(image, selected.Title);
+            var text = await SystemOcr.ReadAsync(image, selected);
             Result.Text = text;
             Status.Text = text.Length == 0
-                ? "未找到英文字幕。请检查窗口底部是否有清晰的浅色字幕，或画面是否受保护。"
+                ? "未找到英文字幕。请检查画面中是否有清晰的浅色字幕，或视频是否受保护。"
                 : $"已识别  ·  {timer.ElapsedMilliseconds} ms  ·  可选中文本复制";
         }
         catch (TimeoutException)
         {
             ShowError("捕获超时。请还原窗口并检查画面是否受保护。");
         }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException or UnauthorizedAccessException
+        catch (Exception ex) when (ex is COMException or Win32Exception or InvalidOperationException or UnauthorizedAccessException
                                    or NotSupportedException or ArgumentException)
         {
             ShowError($"{stage}失败：{ex.Message} (0x{ex.HResult:X8})");

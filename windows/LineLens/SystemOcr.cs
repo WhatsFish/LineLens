@@ -8,11 +8,12 @@ namespace LineLens;
 
 internal static class SystemOcr
 {
-    public static async Task<string> ReadAsync(SoftwareBitmap image, string title)
+    public static async Task<string> ReadAsync(SoftwareBitmap image, VideoWindow target)
     {
         var english = OcrEngine.TryCreateFromLanguage(new Language("en-US"))
             ?? throw new InvalidOperationException("无法启动英文 OCR。请检查 Windows 英语（美国）语言包和应用包身份。");
-        int width = image.PixelWidth, height = (int)Math.Ceiling(image.PixelHeight * 0.39);
+        bool web = target.IsBrowser;
+        int width = image.PixelWidth, height = (int)Math.Ceiling(image.PixelHeight * (web ? 0.80 : 0.39));
         if (width > OcrEngine.MaxImageDimension || height > OcrEngine.MaxImageDimension)
             throw new InvalidOperationException("画面超过系统 OCR 尺寸限制，请缩小视频窗口。");
 
@@ -32,7 +33,7 @@ internal static class SystemOcr
             captions.RemoveAll(r => han.Any(h => Math.Abs(h.Y - r.Y) < r.Box.Height * 0.55 &&
                 h.Box.IntersectsWith(r.Box)));
         }
-        return Subtitles.Select(captions, width, height, title);
+        return Subtitles.Select(captions, width, height, target.Title, web);
     }
 
     private static async Task<List<Row>> RecognizeAsync(OcrEngine engine, SoftwareBitmap bitmap)

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -6,6 +7,15 @@ namespace LineLens;
 internal sealed record VideoWindow(nint Handle, uint ProcessId, string Title)
 {
     public override string ToString() => $"{Title}  ·  {Handle:X}";
+
+    public bool IsBrowser
+    {
+        get
+        {
+            using var process = Process.GetProcessById((int)ProcessId);
+            return process.ProcessName.ToLowerInvariant() is "chrome" or "msedge" or "firefox" or "brave" or "opera" or "vivaldi";
+        }
+    }
 
     public static IReadOnlyList<VideoWindow> Available()
     {

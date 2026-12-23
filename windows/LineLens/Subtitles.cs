@@ -41,14 +41,23 @@ internal static class Subtitles
         return words.Count(c => c == ' ') >= 3 && Normalize(title).Contains(words, StringComparison.OrdinalIgnoreCase);
     }
 
-    public static string Select(IEnumerable<Row> rows, int width, int height, string title)
+    public static string Select(IEnumerable<Row> rows, int width, int height, string title, bool web = false)
     {
+        // A recommendation rail shifts the player's center to about one third of the window.
+        double Offset(Row row)
+        {
+            double x = row.X / width, centered = Math.Abs(x - 0.5);
+            return web ? Math.Min(centered, Math.Abs(x - 0.34)) : centered;
+        }
+
+        // Keep the same minimum glyph height (~1.3% of the full frame) in both cropped bands.
+        double minHeight = height * (web ? 0.016 : 0.033);
         var candidates = rows
-            .Where(row => Math.Abs(row.X / width - 0.5) < 0.16 && row.Box.Height >= height * 0.033)
+            .Where(row => Offset(row) < (web ? 0.105 : 0.16) && row.Box.Height >= minHeight)
             .Select(row => row with { Text = EnglishRow(row.Text) })
             .Where(row => row.Text.Length > 0 && !IsPageText(row.Text, title))
             .OrderByDescending(row => Math.Min(row.Box.Height / height, 0.16)
-                + row.Y / height * 0.06 - Math.Abs(row.X / width - 0.5))
+                + row.Y / height * 0.06 - Offset(row))
             .ToArray();
         if (candidates.Length == 0) return "";
 

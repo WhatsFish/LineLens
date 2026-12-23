@@ -13,10 +13,10 @@ internal static class VideoCheck
 {
     private static readonly string[] Lines = ["See you tomorrow.", "We decided to call\nit a day."];
 
-    private static async Task<string> CreateVideoAsync(string folder)
+    internal static async Task<string> CreateVideoAsync(string folder, params string[] lines)
     {
         var composition = new MediaComposition();
-        foreach (var line in Lines)
+        foreach (var line in lines)
         {
             var scene = new Grid { Background = Brushes.MidnightBlue };
             scene.Children.Add(new TextBlock
@@ -52,7 +52,7 @@ internal static class VideoCheck
         var window = new Window { Content = player, Title = "LineLens MP4 check", Width = 960, Height = 580 };
         try
         {
-            var path = await CreateVideoAsync(folder.FullName);
+            var path = await CreateVideoAsync(folder.FullName, Lines);
             window.Show();
             var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             player.MediaOpened += (_, _) => opened.TrySetResult();

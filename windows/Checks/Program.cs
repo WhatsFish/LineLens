@@ -13,9 +13,9 @@ internal static class Program
     {
         CheckRules();
         if (args.Length == 0) return 0;
-        if (args is not (["--live"] or ["--live", _] or ["--video"]))
+        if (args is not (["--live"] or ["--live", _] or ["--video"] or ["--browser", "chrome" or "edge"]))
         {
-            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video]");
+            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video | --browser chrome|edge]");
             return 2;
         }
 
@@ -23,7 +23,12 @@ internal static class Program
         Task? run = null;
         app.Startup += (_, _) =>
         {
-            run = args[0] == "--video" ? VideoCheck.PlayAsync() : CheckWindowsAsync(args.ElementAtOrDefault(1));
+            run = args[0] switch
+            {
+                "--video" => VideoCheck.PlayAsync(),
+                "--browser" => BrowserCheck.PlayAsync(args[1]),
+                _ => CheckWindowsAsync(args.ElementAtOrDefault(1))
+            };
             run.ContinueWith(_ => app.Shutdown(), TaskScheduler.FromCurrentSynchronizationContext());
         };
         app.Run();
@@ -50,23 +55,31 @@ internal static class Program
         Expect("", Read(Line("Subscribe", 165), Line("A walk in the park", 130), Line("App | Video", 90)));
         Expect("Turn around!", Read(Line("Turn around!", 130), Line("Other words", 10)));
         Expect("Save me!", Read(Line("Save me!", 130)));
-        Console.WriteLine("PASS offline: cleanup, geometry, ordering, controls, page title");
+        Row[] page = [Line("A walk in the park", 540, 230), Line("Subscribe", 600, 230), Line("Up next", 310, 720)];
+        static string Web(params Row[] rows) => Subtitles.Select(rows, 1000, 800, "A walk in the park - Browser", web: true);
+        Expect("", Web(page));
+        Expect("We decided to call it a day.", Web([.. page, Line("it a day.", 320, 230), Line("We decided to call", 280, 230)]));
+        Expect("See you tomorrow.", Web(Line("See you tomorrow.", 635)));
+        Expect("", Read(Line("Off center", 130, 230)));
+        Console.WriteLine("PASS offline: cleanup, geometry, ordering, controls, page title and browser layout");
     }
 
     internal static VideoWindow Target(Window window) =>
         VideoWindow.Describe(new WindowInteropHelper(window).Handle)
             ?? throw new InvalidOperationException("Test window unavailable.");
 
-    internal static async Task CheckFrameAsync(Window window, string name, string expected)
+    internal static async Task CheckFrameAsync(Window window, string name, string expected) =>
+        Expect(expected, await ReadFrameAsync(Target(window), name));
+
+    internal static async Task<string> ReadFrameAsync(VideoWindow target, string name)
     {
-        var target = Target(window);
         var timer = Stopwatch.StartNew();
         using var image = await WindowCapture.SnapshotAsync(target);
         long capture = timer.ElapsedMilliseconds;
-        var result = await SystemOcr.ReadAsync(image, target.Title);
+        var result = await SystemOcr.ReadAsync(image, target);
         Console.WriteLine($"{name} {image.PixelWidth}x{image.PixelHeight}: <{result}> " +
             $"(WGC {capture} ms, OCR {timer.ElapsedMilliseconds - capture} ms)");
-        Expect(expected, result);
+        return result;
     }
 
     private static async Task CheckWindowsAsync(string? screenshot)
