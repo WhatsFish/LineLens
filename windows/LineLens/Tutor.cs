@@ -61,14 +61,14 @@ internal static class Tutor
         ids.FirstOrDefault(id => id.StartsWith("copilot/gpt-", StringComparison.OrdinalIgnoreCase)) ?? ids.First();
 
     public static async Task<string> ExplainAsync(ModelSettings settings, string line, CancellationToken cancellation,
-        Action<string>? preview = null, string focus = "")
+        Action<string>? preview = null, string focus = "", string previous = "")
     {
         if (string.IsNullOrWhiteSpace(line)) throw new StudyException("请先输入或识别英文台词。");
         cancellation.ThrowIfCancellationRequested();
         if (focus.Length > 0 && !WordLookup.Candidates(line).Contains(focus))
             throw new StudyException("原句已变化，请重新选择单词。");
         var prompt = focus.Length == 0 ? Prompt : WordLookup.Prompt;
-        var input = prompt + "\n" + JsonSerializer.Serialize(new { current = line, previous = "", focus });
+        var input = prompt + "\n" + JsonSerializer.Serialize(new { current = line, previous, focus });
         string model = settings.Model;
         bool stream = settings.Provider == Provider.Magpie && !settings.Chat;
         var body = settings.Chat

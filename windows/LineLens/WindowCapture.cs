@@ -9,6 +9,28 @@ namespace LineLens;
 
 internal static class WindowCapture
 {
+    private static readonly SemaphoreSlim CaptionSlot = new(1);
+
+    public static async Task<string> ReadCaptionAsync(VideoWindow target, CancellationToken cancellation)
+    {
+        // One-off reads and following share the same capture/OCR slot, never the same frame.
+        await CaptionSlot.WaitAsync(cancellation);
+        try
+        {
+            var text = await Task.Run(async () =>
+            {
+                target.Validate();
+                using var image = await SnapshotAsync(target, cancellation);
+                cancellation.ThrowIfCancellationRequested();
+                return await SystemOcr.ReadAsync(image, target, cancellation);
+            }, cancellation);
+            cancellation.ThrowIfCancellationRequested();
+            target.Validate();
+            return text;
+        }
+        finally { CaptionSlot.Release(); }
+    }
+
     public static async Task<SoftwareBitmap> SnapshotAsync(VideoWindow target, CancellationToken cancellation = default)
     {
         if (!GraphicsCaptureSession.IsSupported())

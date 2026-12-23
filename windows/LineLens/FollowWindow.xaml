@@ -1,0 +1,58 @@
+<Window x:Class="LineLens.FollowWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="LineLens · 字幕跟看" Icon="/LineLens;component/Icon.png"
+        WindowStyle="ToolWindow" ShowActivated="False" ShowInTaskbar="False" Topmost="True"
+        Width="408" Height="240" MinWidth="344" MinHeight="228"
+        Background="#F4F8F7" Foreground="#183B40" FontSize="14"
+        FontFamily="Segoe UI, Microsoft YaHei UI">
+    <Grid Margin="14,8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition x:Name="LiveArea" Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition x:Name="HistoryArea" Height="0"/>
+        </Grid.RowDefinitions>
+        <DockPanel>
+            <Button DockPanel.Dock="Right" x:Name="Stop" Content="停止跟看" Click="StopOrClose" Padding="10,6"
+                    Background="#FCECE8" Foreground="#933D2F" Margin="10,0,0,0"/>
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock x:Name="Status" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"
+                           Foreground="#176B60" AutomationProperties.LiveSetting="Polite"/>
+                <TextBlock x:Name="SourceLabel" TextTrimming="CharacterEllipsis" Foreground="#526E72" FontSize="12"/>
+            </StackPanel>
+        </DockPanel>
+        <Border Grid.Row="1" x:Name="LiveCard" CornerRadius="8" Background="White" Padding="10,4" Margin="0,6">
+            <TextBlock x:Name="CurrentLine" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center" LineHeight="20" FontSize="16" FontWeight="SemiBold"/>
+        </Border>
+        <DockPanel Grid.Row="2" x:Name="Actions">
+            <Button x:Name="Expand" DockPanel.Dock="Right" Click="ToggleHistory" Padding="10,6"/>
+            <Button x:Name="StudyCurrent" Content="精读当前句" Click="StudyLatest" HorizontalAlignment="Left"
+                    Background="#176B60" Foreground="White" Padding="12,6"/>
+        </DockPanel>
+        <TextBlock Grid.Row="3" x:Name="Hint" Foreground="#526E72" FontSize="12" TextWrapping="Wrap" Margin="0,7,0,0"/>
+        <Grid Grid.Row="4" x:Name="HistoryPanel" Visibility="Collapsed" Margin="0,8,0,0">
+            <ListBox x:Name="HistoryList" BorderThickness="0" Background="Transparent"
+                     HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.VirtualizationMode="Recycling"
+                     AutomationProperties.Name="字幕历史，点击精读">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Button Padding="8,8" Background="White" HorizontalContentAlignment="Stretch"
+                                Click="StudyPrevious" ToolTip="精读此句，附带最多 8 句前文">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Left" Text="{Binding Time, StringFormat={}{0:HH:mm:ss}}"
+                                           Margin="0,2,10,0" FontSize="12" Foreground="#526E72"/>
+                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="15" Foreground="#183B40"/>
+                            </DockPanel>
+                        </Button>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock x:Name="Empty" Foreground="#526E72" Text="还没有识别到英文字幕。"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Grid>
+    </Grid>
+</Window>
