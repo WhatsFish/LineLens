@@ -4,12 +4,21 @@ using System.Text.Json;
 
 namespace LineLens;
 
-internal enum Provider { OpenAI, DeepSeek, Custom }
+// These numeric IDs are persisted in the encrypted settings file.
+internal enum Provider { OpenAI = 0, DeepSeek = 1, Custom = 2, Magpie = 3 }
 
 internal sealed class StudyException(string message) : Exception(message) { }
 
 internal sealed class ModelSettings
 {
+    public const string MagpieAddress = "http://127.0.0.1:3425/v1";
+    public const string DefaultModel = "copilot/gpt-4.1";
+
+    public static ModelSettings Magpie(string model = "", string address = MagpieAddress) => new()
+    {
+        Provider = Provider.Magpie, Address = address, Key = "", Model = model, Chat = false
+    };
+
     public required Provider Provider { get; init; }
     public required string Address { get; init; }
     public required string Model { get; init; }
@@ -20,26 +29,36 @@ internal sealed class ModelSettings
     {
         Provider.OpenAI => "https://api.openai.com/v1",
         Provider.DeepSeek => "https://api.deepseek.com",
+        Provider.Magpie => MagpieAddress,
         Provider.Custom => "",
         _ => throw new StudyException("请选择模型服务。")
     };
 
     public Uri Endpoint()
     {
-        if (Provider != Provider.Custom && Address != DefaultAddress(Provider))
+        if (string.IsNullOrWhiteSpace(Model)) throw new StudyException("请输入模型 ID。");
+        return Route(Chat ? "/chat/completions" : "/responses");
+    }
+
+    public Uri ModelsEndpoint() => Route("/models");
+
+    private Uri Route(string path)
+    {
+        if (Provider is not (Provider.Custom or Provider.Magpie) && Address != DefaultAddress(Provider))
             throw new StudyException("服务地址不匹配。自有地址请选择兼容服务。");
         if (!Uri.TryCreate(Address, UriKind.Absolute, out var uri) || string.IsNullOrEmpty(uri.Host)
             || !string.IsNullOrEmpty(uri.UserInfo) || Address.IndexOfAny(['?', '#', '\\', '@']) >= 0
             || !uri.IsWellFormedOriginalString())
             throw new StudyException("请输入完整的 API 基础地址，不要包含凭据、查询参数或片段。");
         bool local = uri.Host is "localhost" or "127.0.0.1" or "[::1]";
+        if (Provider == Provider.Magpie && !local)
+            throw new StudyException("Magpie 只允许本机地址，远程地址请使用兼容服务。");
         if (uri.Scheme != Uri.UriSchemeHttps && !(uri.Scheme == Uri.UriSchemeHttp && local))
             throw new StudyException("远程服务必须使用 HTTPS。");
-        if (string.IsNullOrWhiteSpace(Model)) throw new StudyException("请输入模型 ID。");
-        if (Key == null || (Provider != Provider.Custom && string.IsNullOrWhiteSpace(Key)))
+        if (Key == null || (Provider is Provider.OpenAI or Provider.DeepSeek && string.IsNullOrWhiteSpace(Key)))
             throw new StudyException("请填写 API Key。");
         if (Key.Any(c => c is < '!' or > '~')) throw new StudyException("API Key 包含空格或无效字符。");
-        return new Uri(uri.AbsoluteUri.TrimEnd('/') + (Chat ? "/chat/completions" : "/responses"));
+        return new Uri(uri.AbsoluteUri.TrimEnd('/') + path);
     }
 }
 

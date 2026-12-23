@@ -24,6 +24,7 @@
             <ComboBoxItem Content="OpenAI"/>
             <ComboBoxItem Content="DeepSeek"/>
             <ComboBoxItem Content="自定义 · OpenAI 兼容服务"/>
+            <ComboBoxItem Content="Magpie · 本机服务"/>
         </ComboBox>
         <TextBlock Text="API 基础地址（不含请求路径）"/>
         <TextBox x:Name="Address" AutomationProperties.Name="API 基础地址"/>
@@ -32,12 +33,16 @@
             <ComboBoxItem Content="Chat Completions"/>
             <ComboBoxItem Content="Responses"/>
         </ComboBox>
-        <TextBlock Text="模型 ID"/>
-        <TextBox x:Name="Model" AutomationProperties.Name="模型 ID"/>
-        <TextBlock Text="API Key（兼容服务可留空）"/>
+        <TextBlock Text="模型 ID（选择或手填）"/>
+        <DockPanel>
+            <Button x:Name="Refresh" DockPanel.Dock="Right" Content="刷新列表" Click="RefreshModels"
+                    Margin="8,5,0,12" Padding="10,5"/>
+            <ComboBox x:Name="Model" IsEditable="True" IsTextSearchEnabled="False" AutomationProperties.Name="模型 ID"/>
+        </DockPanel>
+        <TextBlock Text="API Key（Magpie 和兼容服务可留空）"/>
         <PasswordBox x:Name="Secret" AutomationProperties.Name="API Key" Padding="8,6" Margin="0,5,0,10"/>
         <TextBlock TextWrapping="Wrap" Foreground="#456460" FontSize="13" LineHeight="21"
-                   Text="只保存一组设置，由当前 Windows 用户加密保护。切换服务或修改地址会清空密钥输入框。保存不发请求。"/>
+                   Text="仅保存一组设置，由当前 Windows 用户加密保护。切换服务或修改地址会清空密钥。刷新列表使用当前密钥，不发送台词。"/>
         <TextBlock TextWrapping="Wrap" Foreground="#19665D" Margin="0,8,0,0" LineHeight="22"
                    Text="启用后，取句快捷键将自动发送识别出的原句；点「AI 精读」发送编辑框中的文字。服务可能收费，截图不发送。"/>
         <TextBlock x:Name="Error" Foreground="Firebrick" TextWrapping="Wrap" Margin="0,8"/>

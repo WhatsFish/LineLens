@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
+using LineLens;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -21,6 +22,8 @@ internal sealed class MockTutor : IAsyncDisposable
     public string Key { get; } = Guid.NewGuid().ToString("N");
     public string Address => app.Urls.Single() + "/v1";
     public ConcurrentQueue<string> Lines { get; } = new();
+    public int CatalogRequests;
+    public TaskCompletionSource ContinueStream { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public TaskCompletionSource Aborted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public MockTutor()
@@ -39,13 +42,38 @@ internal sealed class MockTutor : IAsyncDisposable
     private async Task ReplyAsync(HttpContext context)
     {
         var request = context.Request;
-        if (request.Method != "POST" || request.Headers.Authorization != $"Bearer {Key}")
+        if (request.Method == "GET" && request.Path.Value!.EndsWith("/models"))
+        {
+            Interlocked.Increment(ref CatalogRequests);
+            string expected = request.Path == "/v1/gated/models" ? $"Bearer {Key}" : "";
+            if (request.Headers.Authorization.ToString() != expected || request.Path == "/v1/denied/models")
+            {
+                context.Response.StatusCode = 401;
+                return;
+            }
+            if (request.Path == "/v1/redirect/models")
+            {
+                context.Response.Redirect(Address + "/models");
+                return;
+            }
+            string[] ids = request.Path.Value switch
+            {
+                "/v1/empty/models" => [],
+                "/v1/fallback/models" => ["a/embedding", "copilot/gpt-text"],
+                _ => ["another", "another", ModelSettings.DefaultModel]
+            };
+            await context.Response.WriteAsJsonAsync(new { data = ids.Select(id => new { id }) });
+            return;
+        }
+        if (request.Method != "POST")
             throw new InvalidOperationException("Invalid mock authorization or method.");
         using var json = await JsonDocument.ParseAsync(request.Body);
         var body = json.RootElement;
         bool chat = request.Path == "/v1/chat/completions";
-        if ((!chat && request.Path != "/v1/responses") || body.GetProperty("stream").GetBoolean()
-            || body.GetProperty("model").GetString() != "local-mock" || body.EnumerateObject().Count() != 3)
+        bool magpie = body.GetProperty("model").GetString() == ModelSettings.DefaultModel;
+        if ((!chat && request.Path != "/v1/responses") || body.GetProperty("stream").GetBoolean() != magpie
+            || request.Headers.Authorization.ToString() != (magpie ? "" : $"Bearer {Key}")
+            || (!magpie && body.GetProperty("model").GetString() != "local-mock") || body.EnumerateObject().Count() != 3)
             throw new InvalidOperationException("Unexpected endpoint, model or body.");
         string input;
         if (chat)
@@ -83,7 +111,32 @@ internal sealed class MockTutor : IAsyncDisposable
                 return;
         }
         var answer = line == "We decided to call it a day." ? Example : $"模拟译文：{line}";
-        if (chat)
+        if (magpie && line != "JSON.")
+        {
+            context.Response.ContentType = "text/event-stream";
+            async Task Emit(object packet)
+            {
+                await context.Response.WriteAsync($"data: {JsonSerializer.Serialize(packet)}\n\n");
+                await context.Response.Body.FlushAsync();
+            }
+            await Emit(new { type = "response.output_text.delta", delta = "正在模拟" });
+            if (line == "Truncated.") return;
+            if (line == "Failed.")
+            {
+                await Emit(new { type = "response.failed" });
+                return;
+            }
+            if (line == "Delayed.")
+            {
+                using var registration = context.RequestAborted.Register(() => Aborted.TrySetResult());
+                await Task.Delay(700);
+            }
+            if (line == "We decided to call it a day.") await ContinueStream.Task.WaitAsync(TimeSpan.FromSeconds(8));
+            await Emit(new { type = "response.output_text.delta", delta = "流式精读" });
+            await Emit(new { type = "response.completed", response = new { status = "completed",
+                output = new[] { new { type = "message", content = new[] { new { text = answer } } } } } });
+        }
+        else if (chat)
             await context.Response.WriteAsJsonAsync(new { choices = new[] { new { message = new { content = answer } } } });
         else
             await context.Response.WriteAsJsonAsync(new { output = new[] { new { type = "message", content = new[] { new { text = answer } } } } });

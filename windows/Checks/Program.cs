@@ -18,9 +18,9 @@ internal static class Program
         StudyCheck.CheckAddresses();
         if (args.Length == 0) return 0;
         if (args is not (["--live"] or ["--live", _] or ["--video"] or ["--browser", "chrome" or "edge"]
-            or ["--study"] or ["--study", _]))
+            or ["--study"] or ["--study", _] or ["--image", _, _] or ["--magpie"] or ["--discover"]))
         {
-            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png]]");
+            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --magpie | --discover]");
             return 2;
         }
 
@@ -33,6 +33,9 @@ internal static class Program
                 "--video" => VideoCheck.PlayAsync(),
                 "--browser" => BrowserCheck.PlayAsync(args[1]),
                 "--study" => StudyCheck.RunAsync(args.ElementAtOrDefault(1)),
+                "--image" => CheckImageAsync(args[1], args[2]),
+                "--magpie" => StudyCheck.CheckMagpieAsync(),
+                "--discover" => StudyCheck.CheckDiscoveryAsync(),
                 _ => CheckWindowsAsync(args.ElementAtOrDefault(1))
             };
             run.ContinueWith(_ => app.Shutdown(), TaskScheduler.FromCurrentSynchronizationContext());
@@ -46,6 +49,18 @@ internal static class Program
     {
         if (actual != expected)
             throw new InvalidOperationException($"Expected <{expected}>, got <{actual}>.");
+    }
+
+    private static async Task CheckImageAsync(string path, string expected)
+    {
+        using var input = File.OpenRead(path);
+        using var stream = input.AsRandomAccessStream();
+        var decoder = await BitmapDecoder.CreateAsync(stream);
+        using var image = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore);
+        var actual = await SystemOcr.ReadAsync(image, "", web: false);
+        if (actual != expected)
+            throw new InvalidOperationException($"Caption mismatch: expected {expected.Length} characters; got {actual.Length}.");
+        Console.WriteLine($"PASS local image {image.PixelWidth}x{image.PixelHeight}: exact caption ({actual.Length} characters)");
     }
 
     private static void CheckRules()
@@ -109,6 +124,7 @@ internal static class Program
         }
 
         sample.Close();
+        await OutlinedCheck.RunAsync();
         var store = new SettingsStore(Path.Combine(Path.GetTempPath(), $"LineLens-{Guid.NewGuid():N}.dat"));
         var main = new MainWindow(store, null);
         main.Show();

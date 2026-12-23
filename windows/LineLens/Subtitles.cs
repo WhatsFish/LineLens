@@ -3,7 +3,7 @@ using System.Windows;
 
 namespace LineLens;
 
-internal readonly record struct Row(string Text, Rect Box)
+internal readonly record struct Row(string Text, Rect Box, bool Outlined = false)
 {
     public double X => Box.X + Box.Width / 2;
     public double Y => Box.Y + Box.Height / 2;
@@ -11,11 +11,13 @@ internal readonly record struct Row(string Text, Rect Box)
 
 internal static class Subtitles
 {
-    public static bool HasHan(string text) => Regex.IsMatch(text, @"[\u3400-\u9fff]");
+    private static bool IsHan(char c) => c is >= '\u3400' and <= '\u9fff';
+
+    public static bool IsChineseRow(string text) => text.Count(IsHan) * 4 > text.Count(char.IsLetter);
 
     public static string EnglishRow(string raw)
     {
-        if (HasHan(raw)) return "";
+        if (raw.Any(IsHan)) return "";
         var words = raw.Replace("¿", "").Replace("¡", "")
             .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         var text = string.Join(" ", words.Where(word =>
@@ -47,7 +49,8 @@ internal static class Subtitles
         double Offset(Row row)
         {
             double x = row.X / width, centered = Math.Abs(x - 0.5);
-            return web ? Math.Min(centered, Math.Abs(x - 0.34)) : centered;
+            if (web) return Math.Min(centered, Math.Abs(x - 0.34));
+            return row.Outlined ? Math.Min(centered, Math.Abs(x - 0.41)) : centered;
         }
 
         // Keep the same minimum glyph height (~1.3% of the full frame) in both cropped bands.

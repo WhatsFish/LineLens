@@ -1,7 +1,10 @@
+using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Net.ServerSentEvents;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace LineLens;
 
@@ -19,55 +22,152 @@ internal static class Tutor
         若以短语或谚语为主，用「搭配与用法」讲整体义、语域、替换和一个双语例句；若以语法为主，用「关键结构」还原自然语序并给一个对比例句。以上标题独占一行，不带冒号。只在有帮助时最后加「延伸学习」，放次要句法、雅思迁移或练习。词汇详解约300至450字，其他尽量简洁。
         """;
 
-    private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    private static readonly HttpClient Client = CreateClient(useProxy: true);
+    private static readonly HttpClient LocalClient = CreateClient(useProxy: false);
+
+    private static HttpClient CreateClient(bool useProxy) => new(new HttpClientHandler
+        { AllowAutoRedirect = false, UseCookies = false, UseProxy = useProxy })
     {
         Timeout = TimeSpan.FromSeconds(75),
         MaxResponseContentBufferSize = 2 * 1024 * 1024
     };
 
-    public static async Task<string> ExplainAsync(ModelSettings settings, string line, CancellationToken cancellation)
+    public static async Task<string[]> ModelsAsync(ModelSettings settings, CancellationToken cancellation)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, settings.ModelsEndpoint());
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        timeout.CancelAfter(TimeSpan.FromSeconds(8));
+        try
+        {
+            using var response = await SendAsync(settings, request, timeout.Token);
+            var catalog = await ReadJsonAsync<Catalog>(response.Content, timeout.Token);
+            var ids = catalog.Data?.Select(item => item?.Id?.Trim()).OfType<string>()
+                .Where(id => id.Length > 0 && !Regex.IsMatch(id,
+                    "embedding|rerank|whisper|tts|dall-e|image|moderation|transcrib|audio|realtime",
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray() ?? [];
+            if (ids.Length == 0) throw new StudyException("没有可用的文本模型，可手填模型 ID。");
+            return ids;
+        }
+        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+        { throw new StudyException("获取模型列表超时。"); }
+        catch (Exception ex) when (ex is HttpRequestException or IOException)
+        { throw new StudyException("无法连接服务，请检查地址和运行状态。"); }
+        catch (JsonException) { throw new StudyException("无法读取模型列表，可手填模型 ID。"); }
+    }
+
+    public static string PreferredModel(string[] ids) =>
+        ids.Contains(ModelSettings.DefaultModel) ? ModelSettings.DefaultModel :
+        ids.FirstOrDefault(id => id.StartsWith("copilot/gpt-", StringComparison.OrdinalIgnoreCase)) ?? ids.First();
+
+    public static async Task<string> ExplainAsync(ModelSettings settings, string line, CancellationToken cancellation,
+        Action<string>? preview = null)
     {
         if (string.IsNullOrWhiteSpace(line)) throw new StudyException("请先输入或识别英文台词。");
         cancellation.ThrowIfCancellationRequested();
         var input = Prompt + "\n" + JsonSerializer.Serialize(new { current = line, previous = "", focus = "" });
         string model = settings.Model;
+        bool stream = settings.Provider == Provider.Magpie && !settings.Chat;
         var body = settings.Chat
             ? JsonSerializer.Serialize(new { model, stream = false, messages = new[] { new { role = "user", content = input } } })
-            : JsonSerializer.Serialize(new { model, stream = false, input });
+            : JsonSerializer.Serialize(new { model, stream, input });
         using var request = new HttpRequestMessage(HttpMethod.Post, settings.Endpoint())
         {
             Content = new StringContent(body, Encoding.UTF8, "application/json")
         };
-        if (settings.Key.Length != 0)
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.Key);
-
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        timeout.CancelAfter(TimeSpan.FromSeconds(75));
         try
         {
-            using var response = await Client.SendAsync(request, cancellation);
-            if (!response.IsSuccessStatusCode)
-                throw new StudyException((int)response.StatusCode switch
-                {
-                    401 or 403 => "请检查 API Key 和模型访问权限。",
-                    429 => "请求受限，请检查额度或稍后重试。",
-                    >= 300 and < 400 => "服务要求重定向。为保护密钥，请直接填写最终服务地址。",
-                    var code => $"HTTP {code} · 请检查服务地址、协议和模型 ID。"
-                });
-            var reply = JsonSerializer.Deserialize<Reply>(await response.Content.ReadAsByteArrayAsync(cancellation),
-                JsonSerializerOptions.Web);
-            var answer = reply?.Choices?.FirstOrDefault()?.Message?.Content;
-            if (!string.IsNullOrWhiteSpace(answer)) return answer.Trim();
-            var parts = reply?.Output?.Where(item => item?.Type == "message")
-                .SelectMany(item => item!.Content ?? []).Select(block => block?.Text)
-                .Where(text => !string.IsNullOrWhiteSpace(text));
-            var text = string.Join("\n", parts ?? []).Trim();
-            if (text.Length == 0) throw new StudyException("模型没有返回文本，请检查协议或切换模型。");
-            return text;
+            using var response = await SendAsync(settings, request, timeout.Token);
+            if (stream && string.Equals(response.Content.Headers.ContentType?.MediaType,
+                "text/event-stream", StringComparison.OrdinalIgnoreCase))
+                return await ReadStreamAsync(response.Content, preview, timeout.Token);
+            return Answer(await ReadJsonAsync<Reply>(response.Content, timeout.Token));
         }
-        catch (HttpRequestException) { throw new StudyException("无法连接模型服务，请检查网络和服务地址。"); }
+        catch (Exception ex) when (ex is HttpRequestException or IOException)
+        { throw new StudyException("模型连接失败或已中断，请检查服务后重试。"); }
         catch (JsonException) { throw new StudyException("模型响应格式异常，请检查服务协议。"); }
     }
 
-    private sealed record Reply(Choice?[]? Choices, OutputItem?[]? Output);
+    private static async Task<HttpResponseMessage> SendAsync(ModelSettings settings, HttpRequestMessage request,
+        CancellationToken cancellation)
+    {
+        if (settings.Key.Length != 0)
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.Key);
+        var client = settings.Provider == Provider.Magpie ? LocalClient : Client;
+        var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation);
+        if (response.IsSuccessStatusCode) return response;
+        int status = (int)response.StatusCode;
+        response.Dispose();
+        throw new StudyException(status switch
+        {
+            401 or 403 => "请检查 API Key 和模型访问权限。",
+            429 => "请求受限，请检查额度或稍后重试。",
+            >= 300 and < 400 => "服务要求重定向。为保护密钥，请直接填写最终服务地址。",
+            _ => $"HTTP {status} · 请检查服务地址、协议和模型 ID。"
+        });
+    }
+
+    private static async Task<T> ReadJsonAsync<T>(HttpContent content, CancellationToken cancellation) where T : class
+    {
+        await content.LoadIntoBufferAsync(2 * 1024 * 1024, cancellation);
+        return JsonSerializer.Deserialize<T>(await content.ReadAsByteArrayAsync(cancellation), JsonSerializerOptions.Web)
+            ?? throw new JsonException();
+    }
+
+    private static async Task<string> ReadStreamAsync(HttpContent content, Action<string>? preview, CancellationToken token)
+    {
+        using var stream = await content.ReadAsStreamAsync(token);
+        var text = new StringBuilder();
+        long lastUpdate = 0;
+        await foreach (var item in SseParser.Create(stream).EnumerateAsync(token))
+        {
+            token.ThrowIfCancellationRequested();
+            if (item.Data == "[DONE]") break;
+            if (string.IsNullOrWhiteSpace(item.Data)) continue;
+            var packet = JsonSerializer.Deserialize<StreamPacket>(item.Data, JsonSerializerOptions.Web)
+                ?? throw new JsonException();
+            switch (packet.Type ?? item.EventType)
+            {
+                case "response.output_text.delta" when !string.IsNullOrEmpty(packet.Delta):
+                    bool first = text.Length == 0;
+                    text.Append(packet.Delta);
+                    if (text.Length > 1024 * 1024) throw new StudyException("模型返回内容过长。");
+                    if (first || Environment.TickCount64 - lastUpdate >= 100)
+                    {
+                        preview?.Invoke(text.ToString());
+                        lastUpdate = Environment.TickCount64;
+                    }
+                    break;
+                case "response.completed":
+                    return Answer(packet.Response, text.ToString());
+                case "error" or "response.failed" or "response.incomplete":
+                    throw new StudyException("模型未完成回答，请重试。");
+            }
+        }
+        throw new StudyException("流式响应提前中断，请重试。");
+    }
+
+    private static string Answer(Reply? reply, string fallback = "")
+    {
+        if (reply?.Status is "failed" or "incomplete" or "cancelled")
+            throw new StudyException("模型未完成回答，请重试。");
+        var answer = reply?.Choices?.FirstOrDefault()?.Message?.Content;
+        if (!string.IsNullOrWhiteSpace(answer)) return answer.Trim();
+        var parts = reply?.Output?.Where(item => item?.Type == "message")
+            .SelectMany(item => item!.Content ?? []).Select(block => block?.Text)
+            .Where(text => !string.IsNullOrWhiteSpace(text));
+        var text = string.Join("\n", parts ?? []).Trim();
+        if (text.Length == 0) text = fallback.Trim();
+        if (text.Length == 0) throw new StudyException("模型没有返回文本，请检查协议或切换模型。");
+        return text;
+    }
+
+    private sealed record Catalog(ModelId?[]? Data);
+    private sealed record ModelId(string? Id);
+    private sealed record StreamPacket(string? Type, string? Delta, Reply? Response);
+    private sealed record Reply(Choice?[]? Choices, OutputItem?[]? Output, string? Status);
     private sealed record Choice(Message? Message);
     private sealed record Message(string? Content);
     private sealed record OutputItem(string? Type, TextBlock?[]? Content);

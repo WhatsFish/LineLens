@@ -53,11 +53,7 @@
             </StackPanel>
         </DockPanel>
         <StackPanel Grid.Row="1" Margin="0,14,0,12">
-            <DockPanel x:Name="ShortcutWarning" Visibility="Collapsed" Margin="0,0,0,8">
-                <Button x:Name="Alternate" DockPanel.Dock="Right" Content="改用 Ctrl+Alt+Shift+L"
-                        Click="UseAlternate" Padding="10,6" Margin="8,0,0,0"/>
-                <TextBlock x:Name="ShortcutError" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="Firebrick"/>
-            </DockPanel>
+            <TextBlock x:Name="ShortcutError" TextWrapping="Wrap" Foreground="Firebrick" Visibility="Collapsed" Margin="0,0,0,8"/>
             <TextBlock Text="视频窗口  ·  仅在本机识别" FontWeight="SemiBold"/>
             <DockPanel Margin="0,9,0,0">
                 <Button x:Name="Capture" DockPanel.Dock="Right" Content="识别字幕" IsEnabled="False"
@@ -101,6 +97,8 @@
                     <TextBlock x:Name="ModelName" Foreground="#526E72" FontSize="12" TextTrimming="CharacterEllipsis"
                                TextAlignment="Right" Margin="10,0,0,0"/>
                 </DockPanel>
+                <TextBlock DockPanel.Dock="Top" x:Name="ConnectionError" TextWrapping="Wrap" Foreground="Firebrick"
+                           Margin="0,0,0,8" Visibility="Collapsed" FontSize="13"/>
                 <RichTextBox x:Name="Answer" IsReadOnly="True" BorderThickness="0" IsDocumentEnabled="False"
                              VerticalScrollBarVisibility="Auto" Foreground="#183B40" Background="Transparent"
                              FontSize="15" AutomationProperties.Name="中文精读结果">
