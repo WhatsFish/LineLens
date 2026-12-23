@@ -4,11 +4,24 @@
 <p align="center"><a href="https://whatsfish.github.io/LineLens/">官网</a> · <a href="https://github.com/WhatsFish/LineLens/releases">下载预览版</a> · <a href="CHANGELOG.md">更新记录</a> · <a href="https://github.com/WhatsFish/LineLens/issues/new/choose">反馈问题</a></p>
 <p align="center"><a href="https://github.com/WhatsFish/LineLens/actions/workflows/build.yml"><img alt="macOS CI" src="https://github.com/WhatsFish/LineLens/actions/workflows/build.yml/badge.svg"></a>　Apple 芯片 · macOS 14+ · MIT</p>
 
-LineLens 是一款开源 Mac 应用。它用本机 OCR 识别播放器或网页上的英文字幕，再让你选择的模型用中文解释词义、搭配和语气。
+## 每个词都认识，整句却没看懂？
 
-比如听到 **Let’s call it a day.**，按一次 <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>L</kbd>，先看到“今天就到这儿吧”，再看这句话适合什么时候说。
+《风骚律师》里有句台词，明明在说字母，中文字幕却是“我会保证他们不漏掉一丝细节”。
 
-<p align="center"><img src="docs/assets/study.png" width="480" alt="精读示例：call it a day 的语境、含义和例句"></p>
+> I’m gonna make sure they **dot their i’s and cross their t’s** —
+
+在 Mac 上暂停视频，按 <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>L</kbd>。LineLens 在本机识别英文字幕，直接在视频旁边解释这句习语。
+
+[![《风骚律师》播放画面和 LineLens 精读浮窗，左边是视频，右边是习语解释及例句](docs/assets/scene.jpg)](docs/assets/scene.jpg)
+
+给 *i* 补上点、给 *t* 补上横，连最后一笔都要检查。这里的意思就是**逐项检查，把每个细节都处理妥当**。下次提醒朋友交申请前再核对一遍，就可以说 *Make sure you dot your i’s and cross your t’s.*
+
+<details>
+<summary>再看一个例子 · Let’s call it a day.</summary>
+
+<img src="docs/assets/study.png" width="480" alt="精读示例：call it a day 的语境、含义和例句">
+
+</details>
 
 ## 开始使用
 

@@ -15,7 +15,9 @@
 
 ## 更新素材
 
-修改 `scripts/Screenshots.swift` 的示例可重新拍摄。`docs/assets/study.png` 和 `docs/assets/icon.png` 是 README 与官网共同引用的稳定路径。替换图标时同步更新 `Icon.swift` 和 `Icon.png`。所有公开图片请使用可分享的数据。
+官网首屏与 README 共用 `docs/assets/scene.jpg`。替换实拍图时同步更新 `docs/index.html` 的宽高、台词和说明，以及 README 中的例句。该图由用户提供，剧集画面归原权利人所有，独立于 MIT 源码许可。
+
+修改 `scripts/Screenshots.swift` 的示例可重新拍摄。`docs/assets/study.png` 是 README 的折叠示例，`docs/assets/icon.png` 是共用图标。替换图标时同步更新 `Icon.swift` 和 `Icon.png`。所有公开图片请使用可分享的数据。
 
 ## 发预览版
 
