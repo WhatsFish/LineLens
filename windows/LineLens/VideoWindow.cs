@@ -30,6 +30,19 @@ internal sealed record VideoWindow(nint Handle, uint ProcessId, string Title)
         return windows;
     }
 
+    public static VideoWindow? Foreground()
+    {
+        var hwnd = GetForegroundWindow();
+        if (hwnd == 0 || hwnd == GetDesktopWindow()) return null;
+        var window = Describe(hwnd);
+        return window?.ProcessId == Environment.ProcessId ? null : window;
+    }
+
+    public void Activate()
+    {
+        if (Describe(Handle) == this) SetForegroundWindow(Handle);
+    }
+
     public static VideoWindow? Describe(nint hwnd)
     {
         if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || hwnd == GetShellWindow()) return null;
@@ -54,6 +67,12 @@ internal sealed record VideoWindow(nint Handle, uint ProcessId, string Title)
 
     private delegate bool EnumProc(nint hwnd, nint param);
 
+    [DllImport("user32.dll")]
+    internal static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")]
+    private static extern nint GetDesktopWindow();
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(nint hwnd);
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool EnumWindows(EnumProc callback, nint param);
     [DllImport("user32.dll")]

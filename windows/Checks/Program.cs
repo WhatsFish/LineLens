@@ -11,11 +11,16 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args is ["--source"])
+            return new Application().Run(new SampleWindow { ShowActivated = true, Title = "LineLens · 本地测试视频" });
+
         CheckRules();
+        StudyCheck.CheckAddresses();
         if (args.Length == 0) return 0;
-        if (args is not (["--live"] or ["--live", _] or ["--video"] or ["--browser", "chrome" or "edge"]))
+        if (args is not (["--live"] or ["--live", _] or ["--video"] or ["--browser", "chrome" or "edge"]
+            or ["--study"] or ["--study", _]))
         {
-            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video | --browser chrome|edge]");
+            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png]]");
             return 2;
         }
 
@@ -27,6 +32,7 @@ internal static class Program
             {
                 "--video" => VideoCheck.PlayAsync(),
                 "--browser" => BrowserCheck.PlayAsync(args[1]),
+                "--study" => StudyCheck.RunAsync(args.ElementAtOrDefault(1)),
                 _ => CheckWindowsAsync(args.ElementAtOrDefault(1))
             };
             run.ContinueWith(_ => app.Shutdown(), TaskScheduler.FromCurrentSynchronizationContext());
@@ -103,7 +109,8 @@ internal static class Program
         }
 
         sample.Close();
-        var main = new MainWindow();
+        var store = new SettingsStore(Path.Combine(Path.GetTempPath(), $"LineLens-{Guid.NewGuid():N}.dat"));
+        var main = new MainWindow(store, null);
         main.Show();
         if (main.Capture.IsEnabled) throw new InvalidOperationException("No window should be preselected.");
         main.Sample.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -111,16 +118,7 @@ internal static class Program
         await main.ReadCaptionAsync();
         Console.WriteLine($"UI: {main.Result.Text} ({main.Status.Text})");
         Expect("We decided to call it a day.", main.Result.Text);
-        if (screenshot != null)
-        {
-            await Task.Delay(350);
-            using var image = await WindowCapture.SnapshotAsync(Target(main));
-            using var output = File.Open(screenshot, FileMode.CreateNew, FileAccess.ReadWrite);
-            using var stream = output.AsRandomAccessStream();
-            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
-            encoder.SetSoftwareBitmap(image);
-            await encoder.FlushAsync();
-        }
+        if (screenshot != null) await ScreenshotAsync(main, screenshot);
         var selected = Application.Current.Windows.OfType<SampleWindow>().Single();
         selected.Title = "Changed test window";
         await main.ReadCaptionAsync();
@@ -132,5 +130,16 @@ internal static class Program
         Console.WriteLine("PASS changed/closed window: cleared result and requested reselection");
         main.Close();
         Console.WriteLine("PASS live: selected-window capture, OCR and WPF sample");
+    }
+
+    internal static async Task ScreenshotAsync(MainWindow main, string path)
+    {
+        await Task.Delay(350);
+        using var image = await WindowCapture.SnapshotAsync(Target(main));
+        using var output = File.Open(path, FileMode.CreateNew, FileAccess.ReadWrite);
+        using var stream = output.AsRandomAccessStream();
+        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
+        encoder.SetSoftwareBitmap(image);
+        await encoder.FlushAsync();
     }
 }

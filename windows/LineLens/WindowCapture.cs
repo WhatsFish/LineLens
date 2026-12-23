@@ -9,7 +9,7 @@ namespace LineLens;
 
 internal static class WindowCapture
 {
-    public static async Task<SoftwareBitmap> SnapshotAsync(VideoWindow target)
+    public static async Task<SoftwareBitmap> SnapshotAsync(VideoWindow target, CancellationToken cancellation = default)
     {
         if (!GraphicsCaptureSession.IsSupported())
             throw new NotSupportedException("此设备或当前会话不支持 Windows 窗口捕获。");
@@ -29,12 +29,12 @@ internal static class WindowCapture
         pool.FrameArrived += (_, _) => ready.TrySetResult();
         item.Closed += (_, _) => ready.TrySetException(new InvalidOperationException("视频窗口已关闭。"));
         session.StartCapture();
-        await ready.Task.WaitAsync(TimeSpan.FromSeconds(4));
+        await ready.Task.WaitAsync(TimeSpan.FromSeconds(4), cancellation);
         using var frame = pool.TryGetNextFrame();
         target.Validate();
         if (frame == null || frame.ContentSize.Width != size.Width || frame.ContentSize.Height != size.Height)
             throw new InvalidOperationException("未取得完整画面，请等窗口大小稳定后重试。");
-        return await SoftwareBitmap.CreateCopyFromSurfaceAsync(frame.Surface);
+        return await SoftwareBitmap.CreateCopyFromSurfaceAsync(frame.Surface).AsTask(cancellation);
     }
 
     [ComImport, Guid("3628E81B-3CAC-4C60-B7F4-23CE0E0C3356"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

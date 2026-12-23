@@ -8,7 +8,7 @@ namespace LineLens;
 
 internal static class SystemOcr
 {
-    public static async Task<string> ReadAsync(SoftwareBitmap image, VideoWindow target)
+    public static async Task<string> ReadAsync(SoftwareBitmap image, VideoWindow target, CancellationToken cancellation = default)
     {
         var english = OcrEngine.TryCreateFromLanguage(new Language("en-US"))
             ?? throw new InvalidOperationException("无法启动英文 OCR。请检查 Windows 英语（美国）语言包和应用包身份。");
@@ -23,22 +23,22 @@ internal static class SystemOcr
         int offset = pixels.Length - width * height;
         using var band = SoftwareBitmap.CreateCopyFromBuffer(pixels.AsBuffer(offset, width * height),
             BitmapPixelFormat.Gray8, width, height, BitmapAlphaMode.Ignore);
-        var rows = await RecognizeAsync(english, band);
+        var rows = await RecognizeAsync(english, band, cancellation);
         var captions = rows.Where(r => HasContrast(r.Box, pixels, offset, width, height)).ToList();
 
         // English-only OCR can turn a separate Chinese subtitle into plausible Latin words.
         if (captions.Count > 0 && OcrEngine.TryCreateFromLanguage(new Language("zh-Hans-CN")) is { } chinese)
         {
-            var han = (await RecognizeAsync(chinese, band)).Where(r => Subtitles.HasHan(r.Text)).ToArray();
+            var han = (await RecognizeAsync(chinese, band, cancellation)).Where(r => Subtitles.HasHan(r.Text)).ToArray();
             captions.RemoveAll(r => han.Any(h => Math.Abs(h.Y - r.Y) < r.Box.Height * 0.55 &&
                 h.Box.IntersectsWith(r.Box)));
         }
         return Subtitles.Select(captions, width, height, target.Title, web);
     }
 
-    private static async Task<List<Row>> RecognizeAsync(OcrEngine engine, SoftwareBitmap bitmap)
+    private static async Task<List<Row>> RecognizeAsync(OcrEngine engine, SoftwareBitmap bitmap, CancellationToken cancellation)
     {
-        var result = await engine.RecognizeAsync(bitmap);
+        var result = await engine.RecognizeAsync(bitmap).AsTask(cancellation);
         var rows = new List<Row>();
         foreach (var line in result.Lines)
         {
