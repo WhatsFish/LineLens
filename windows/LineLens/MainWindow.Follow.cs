@@ -54,7 +54,7 @@ public partial class MainWindow
         }
         catch (InvalidOperationException ex)
         {
-            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            RestoreWindow();
             ShowError(ex.Message);
             return;
         }
@@ -101,8 +101,7 @@ public partial class MainWindow
         Result.Text = caption.Text;
         historyContext = Follow.History.Context(caption);
         UpdatePrivacy();
-        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-        Activate();
+        RestoreWindow();
         await RunAsync(null, study: true);
     }
 

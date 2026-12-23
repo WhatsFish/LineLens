@@ -21,9 +21,9 @@ internal static class Program
         if (args.Length == 0) return 0;
         if (args is not (["--live"] or ["--live", _] or ["--video"] or ["--browser", "chrome" or "edge"]
             or ["--study"] or ["--study", _] or ["--image" or "--image-prefix", _, _] or ["--magpie"] or ["--discover"]
-            or ["--words" or "--follow"] or ["--words" or "--follow", _]))
+            or ["--words" or "--follow"] or ["--words" or "--follow", _] or ["--tray"]))
         {
-            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --image-prefix file.png prefix | --magpie | --discover | --words [screenshot directory] | --follow [screenshot directory]]");
+            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --image-prefix file.png prefix | --magpie | --discover | --words [screenshot directory] | --follow [screenshot directory] | --tray]");
             return 2;
         }
 
@@ -40,6 +40,7 @@ internal static class Program
                 "--magpie" => StudyCheck.CheckMagpieAsync(),
                 "--words" => WordCheck.RunAsync(args.ElementAtOrDefault(1)),
                 "--follow" => FollowCheck.RunAsync(args.ElementAtOrDefault(1)),
+                "--tray" => TrayCheck.RunAsync(),
                 "--discover" => StudyCheck.CheckDiscoveryAsync(),
                 _ => CheckWindowsAsync(args.ElementAtOrDefault(1))
             };

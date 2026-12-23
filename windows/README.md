@@ -7,7 +7,13 @@
 3. **从视频取句**：让视频窗口位于前台，暂停在英文字幕处，按窗口上方显示的组合键。默认 **Ctrl+Alt+L**，冲突时自动改用 **Shift+Ctrl+Alt+L**，均被占用时仍可手动选窗。模型就绪后，热键会自动发送本次识别出的原句；没有可用设置时只识别。热键不会捕获 LineLens 自己的窗口，内置示例请用第 1 步。
 4. **指定查词**：在浮窗按 **Ctrl+D** 或点「指定查词」，用方向键和 Enter 选词。打开菜单不会发请求，选定后才会发送当前原句和所选单词。列表按首次出现顺序去重，略过常见虚词。修正原句后，列表会随之更新。按 **Ctrl+Enter** 可改为精读整句。
 5. **复制笔记**：讲解完成后，点「复制笔记」或按 **Ctrl+Shift+C** 复制原句和整份词条或讲解，包括滚动区域里的内容。编辑原句后需重新精读或查词。
-6. 浮窗中点「取消」可终止等待，按 **Esc** 可先收起选词菜单；菜单关闭时，Esc 会取消操作、最小化浮窗并尝试返回视频。已发出的文字无法撤回，服务可能仍计费。关闭主窗口退出并释放热键。
+6. 浮窗中点「取消」可终止等待，按 **Esc** 可先收起选词菜单；菜单关闭时，Esc 会取消操作、最小化浮窗并尝试返回视频。已发出的文字无法撤回，服务可能仍计费。
+
+## 系统托盘
+
+启动后，LineLens 图标位于 Windows 通知区域（可能在「显示隐藏的图标」中）。点主窗口的 **×** 会把界面收进托盘，保留编辑中的台词和已完成的讲解，取消等待中的精读并停止跟看，不会在后台继续截取画面。已注册的快捷键仍可用。
+
+单击或双击图标，或右键选择「打开 LineLens」即可恢复。要彻底退出，请右键选择「退出 LineLens」。如果未能注册托盘图标，主窗口的 × 会正常退出，以免程序隐藏后无法找回。设置和跟看窗口的 × 只关闭各自的界面。不会设置开机启动。
 
 ## 跟看视频
 
@@ -68,6 +74,7 @@ dotnet run --project .\windows\Checks -c Release --no-build -- --video
 dotnet run --project .\windows\Checks -c Release --no-build -- --magpie
 dotnet run --project .\windows\Checks -c Release --no-build -- --words
 dotnet run --project .\windows\Checks -c Release --no-build -- --follow
+dotnet run --project .\windows\Checks -c Release --no-build -- --tray
 dotnet run --project .\windows\Checks -c Release --no-build -- --study
 dotnet run --project .\windows\Checks -c Release --no-build -- --browser chrome
 dotnet run --project .\windows\Checks -c Release --no-build -- --browser edge
@@ -80,6 +87,8 @@ dotnet run --project .\windows\Checks -c Release --no-build -- --browser edge
 `--magpie` 使用回环模拟服务检查自动发现、列表选择、密钥隔离、失败恢复、SSE 正文和完成事件、取消、截断及 JSON 回退。要单独验证本机已运行的 Magpie，可用 `--discover`，它只对上述固定本机地址获取模型列表，不生成内容。
 
 `--words` exercises the WPF sample, editing, contextual lookup menu, streamed and non-streamed mock responses, invalid entries, cancellation, copying, scrolling, and returning to the sample with Esc. It uses an in-memory copy target, not the system clipboard. Pass an existing empty directory to save app-only screenshots at the default and minimum window sizes. Run this check separately on an interactive desktop.
+
+`--tray` registers a temporary notification icon and checks its presence through the Windows shell. It routes click and registered hotkey notifications directly to the test window, using Ctrl+Alt+Shift+F24 to avoid the user's shortcuts. It uses a synthetic source and loopback model mock, checks cancellation and resource cleanup, and does not send keyboard input or edit user settings.
 
 `--follow` switches between two controlled windows and checks the minimum-size shortcut labels, edits, and scrolled history. It plays a generated muted MP4 with 16 segments at 1.2 seconds each: 13 intended lines, one partial, one blank and one control label. It pauses for five seconds, resumes at a different size, compares ordered captions, measures dispatcher and stop latency, and checks bounded context, cancellation and shutdown. It uses only its own windows and a loopback model mock. Run it by itself; an optional empty directory receives app-only screenshots. It invokes the shortcut handler directly and simulates registration results without global input. The no-argument checks also cover deduplication, changed numbers, delayed captures and rapid restarts without a desktop.
 
