@@ -53,7 +53,18 @@ public partial class MainWindow : Window
         }
         catch (StudyException ex) { ShowError(ex.Message); }
         UpdateModel();
-        if (foreground != null) SourceInitialized += (_, _) => RegisterShortcut(alternate: false);
+        Follow.Changed += () =>
+        {
+            if (!Follow.Live && historyContext != null) CancelOperation();
+            UpdateFollowControls();
+        };
+        Activated += (_, _) => { if (FollowPanel != null) FollowPanel.Topmost = false; };
+        Deactivated += (_, _) => { if (!configuring && FollowPanel != null) FollowPanel.Topmost = true; };
+        if (foreground != null) SourceInitialized += (_, _) =>
+        {
+            RegisterShortcut(alternate: false);
+            RegisterFollowShortcut();
+        };
         Closed += (_, _) => sample?.Close();
     }
 
@@ -85,23 +96,26 @@ public partial class MainWindow : Window
 
     private void RegisterShortcut(bool alternate)
     {
-        string keys = alternate ? "Shift+Ctrl+Alt+L" : "Ctrl+Alt+L";
         try
         {
-            shortcut = new StudyShortcut((HwndSource)PresentationSource.FromVisual(this), OnShortcut, alternate);
-            ShortcutLabel.Text = $"{keys}  ·  前台取句精读";
-            UsesAlternate = alternate;
+            shortcut = new StudyShortcut((HwndSource)PresentationSource.FromVisual(this), 'L', OnShortcut, alternate);
+            ShowStudyShortcut(alternate);
         }
         catch (Win32Exception ex) when (!alternate && ex.NativeErrorCode == 1409)
         {
             RegisterShortcut(alternate: true);
         }
-        catch (Win32Exception ex)
-        {
-            ShortcutLabel.Text = "快捷键不可用 · 可手动选窗";
-            ShortcutError.Text = ex.NativeErrorCode == 1409 ? "两组快捷键均已被占用，仍可手动识别或粘贴台词。" : $"无法注册 {keys}（{ex.NativeErrorCode}）。";
-            ShortcutError.Visibility = Visibility.Visible;
-        }
+        catch (Win32Exception ex) { ShowStudyShortcut(alternate, ex.NativeErrorCode); }
+    }
+
+    internal void ShowStudyShortcut(bool alternate, int error = 0)
+    {
+        UsesAlternate = alternate && error == 0;
+        ShortcutLabel.Text = alternate ? "Shift+Ctrl+Alt+L 精读" : "Ctrl+Alt+L 精读";
+        ShortcutLabel.Visibility = error == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShortcutError.Visibility = error == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (error != 0)
+            ShortcutError.Text = error == 1409 ? "精读热键占用，请手动取句" : $"精读热键不可用（{error}）";
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -109,6 +123,9 @@ public partial class MainWindow : Window
         base.OnClosing(e);
         if (e.Cancel) return;
         shortcut?.Dispose();
+        followShortcut?.Dispose();
+        FollowPanel?.Close();
+        Follow.Stop();
         discovery?.Cancel();
         CancelOperation();
     }
@@ -190,6 +207,7 @@ public partial class MainWindow : Window
             discovery?.Cancel();
             models = dialog.Models;
             settings = dialog.Value;
+            historyContext = null;
             UpdateModel();
             Notice(settings == null ? "已清除设置，仅本地识别。" : "已启用模型。保存设置不会发送台词。");
         }
@@ -201,9 +219,7 @@ public partial class MainWindow : Window
         ConnectionError.Visibility = Visibility.Collapsed;
         string provider = settings?.Provider == Provider.Custom ? "兼容服务" : settings?.Provider.ToString() ?? "";
         ModelName.Text = settings == null ? "尚未配置模型" : $"{provider}  ·  {settings.Model}";
-        Privacy.Text = settings == null
-            ? "未配置模型时只在本机识别，不会发送台词。"
-            : "仅发送原句和选词，截图不上传。模型可能收费。";
+        UpdatePrivacy();
         if (operation != null) return;
         ClearAnswer();
         Answer.Document.Blocks.Add(new Paragraph(new Run(settings == null
@@ -256,20 +272,28 @@ public partial class MainWindow : Window
         Activate();
     }
 
-    private void Select(VideoWindow target)
+    private void SetSource(VideoWindow target)
     {
         selected = target;
         SourceLabel.Text = target.Title;
         SourceButton.ToolTip = target.ToString();
+        Capture.IsEnabled = true;
+        UpdateFollowControls();
+    }
+
+    private void Select(VideoWindow target)
+    {
+        ClearContext();
+        SetSource(target);
         Result.Clear();
         ClearAnswer();
         Notice("已选定窗口。点击「识别字幕」截取当前画面。");
-        Capture.IsEnabled = true;
     }
 
     private void LineChanged(object sender, TextChangedEventArgs e)
     {
         if (operation != null) return;
+        ClearContext();
         ClearAnswer();
         EnableStudy();
         Notice(Study.IsEnabled ? "已编辑 · 尚未发送" : "可手动输入或粘贴英文台词。");
@@ -356,6 +380,7 @@ public partial class MainWindow : Window
         Capture.IsEnabled = !busy && selected != null;
         Result.IsReadOnly = busy;
         EnableStudy();
+        UpdateFollowControls();
         Study.Visibility = Lookup.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
         Stop.Visibility = Progress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -366,24 +391,23 @@ public partial class MainWindow : Window
         using var current = new CancellationTokenSource();
         var token = current.Token;
         var service = settings;
+        if (target != null) ClearContext();
+        string previous = historyContext ?? "";
         operation = current;
         SetBusy(true);
         ClearAnswer();
         bool word = focus.Length > 0;
         if (word) AnswerTitle.Text = "本句词义";
         var timer = Stopwatch.StartNew();
-        string stage = "截取窗口";
+        string stage = "本地识别英文字幕";
         try
         {
             if (target != null)
             {
                 Result.Clear();
                 Notice($"正在{stage}…");
-                using var image = await WindowCapture.SnapshotAsync(target, token);
-                token.ThrowIfCancellationRequested();
-                stage = "本地识别英文字幕";
-                Notice($"正在{stage}…");
-                var text = await SystemOcr.ReadAsync(image, target, token);
+                using var capture = new WindowCapture(target);
+                var text = await capture.ReadCaptionAsync(token);
                 token.ThrowIfCancellationRequested();
                 target.Validate();
                 Result.Text = text;
@@ -403,7 +427,7 @@ public partial class MainWindow : Window
                 if (operation != current || token.IsCancellationRequested) return;
                 Notice(word ? "正在补充词条…" : "正在生成讲解…");
                 DisplayAnswer(partial, word);
-            }, focus);
+            }, focus, previous);
             token.ThrowIfCancellationRequested();
             DisplayAnswer(answer, word);
             notes = $"{line}\n\n{answer}";

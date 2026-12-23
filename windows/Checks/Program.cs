@@ -15,14 +15,15 @@ internal static class Program
             return new Application().Run(new SampleWindow { ShowActivated = true, Title = "LineLens · 本地测试视频" });
 
         CheckRules();
+        FollowCheck.CheckCoreAsync().GetAwaiter().GetResult();
         WordCheck.CheckRules();
         StudyCheck.CheckAddresses();
         if (args.Length == 0) return 0;
         if (args is not (["--live"] or ["--live", _] or ["--video"] or ["--browser", "chrome" or "edge"]
             or ["--study"] or ["--study", _] or ["--image" or "--image-prefix", _, _] or ["--magpie"] or ["--discover"]
-            or ["--words"] or ["--words", _]))
+            or ["--words" or "--follow"] or ["--words" or "--follow", _]))
         {
-            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --image-prefix file.png prefix | --magpie | --discover | --words [screenshot directory]]");
+            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --image-prefix file.png prefix | --magpie | --discover | --words [screenshot directory] | --follow [screenshot directory]]");
             return 2;
         }
 
@@ -38,6 +39,7 @@ internal static class Program
                 "--image" or "--image-prefix" => CheckImageAsync(args[1], args[2], args[0] == "--image-prefix"),
                 "--magpie" => StudyCheck.CheckMagpieAsync(),
                 "--words" => WordCheck.RunAsync(args.ElementAtOrDefault(1)),
+                "--follow" => FollowCheck.RunAsync(args.ElementAtOrDefault(1)),
                 "--discover" => StudyCheck.CheckDiscoveryAsync(),
                 _ => CheckWindowsAsync(args.ElementAtOrDefault(1))
             };
@@ -168,7 +170,7 @@ internal static class Program
         Console.WriteLine("PASS live: selected-window capture, OCR and WPF sample");
     }
 
-    internal static async Task ScreenshotAsync(MainWindow main, string path)
+    internal static async Task ScreenshotAsync(Window main, string path)
     {
         await Task.Delay(350);
         using var image = await WindowCapture.SnapshotAsync(Target(main));

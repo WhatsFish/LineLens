@@ -52,14 +52,22 @@
                     Content="打开示例"/>
             <StackPanel VerticalAlignment="Center">
                 <TextBlock Text="LineLens" FontWeight="SemiBold" FontSize="22"/>
-                <TextBlock x:Name="ShortcutLabel" Text="台词精读" Foreground="#526E72" FontSize="12"/>
+                <WrapPanel TextBlock.FontSize="12" TextBlock.Foreground="#526E72">
+                    <TextBlock x:Name="ShortcutLabel" Text="台词精读" Margin="0,0,8,0"/>
+                    <TextBlock x:Name="ShortcutError" Foreground="Firebrick" Visibility="Collapsed" Margin="0,0,8,0"/>
+                    <TextBlock x:Name="FollowHint"/>
+                </WrapPanel>
             </StackPanel>
         </DockPanel>
         <StackPanel Grid.Row="1" Margin="0,10,0,8">
-            <TextBlock x:Name="ShortcutError" TextWrapping="Wrap" Foreground="Firebrick" Visibility="Collapsed" Margin="0,0,0,8"/>
             <DockPanel>
+                <Button x:Name="History" DockPanel.Dock="Right" Content="历史" Click="ShowHistory"
+                        Margin="6,0,0,0" Padding="10,8" Visibility="Collapsed" ToolTip="查看上次跟看的字幕"/>
+                <Button x:Name="FollowToggle" DockPanel.Dock="Right" Content="跟看视频" Click="ToggleFollow"
+                        Padding="10,8" Margin="6,0,0,0" IsEnabled="False" ToolTipService.ShowOnDisabled="True"
+                        ToolTip="选择窗口后开始本地跟看，开始新一轮会清空上次历史。"/>
                 <Button x:Name="Capture" DockPanel.Dock="Right" Content="识别字幕" IsEnabled="False"
-                        Click="ReadCaption" Margin="10,0,0,0" ToolTip="仅在本机识别，不发送台词"/>
+                        Click="ReadCaption" Padding="10,8" Margin="6,0,0,0" ToolTip="仅在本机识别，不发送台词"/>
                 <Button x:Name="SourceButton" Click="ChooseSource" Padding="12,8" Background="White"
                         HorizontalContentAlignment="Stretch"
                         AutomationProperties.Name="选择视频窗口">
