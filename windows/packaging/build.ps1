@@ -1,0 +1,107 @@
+#requires -Version 5.1
+[CmdletBinding()]
+param([switch]$Offline, [switch]$Msix)
+
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+$dotnet = "$env:LOCALAPPDATA\LineLens\dotnet\dotnet.exe"
+if (!(Test-Path -LiteralPath $dotnet)) { $dotnet = 'dotnet.exe' }
+$out = Join-Path $PSScriptRoot 'out'
+
+function Complete-Package($Path) {
+    $hash = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+    "$hash  $([IO.Path]::GetFileName($Path))" | Set-Content -LiteralPath "$Path.sha256" -Encoding ASCII
+    & "$PSScriptRoot\verify.ps1" -Path $Path
+    Move-Item -LiteralPath $Path, "$Path.sha256" -Destination $out -Force
+}
+
+if ($Msix) {
+    $makeAppx = Get-Command MakeAppx.exe -CommandType Application -ErrorAction SilentlyContinue
+    if (!$makeAppx) {
+        $makeAppx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\MakeAppx.exe" -File |
+            Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
+    }
+    if (!$makeAppx) { throw 'MSIX requires MakeAppx.exe from the Windows SDK.' }
+}
+
+$work = New-Item -ItemType Directory -Path "$out\$([IO.Path]::GetRandomFileName())"
+$stage = "$work\stage"
+$previousCertificate = $env:DOTNET_GENERATE_ASPNET_CERTIFICATE
+$previousTelemetry = $env:DOTNET_CLI_TELEMETRY_OPTOUT
+$previousWorkloadCheck = $env:DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE
+try {
+    $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
+    $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+    $env:DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE = 'true'
+    $sdk = & $dotnet --version
+    if ($LASTEXITCODE -ne 0 -or $sdk -notmatch '^10\.') { throw 'A .NET 10 SDK is required to build.' }
+    $restore = @()
+    if ($Offline) {
+        # An empty feed leaves only the local NuGet package cache available.
+        $feed = New-Item -ItemType Directory -Path "$work\feed"
+        $restore = @('--source', $feed.FullName)
+    }
+    & $dotnet publish "$PSScriptRoot\..\LineLens\LineLens.csproj" -c Release -r win-x64 --self-contained true `
+        --artifacts-path "$work\build" -o "$stage\app" -p:DebugType=None -p:DebugSymbols=false `
+        -p:ContinuousIntegrationBuild=true -p:VersionSuffix=dev @restore
+    if ($LASTEXITCODE -ne 0) { throw 'LineLens publish failed.' }
+
+    $projectAssets = Get-Content -LiteralPath "$work\build\obj\LineLens\project.assets.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+    $cache = $projectAssets.project.restore.packagesPath
+    $config = Get-Content -LiteralPath "$stage\app\LineLens.runtimeconfig.json" -Raw | ConvertFrom-Json
+    $versions = @{}
+    foreach ($framework in $config.runtimeOptions.includedFrameworks) { $versions[$framework.name] = $framework.version }
+    $core = "$cache\microsoft.netcore.app.runtime.win-x64\$($versions['Microsoft.NETCore.App'])"
+    $desktop = "$cache\microsoft.windowsdesktop.app.runtime.win-x64\$($versions['Microsoft.WindowsDesktop.App'])"
+    $licenses = New-Item -ItemType Directory -Path "$stage\licenses"
+    Copy-Item -LiteralPath "$PSScriptRoot\..\..\LICENSE" -Destination "$licenses\LineLens.txt"
+    Copy-Item -LiteralPath "$core\LICENSE.TXT" -Destination "$licenses\NETCore.txt"
+    Copy-Item -LiteralPath "$core\THIRD-PARTY-NOTICES.TXT" -Destination $licenses
+    Copy-Item -LiteralPath "$desktop\LICENSE" -Destination "$licenses\WindowsDesktop.txt"
+    'Microsoft.Windows.SDK.NET.Ref (Microsoft.Windows.SDK.NET.dll and WinRT.Runtime.dll): https://aka.ms/WinSDKLicenseURL' |
+        Set-Content -LiteralPath "$licenses\Windows-SDK.txt" -Encoding ASCII
+    Copy-Item -LiteralPath "$PSScriptRoot\LineLens.cmd", "$PSScriptRoot\README.txt" -Destination $stage
+
+    $zip = "$work\LineLens-win-x64-dev.zip"
+    $archive = [IO.Compression.ZipFile]::Open($zip, 'Create')
+    try {
+        # Stable order and times keep repeat builds comparable on the same toolchain.
+        foreach ($file in Get-ChildItem -LiteralPath $stage -File -Recurse -Force | Sort-Object FullName) {
+            $name = $file.FullName.Substring($stage.Length + 1).Replace('\', '/')
+            $entry = $archive.CreateEntry($name)
+            $entry.LastWriteTime = [DateTimeOffset]::new(2000, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+            $stream = $entry.Open()
+            try {
+                $source = $file.OpenRead()
+                try { $source.CopyTo($stream) } finally { $source.Dispose() }
+            } finally { $stream.Dispose() }
+        }
+    } finally { $archive.Dispose() }
+    Complete-Package $zip
+
+    if ($Msix) {
+        Remove-Item -LiteralPath "$stage\LineLens.cmd", "$stage\README.txt"
+        Copy-Item -LiteralPath "$PSScriptRoot\AppxManifest.xml" -Destination $stage
+        Add-Type -AssemblyName System.Drawing
+        $assets = New-Item -ItemType Directory -Path "$stage\Assets"
+        $icon = [Drawing.Image]::FromFile("$PSScriptRoot\..\..\Icon.png")
+        try {
+            foreach ($size in 44, 50, 150) {
+                $logo = [Drawing.Bitmap]::new($icon, $size, $size)
+                try { $logo.Save("$assets\Logo$size.png", [Drawing.Imaging.ImageFormat]::Png) }
+                finally { $logo.Dispose() }
+            }
+        } finally { $icon.Dispose() }
+
+        $package = "$work\LineLens-win-x64-unsigned.msix"
+        $log = & $makeAppx pack /d $stage /p $package /no
+        if ($LASTEXITCODE -ne 0) { throw "MakeAppx failed:`n$($log -join "`n")" }
+        Complete-Package $package
+    }
+} finally {
+    $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = $previousCertificate
+    $env:DOTNET_CLI_TELEMETRY_OPTOUT = $previousTelemetry
+    $env:DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE = $previousWorkloadCheck
+    Remove-Item -LiteralPath $work.FullName -Recurse -Force
+}
