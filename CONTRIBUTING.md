@@ -35,6 +35,27 @@ git push origin "v$version"
 
 `docs/` 合入主分支后由 Website 工作流部署到 GitHub Pages。项目启用 Issues，提供缺陷与建议模板。Dependabot 每月检查工作流依赖。
 
-## 公开稳定版准备
+## 正式分发与更新
 
-当前流水线使用临时签名。首次稳定发布前应在受保护的签名环境配置 Developer ID Application、Apple 公证和装订，并在全新 Mac 上验证下载和首次启动，再更新预览标记及安装说明。请勿把证书或访问密钥提交到仓库。
+正式版由维护者在自己的 Mac 上签发。GitHub 的 `v*` 预览工作流始终独立，预览包不会写入更新清单。应用从 `docs/appcast.xml` 检查新版本。每次递增构建号，更新日志中明确标出该次分发状态。
+
+首次准备：
+
+1. 在 Xcode → Settings → Accounts 中选择有权发布 LineLens 的开发者团队，在 Manage Certificates 中创建或导入有私钥的 Developer ID Application 证书。用 `security find-identity -v -p codesigning` 核对完整名称。
+2. 在「终端」运行 `xcrun notarytool store-credentials LineLens`，按提示在本机输入 Apple 账号、对应 Team ID 和 App 专用密码，也可使用 App Store Connect API 密钥。凭据保存在本机钥匙串。
+3. `bash scripts/sparkle.sh` 会取得校验过的 SDK。项目的更新签名使用登录钥匙串中 `studio.linelens.mac` 的 Sparkle 密钥，公钥在 Info.plist。用官方工具的备份流程把私钥保存到独立加密备份。勿将私钥放进仓库。换机先恢复同一把密钥。
+
+发布步骤：
+
+```bash
+export LINELENS_SIGN_IDENTITY='Developer ID Application: 证书完整名称 (TEAMID)'
+bash scripts/distribute.sh
+```
+
+脚本测试并签名应用及嵌套组件，分别提交应用和 DMG 公证、装订票据、验证 Gatekeeper，最后签署更新包。在另一台 Mac 上检查 `.build/stable` 里的 DMG。确认首次安装及权限引导后，在已与 origin/main 同步的发布提交上执行：
+
+```bash
+bash scripts/publish-stable.sh
+```
+
+该命令发布 `stable-版本号`，回下载比对文件后才推送更新清单。确认 Website 工作流成功，在旧版应用菜单点击「检查更新…」实测一次升级。脚本只面向 WhatsFish/LineLens；分叉项目必须更换更新地址、独立密钥、仓库和应用标识。

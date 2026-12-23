@@ -91,6 +91,16 @@ struct SettingsView: View {
             }.controlSize(.small)
             if !state.notice.isEmpty { Text(state.notice).font(.callout) }
             Divider()
+            #if !LINELENS_TOOLS
+            HStack {
+                Text("LineLens \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")").font(.headline)
+                Spacer()
+                Button("检查更新…") { state.checkUpdates() }.controlSize(.regular)
+            }
+            Toggle("自动检查新版本", isOn: Binding(get: { state.automaticChecks }, set: { state.automaticChecks = $0 }))
+                .toggleStyle(.switch).controlSize(.small)
+            Divider()
+            #endif
             DisclosureGroup("性能诊断 · 最近 \(state.timings.count) 次") {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("累计时间 / 上一阶段耗时 · 仅保存在本次运行内存中").foregroundStyle(.secondary)

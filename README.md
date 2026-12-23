@@ -47,6 +47,10 @@
 
 **密钥和诊断放在哪里？** 密钥存储在 macOS 钥匙串，地址和模型列表保存在本机偏好设置。启动与打开设置时可能请求模型清单。遇到等待过久，可在「设置 → 性能诊断」查看最近十次请求的阶段耗时。
 
+## 更新应用
+
+从 0.5.2 起，LineLens 使用 [Sparkle](https://sparkle-project.org/) 每天从 GitHub Pages 检查正式更新。可在设置里关闭自动检查，也可以在应用菜单选择「检查更新…」。安装前会提示确认。早期 0.5.1 需手动升级一次。预览版仍通过 Releases 下载。
+
 ## 从源码构建
 
 在 Apple 芯片 Mac 上安装 Xcode 并完成首次启动，然后运行：
@@ -58,7 +62,7 @@ bash build.sh
 open ../LineLens.app
 ```
 
-默认在仓库上一级生成应用。可用 `LINELENS_OUT` 指定其他路径。开发者可设置 `LINELENS_SIGN_IDENTITY='Apple Development'` 使用本机证书。临时签名更新后可能需要重新授权录屏。
+首次构建会下载并校验 Sparkle SDK。默认在仓库上一级生成应用。可用 `LINELENS_OUT` 指定其他路径。开发者可设置 `LINELENS_SIGN_IDENTITY='Apple Development'` 使用本机证书。临时签名更新后可能需要重新授权录屏。
 
 ## 参与项目
 

@@ -14,7 +14,8 @@ hdiutil verify "$dmg"
 mount=$(mktemp -d)
 hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
 trap 'hdiutil detach "$mount"; rmdir "$mount"' EXIT
-codesign --verify --strict "$mount/LineLens.app"
+codesign --verify --deep --strict "$mount/LineLens.app"
+test -x "$mount/LineLens.app/Contents/Frameworks/Sparkle.framework/Sparkle"
 test "$(readlink "$mount/Applications")" = /Applications
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$mount/LineLens.app/Contents/Info.plist")" = "$version"
 shasum -a 256 "$dmg" > "$dmg.sha256"

@@ -1,4 +1,7 @@
 import SwiftUI
+#if !LINELENS_TOOLS
+import Sparkle
+#endif
 import Carbon
 import ScreenCaptureKit
 
@@ -60,13 +63,28 @@ struct StudyTiming: Identifiable {
     private var previousApp: NSRunningApplication?
     private var operation: Task<Void, Never>?
 
+    #if !LINELENS_TOOLS
+    private lazy var updates = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+    var automaticChecks: Bool {
+        get { updates.updater.automaticallyChecksForUpdates }
+        set { updates.updater.automaticallyChecksForUpdates = newValue }
+    }
+    @objc func checkUpdates() { updates.checkForUpdates(nil) }
+    #endif
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         onboarding = UserDefaults.standard.string(forKey: "provider") == nil && UserDefaults.standard.dictionary(forKey: "modelCache") == nil && UserDefaults.standard.string(forKey: "model") == nil
         settings = onboarding
+        #if !LINELENS_TOOLS
+        _ = updates
+        #endif
         installMenu()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let menu = NSMenu()
         menu.addItem(withTitle: "打开 LineLens", action: #selector(openStudy), keyEquivalent: "")
+        #if !LINELENS_TOOLS
+        menu.addItem(withTitle: "检查更新…", action: #selector(checkUpdates), keyEquivalent: "").target = self
+        #endif
         menu.addItem(withTitle: "设置…", action: #selector(openSettings), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出 LineLens", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
@@ -122,6 +140,9 @@ struct StudyTiming: Identifiable {
         let application = main.addItem(withTitle: "LineLens", action: nil, keyEquivalent: "")
         let menu = NSMenu()
         menu.addItem(withTitle: "打开 LineLens", action: #selector(openStudy), keyEquivalent: "0")
+        #if !LINELENS_TOOLS
+        menu.addItem(withTitle: "检查更新…", action: #selector(checkUpdates), keyEquivalent: "").target = self
+        #endif
         menu.addItem(withTitle: "设置…", action: #selector(openSettings), keyEquivalent: ",")
         menu.addItem(.separator())
         menu.addItem(withTitle: "隐藏 LineLens", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
