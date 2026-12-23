@@ -12,12 +12,27 @@ internal static class OutlinedCheck
     {
         const int width = 1280, height = 720;
         const string sentence = "We can still get there before the rain.";
+        foreach (var background in new[] { "bright", "mixed", "slope" })
         foreach (var expected in new[] { sentence, "" })
         {
             var scene = new DrawingVisual();
             using (var dc = scene.RenderOpen())
             {
-                dc.DrawRectangle(Brushes.LightSteelBlue, null, new Rect(0, 0, width, height));
+                dc.DrawRectangle(background == "bright" ? Brushes.LightSteelBlue : Brushes.Black,
+                    null, new Rect(0, 0, width, height));
+                if (background == "mixed")
+                {
+                    var light = new LinearGradientBrush(Colors.DimGray, Colors.LightGray, 25);
+                    dc.DrawRectangle(light, null, new Rect(425, 550, 100, 90));
+                }
+                if (background == "slope")
+                {
+                    for (int y = 460; y < 585; y += 24)
+                        dc.DrawRectangle(Brushes.WhiteSmoke, null, new Rect(0, y, 1000, 10));
+                    dc.PushTransform(new RotateTransform(-3, 500, 625));
+                    dc.DrawRectangle(Brushes.LightGray, null, new Rect(0, 570, 1000, 55));
+                    dc.Pop();
+                }
                 dc.DrawRectangle(Brushes.Black, null, new Rect(1000, 0, 280, height));
                 dc.DrawRectangle(Brushes.Black, null, new Rect(0, 670, width, 50));
                 Draw("More from this album", 1140, 510, 19);
@@ -33,7 +48,7 @@ internal static class OutlinedCheck
                     var text = new FormattedText(value, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
                         new Typeface("Segoe UI, Microsoft YaHei UI"), size, Brushes.White, 1);
                     var glyphs = text.BuildGeometry(new Point(x - text.Width / 2, y - text.Height / 2));
-                    dc.DrawGeometry(null, new Pen(Brushes.Black, 4), glyphs);
+                    dc.DrawGeometry(null, new Pen(Brushes.Black, background == "bright" ? 4 : 2), glyphs);
                     dc.DrawGeometry(Brushes.White, null, glyphs);
                 }
             }
@@ -44,8 +59,8 @@ internal static class OutlinedCheck
             using var image = SoftwareBitmap.CreateCopyFromBuffer(pixels.AsBuffer(), BitmapPixelFormat.Bgra8,
                 width, height, BitmapAlphaMode.Ignore);
             var result = await SystemOcr.ReadAsync(image, "", web: false);
-            if (result != expected) throw new InvalidOperationException($"Outlined caption: <{result}> instead of <{expected}>");
+            if (result != expected) throw new InvalidOperationException($"Outlined caption ({background}): <{result}> instead of <{expected}>");
         }
-        Console.WriteLine("PASS outlined bilingual subtitle on bright scene, playlist and player controls");
+        Console.WriteLine("PASS outlined bilingual subtitles on bright, mixed and sloping backgrounds, playlist and player controls");
     }
 }

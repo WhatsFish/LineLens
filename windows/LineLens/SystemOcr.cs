@@ -8,6 +8,13 @@ namespace LineLens;
 
 internal static class SystemOcr
 {
+    private static readonly byte[] HighlightCurve = Enumerable.Range(0, 256)
+        .Select(value => (byte)(255 * Math.Pow(value / 255.0, 6))).ToArray();
+    private static readonly byte[] GlareCurve = Enumerable.Range(0, 256)
+        .Select(value => (byte)Math.Max(0, (value - 215) * 5)).ToArray();
+    private static readonly byte[] OutlineMask = Enumerable.Range(0, 256)
+        .Select(value => value >= 195 ? (byte)0 : (byte)255).ToArray();
+
     public static Task<string> ReadAsync(SoftwareBitmap image, VideoWindow target, CancellationToken cancellation = default) =>
         ReadAsync(image, target.Title, target.IsBrowser, cancellation);
 
@@ -27,34 +34,62 @@ internal static class SystemOcr
             BitmapPixelFormat.Gray8, width, height, BitmapAlphaMode.Ignore);
         var rows = await RecognizeAsync(english, band, cancellation, web ? default : pixels.AsMemory(offset));
         var captions = new List<Row>();
-        bool retry = false;
+        var retry = Ink.None;
+        var mixed = Rect.Empty;
         foreach (var row in rows)
         {
             var ink = Contrast(row.Box, pixels, offset, width, height);
-            if (ink == Ink.DarkBackground) captions.Add(row);
-            if (ink == Ink.Outline && row.X / width is > 0.25 and < 0.68 && row.Box.Height >= height * 0.033)
-                retry = true;
+            if (ink is Ink.DarkBackground or Ink.Mixed) captions.Add(row);
+            if (row.X / width is > 0.25 and < 0.68 && row.Box.Height >= height * 0.033)
+            {
+                if (ink == Ink.Glare || (ink == Ink.Outline && retry == Ink.None)) retry = ink;
+                if (ink == Ink.Mixed) mixed.Union(row.Box);
+            }
         }
         await RemoveChineseAsync(captions, band, cancellation);
         var original = Subtitles.Select(captions, width, height, title, web);
-        if (web || (!retry && original.Length > 0)) return original;
+        if (web || (retry == Ink.None && mixed.IsEmpty && original.Length > 0)) return original;
 
-        // A bright scene can hide an entire outlined caption or split it into unrelated fragments.
-        // Reread the whole band, but validate the lettering against its original pixels.
-        var mask = new byte[width * height];
-        for (int i = 0; i < mask.Length; i++)
-            mask[i] = pixels[i + offset] >= 195 ? (byte)0 : (byte)255;
-        using var binary = SoftwareBitmap.CreateCopyFromBuffer(mask.AsBuffer(), BitmapPixelFormat.Gray8,
-            width, height, BitmapAlphaMode.Ignore);
-        var recovered = new List<Row>();
-        foreach (var row in await RecognizeAsync(english, binary, cancellation, pixels.AsMemory(offset)))
+        // On a mostly dark scene a highlight can corrupt only part of a line.
+        // Keep its full width to recover lost words; missing or outlined lines need the whole band.
+        int top = 0, bottom = height;
+        if (retry == Ink.None && original.Length > 0)
         {
-            if (Contrast(row.Box, pixels, offset, width, height) == Ink.Outline)
-                recovered.Add(row with { Outlined = true });
+            top = Math.Max(0, (int)(mixed.Top - mixed.Height));
+            bottom = Math.Min(height, (int)(mixed.Bottom + mixed.Height));
         }
-        await RemoveChineseAsync(recovered, binary, cancellation);
-        var text = Subtitles.Select(recovered, width, height, title);
-        return text.Length == 0 ? original : text;
+        int retryOffset = offset + top * width, retryHeight = bottom - top;
+        var source = pixels.AsMemory(retryOffset, retryHeight * width);
+        using var enhanced = Enhance(source.Span, width, retryHeight, retry);
+        var recovered = new List<Row>();
+        foreach (var row in await RecognizeAsync(english, enhanced, cancellation, source))
+        {
+            var ink = Contrast(row.Box, pixels, retryOffset, width, retryHeight);
+            if (ink is Ink.Mixed or Ink.Outline or Ink.Glare)
+                recovered.Add(row with { Outlined = ink != Ink.Mixed });
+        }
+        await RemoveChineseAsync(recovered, enhanced, cancellation);
+        var text = Subtitles.Select(recovered.Select(row => row with { Box = Rect.Offset(row.Box, 0, top) }),
+            width, height, title);
+        // Don't replace a longer first reading with a fragment from the retry.
+        return text.Length < original.Length * 0.8 ? original : text;
+    }
+
+    private static SoftwareBitmap Enhance(ReadOnlySpan<byte> source, int width, int height, Ink retry)
+    {
+        // Keep the original outline mask for clear edges. On pale surfaces isolate white cores;
+        // on mixed backgrounds suppress midtones while retaining antialiased strokes.
+        var curve = retry switch
+        {
+            Ink.Outline => OutlineMask,
+            Ink.Glare => GlareCurve,
+            _ => HighlightCurve
+        };
+        var mask = new byte[source.Length];
+        for (int i = 0; i < source.Length; i++)
+            mask[i] = curve[source[i]];
+        return SoftwareBitmap.CreateCopyFromBuffer(mask.AsBuffer(), BitmapPixelFormat.Gray8, width, height,
+            BitmapAlphaMode.Ignore);
     }
 
     private static async Task RemoveChineseAsync(List<Row> captions, SoftwareBitmap band, CancellationToken cancellation)
@@ -119,27 +154,35 @@ internal static class SystemOcr
         return matches >= Math.Max(1, (bottom - top) / 3);
     }
 
-    private enum Ink { None, DarkBackground, Outline }
+    private enum Ink { None, DarkBackground, Mixed, Outline, Glare }
 
     private static Ink Contrast(Rect box, byte[] pixels, int offset, int width, int height)
     {
-        int dark = 0, bright = 0, edged = 0, count = 0;
+        int dark = 0, bright = 0, edged = 0, midtones = 0, white = 0, outlined = 0, count = 0;
         for (int y = Math.Max(0, (int)box.Top); y < Math.Min(height, box.Bottom); y++)
         for (int x = Math.Max(0, (int)box.Left); x < Math.Min(width, box.Right); x++)
         {
             int i = offset + y * width + x;
             int value = pixels[i];
             if (value < 110) dark++;
-            if (value > 195)
+            if (value > 195) bright++;
+            if (value > 240) white++;
+            if (value >= 85 && x >= 2 && x < width - 2 && y >= 2 && y < height - 2)
             {
-                bright++;
-                if (x >= 2 && x < width - 2 && y >= 2 && y < height - 2 &&
-                    (pixels[i - 2] < 110 || pixels[i + 2] < 110 ||
-                     pixels[i - 2 * width] < 110 || pixels[i + 2 * width] < 110)) edged++;
+                int low = Math.Min(Math.Min(pixels[i - 2], pixels[i + 2]),
+                    Math.Min(pixels[i - 2 * width], pixels[i + 2 * width]));
+                if (value > 195 && low < 110) edged++;
+                if (value > 240 && value - low > 110) outlined++;
+                if (value <= 195 && low >= 60) midtones++;
             }
             count++;
         }
-        if (bright > count * 0.025 && dark > count * 0.41) return Ink.DarkBackground;
+        // Midtones away from dark stroke edges indicate a patch of scenery behind the text.
+        if (bright > count * 0.025 && dark > count * 0.41)
+            return midtones > count * 0.01 && midtones < count * 0.3 ? Ink.Mixed : Ink.DarkBackground;
+
+        // A pale surface can itself exceed the bright threshold. Check the white stroke cores separately.
+        if (bright > count * 0.3 && outlined > count * 0.04 && outlined > white * 0.4) return Ink.Glare;
         return edged > count * 0.04 && edged > bright * 0.4 ? Ink.Outline : Ink.None;
     }
 }
