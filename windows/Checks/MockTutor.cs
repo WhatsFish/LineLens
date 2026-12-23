@@ -22,6 +22,8 @@ internal sealed class MockTutor : IAsyncDisposable
     public string Key { get; } = Guid.NewGuid().ToString("N");
     public string Address => app.Urls.Single() + "/v1";
     public ConcurrentQueue<string> Lines { get; } = new();
+    public ConcurrentQueue<(string Line, string Focus)> Lookups { get; } = new();
+    public TaskCompletionSource FinishEntry { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public int CatalogRequests;
     public TaskCompletionSource ContinueStream { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public TaskCompletionSource Aborted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -38,6 +40,45 @@ internal sealed class MockTutor : IAsyncDisposable
 
     public Task StartAsync() => app.StartAsync();
     public ValueTask DisposeAsync() => app.DisposeAsync();
+
+    private async Task ReplyWordAsync(HttpContext context, string focus, bool stream, bool chat)
+    {
+        var entry = JsonSerializer.Serialize(new
+        {
+            meaning = "不太情愿的",
+            form = "/rɪˈlʌktənt/  形容词",
+            usage = "reluctant to call it a day 表示不太愿意就此收工。她有些犹豫，并非明确拒绝。",
+            examples = "be reluctant to do something  不情愿做某事\nShe was reluctant to leave the studio.\n她舍不得离开工作室。",
+            comparison = "hesitant 强调拿不定主意；reluctant 更侧重内心不愿意，不一定缺乏信心。",
+            family = "reluctance  名词，勉强；reluctantly  副词，不情愿地。"
+        });
+        if (!stream)
+        {
+            if (!chat) throw new InvalidOperationException("Expected chat fallback");
+            await context.Response.WriteAsJsonAsync(new { choices = new[] { new { message = new { content = entry } } } });
+            return;
+        }
+
+        context.Response.ContentType = "text/event-stream";
+        int split = entry.IndexOf("\"form\"", StringComparison.Ordinal) + 3;
+        await EmitAsync(context, new { type = "response.output_text.delta", delta = entry[..split] });
+        if (focus == "hesitant")
+        {
+            using var registration = context.RequestAborted.Register(() => Aborted.TrySetResult());
+            await Task.Delay(700);
+        }
+        if (focus == "reluctant") await FinishEntry.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await EmitAsync(context, new { type = "response.output_text.delta", delta = entry[split..] });
+        var text = focus == "uncertain" ? """{"meaning":"不确定的"}""" : entry;
+        await EmitAsync(context, new { type = "response.completed", response = new { status = "completed",
+            output = new[] { new { type = "message", content = new[] { new { text } } } } } });
+    }
+
+    private static async Task EmitAsync(HttpContext context, object packet)
+    {
+        await context.Response.WriteAsync($"data: {JsonSerializer.Serialize(packet)}\n\n");
+        await context.Response.Body.FlushAsync();
+    }
 
     private async Task ReplyAsync(HttpContext context)
     {
@@ -86,10 +127,20 @@ internal sealed class MockTutor : IAsyncDisposable
         else input = body.GetProperty("input").GetString()!;
         using var payload = JsonDocument.Parse(input[(input.LastIndexOf('\n') + 1)..]);
         var data = payload.RootElement;
-        if (!input.StartsWith("你给中文母语者讲真实英文对白。") || data.EnumerateObject().Count() != 3
-            || data.GetProperty("previous").GetString() != "" || data.GetProperty("focus").GetString() != "")
+        if (data.EnumerateObject().Count() != 3 || data.GetProperty("previous").GetString() != "")
             throw new InvalidOperationException("Unexpected prompt or caption payload.");
         var line = data.GetProperty("current").GetString()!;
+        var focus = data.GetProperty("focus").GetString()!;
+        if (focus.Length > 0)
+        {
+            if (!input.StartsWith("你是英汉学习词典编辑。") || !line.Contains(focus, StringComparison.Ordinal))
+                throw new InvalidOperationException("Unexpected lookup prompt or focus.");
+            Lookups.Enqueue((line, focus));
+            await ReplyWordAsync(context, focus, magpie, chat);
+            return;
+        }
+        if (!input.StartsWith("你给中文母语者讲真实英文对白。"))
+            throw new InvalidOperationException("Unexpected sentence prompt.");
         Lines.Enqueue(line);
         switch (line)
         {
@@ -114,16 +165,11 @@ internal sealed class MockTutor : IAsyncDisposable
         if (magpie && line != "JSON.")
         {
             context.Response.ContentType = "text/event-stream";
-            async Task Emit(object packet)
-            {
-                await context.Response.WriteAsync($"data: {JsonSerializer.Serialize(packet)}\n\n");
-                await context.Response.Body.FlushAsync();
-            }
-            await Emit(new { type = "response.output_text.delta", delta = "正在模拟" });
+            await EmitAsync(context, new { type = "response.output_text.delta", delta = "正在模拟" });
             if (line == "Truncated.") return;
             if (line == "Failed.")
             {
-                await Emit(new { type = "response.failed" });
+                await EmitAsync(context, new { type = "response.failed" });
                 return;
             }
             if (line == "Delayed.")
@@ -132,8 +178,8 @@ internal sealed class MockTutor : IAsyncDisposable
                 await Task.Delay(700);
             }
             if (line == "We decided to call it a day.") await ContinueStream.Task.WaitAsync(TimeSpan.FromSeconds(8));
-            await Emit(new { type = "response.output_text.delta", delta = "流式精读" });
-            await Emit(new { type = "response.completed", response = new { status = "completed",
+            await EmitAsync(context, new { type = "response.output_text.delta", delta = "流式精读" });
+            await EmitAsync(context, new { type = "response.completed", response = new { status = "completed",
                 output = new[] { new { type = "message", content = new[] { new { text = answer } } } } } });
         }
         else if (chat)

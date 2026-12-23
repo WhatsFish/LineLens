@@ -55,10 +55,12 @@ internal static class Subtitles
 
         // Keep the same minimum glyph height (~1.3% of the full frame) in both cropped bands.
         double minHeight = height * (web ? 0.016 : 0.033);
-        var candidates = rows
-            .Where(row => Offset(row) < (web ? 0.105 : 0.16) && row.Box.Height >= minHeight)
+        var clean = rows
+            .Where(row => row.Box.Height >= minHeight)
             .Select(row => row with { Text = EnglishRow(row.Text) })
-            .Where(row => row.Text.Length > 0 && !IsPageText(row.Text, title))
+            .Where(row => row.Text.Length > 0 && !IsPageText(row.Text, title));
+        var candidates = (web ? clean : JoinFragments(clean))
+            .Where(row => Offset(row) < (web ? 0.105 : 0.16) && !IsPageText(row.Text, title))
             .OrderByDescending(row => Math.Min(row.Box.Height / height, 0.16)
                 + row.Y / height * 0.06 - Offset(row))
             .ToArray();
@@ -70,5 +72,29 @@ internal static class Subtitles
             Math.Abs(row.X - best.X) < width * 0.095 &&
             Math.Abs(row.Box.Height - best.Box.Height) < best.Box.Height * 0.55);
         return string.Join(" ", group.Take(2).OrderBy(row => row.Y).Select(row => row.Text));
+    }
+
+    // A short lead-in can be a separate OCR line outside the center gate.
+    // Reconstruct only neighbors on one baseline, before scoring the combined row.
+    private static List<Row> JoinFragments(IEnumerable<Row> rows)
+    {
+        var joined = new List<Row>();
+        foreach (var right in rows.OrderBy(row => row.Box.Left))
+        {
+            int index = joined.FindLastIndex(left =>
+            {
+                double height = Math.Max(left.Box.Height, right.Box.Height);
+                double gap = right.Box.Left - left.Box.Right;
+                return gap >= 0 && gap <= height * 1.2 && Math.Abs(left.Y - right.Y) <= height * 0.25
+                    && Math.Min(left.Box.Height, right.Box.Height) >= height * 0.65;
+            });
+            if (index < 0) joined.Add(right);
+            else
+            {
+                var left = joined[index];
+                joined[index] = new Row($"{left.Text} {right.Text}", Rect.Union(left.Box, right.Box), left.Outlined);
+            }
+        }
+        return joined;
     }
 }

@@ -257,7 +257,7 @@ internal static class StudyCheck
         }
     }
 
-    private static string Answer(MainWindow main) =>
+    internal static string Answer(MainWindow main) =>
         new TextRange(main.Answer.Document.ContentStart, main.Answer.Document.ContentEnd).Text;
 
     private static void Configure(MainWindow main, MockTutor mock)
@@ -275,7 +275,7 @@ internal static class StudyCheck
         Click(main.Settings);
     }
 
-    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    internal static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
     private static void Submit(MainWindow main, string text)
     {
@@ -284,7 +284,7 @@ internal static class StudyCheck
         Click(main.Study);
     }
 
-    private static async Task Until(Func<bool> condition, string step)
+    internal static async Task Until(Func<bool> condition, string step)
     {
         var timer = Stopwatch.StartNew();
         while (!condition())

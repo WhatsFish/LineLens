@@ -15,12 +15,14 @@ internal static class Program
             return new Application().Run(new SampleWindow { ShowActivated = true, Title = "LineLens · 本地测试视频" });
 
         CheckRules();
+        WordCheck.CheckRules();
         StudyCheck.CheckAddresses();
         if (args.Length == 0) return 0;
         if (args is not (["--live"] or ["--live", _] or ["--video"] or ["--browser", "chrome" or "edge"]
-            or ["--study"] or ["--study", _] or ["--image", _, _] or ["--magpie"] or ["--discover"]))
+            or ["--study"] or ["--study", _] or ["--image" or "--image-prefix", _, _] or ["--magpie"] or ["--discover"]
+            or ["--words"] or ["--words", _]))
         {
-            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --magpie | --discover]");
+            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --image-prefix file.png prefix | --magpie | --discover | --words [screenshot directory]]");
             return 2;
         }
 
@@ -33,8 +35,9 @@ internal static class Program
                 "--video" => VideoCheck.PlayAsync(),
                 "--browser" => BrowserCheck.PlayAsync(args[1]),
                 "--study" => StudyCheck.RunAsync(args.ElementAtOrDefault(1)),
-                "--image" => CheckImageAsync(args[1], args[2]),
+                "--image" or "--image-prefix" => CheckImageAsync(args[1], args[2], args[0] == "--image-prefix"),
                 "--magpie" => StudyCheck.CheckMagpieAsync(),
+                "--words" => WordCheck.RunAsync(args.ElementAtOrDefault(1)),
                 "--discover" => StudyCheck.CheckDiscoveryAsync(),
                 _ => CheckWindowsAsync(args.ElementAtOrDefault(1))
             };
@@ -51,16 +54,16 @@ internal static class Program
             throw new InvalidOperationException($"Expected <{expected}>, got <{actual}>.");
     }
 
-    private static async Task CheckImageAsync(string path, string expected)
+    private static async Task CheckImageAsync(string path, string expected, bool prefix)
     {
         using var input = File.OpenRead(path);
         using var stream = input.AsRandomAccessStream();
         var decoder = await BitmapDecoder.CreateAsync(stream);
         using var image = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore);
         var actual = await SystemOcr.ReadAsync(image, "", web: false);
-        if (actual != expected)
+        if (prefix ? expected.Length == 0 || !actual.StartsWith(expected, StringComparison.Ordinal) : actual != expected)
             throw new InvalidOperationException($"Caption mismatch: expected {expected.Length} characters; got {actual.Length}.");
-        Console.WriteLine($"PASS local image {image.PixelWidth}x{image.PixelHeight}: exact caption ({actual.Length} characters)");
+        Console.WriteLine($"PASS local image {image.PixelWidth}x{image.PixelHeight}: exact {(prefix ? "prefix" : "caption")} ({actual.Length} characters total)");
     }
 
     private static void CheckRules()
@@ -82,6 +85,23 @@ internal static class Program
         Expect("We decided to call it a day.", Web([.. page, Line("it a day.", 320, 230), Line("We decided to call", 280, 230)]));
         Expect("See you tomorrow.", Web(Line("See you tomorrow.", 635)));
         Expect("", Read(Line("Off center", 130, 230)));
+        var lead = new Row("Wait --", new Rect(170, 100, 90, 20));
+        var sentence = new Row("Did we leave the light on?", new Rect(280, 100, 410, 26));
+        Expect("Wait -- Did we leave the light on?", Read(sentence, lead));
+        Expect(sentence.Text, Read(sentence, lead with { Text = "Settings" }));
+        Expect(sentence.Text, Read(sentence, lead with { Box = new Rect(100, 100, 90, 20) }));
+        Expect(sentence.Text, Read(sentence, lead with { Box = new Rect(170, 119, 90, 20) }));
+        Expect(sentence.Text, Web(sentence, lead));
+        byte[] strokes = new byte[60 * 20];
+        var hyphen = new Rect(12, 8, 10, 4);
+        for (int y = 9; y <= 10; y++)
+            Array.Fill(strokes, (byte)255, y * 60 + 13, 8);
+        if (SystemOcr.HasSecondDash(hyphen, strokes, 60)) throw new InvalidOperationException("Doubled a single hyphen");
+        for (int y = 9; y <= 10; y++)
+            Array.Fill(strokes, (byte)255, y * 60 + 25, 8);
+        if (!SystemOcr.HasSecondDash(hyphen, strokes, 60)) throw new InvalidOperationException("Missed a second hyphen");
+        for (int y = 4; y < 16; y++) strokes[y * 60 + 29] = 255;
+        if (SystemOcr.HasSecondDash(hyphen, strokes, 60)) throw new InvalidOperationException("Treated a letter as a hyphen");
         Console.WriteLine("PASS offline: cleanup, geometry, ordering, controls, page title and browser layout");
     }
 
