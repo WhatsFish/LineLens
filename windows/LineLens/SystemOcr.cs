@@ -25,7 +25,7 @@ internal static class SystemOcr
         int offset = pixels.Length - width * height;
         using var band = SoftwareBitmap.CreateCopyFromBuffer(pixels.AsBuffer(offset, width * height),
             BitmapPixelFormat.Gray8, width, height, BitmapAlphaMode.Ignore);
-        var rows = await RecognizeAsync(english, band, cancellation);
+        var rows = await RecognizeAsync(english, band, cancellation, web ? default : pixels.AsMemory(offset));
         var captions = new List<Row>();
         bool retry = false;
         foreach (var row in rows)
@@ -47,7 +47,7 @@ internal static class SystemOcr
         using var binary = SoftwareBitmap.CreateCopyFromBuffer(mask.AsBuffer(), BitmapPixelFormat.Gray8,
             width, height, BitmapAlphaMode.Ignore);
         var recovered = new List<Row>();
-        foreach (var row in await RecognizeAsync(english, binary, cancellation))
+        foreach (var row in await RecognizeAsync(english, binary, cancellation, pixels.AsMemory(offset)))
         {
             if (Contrast(row.Box, pixels, offset, width, height) == Ink.Outline)
                 recovered.Add(row with { Outlined = true });
@@ -70,7 +70,8 @@ internal static class SystemOcr
         }
     }
 
-    private static async Task<List<Row>> RecognizeAsync(OcrEngine engine, SoftwareBitmap bitmap, CancellationToken cancellation)
+    private static async Task<List<Row>> RecognizeAsync(OcrEngine engine, SoftwareBitmap bitmap, CancellationToken cancellation,
+        ReadOnlyMemory<byte> original = default)
     {
         var result = await engine.RecognizeAsync(bitmap).AsTask(cancellation);
         var rows = new List<Row>();
@@ -82,9 +83,40 @@ internal static class SystemOcr
                 var r = word.BoundingRect;
                 box.Union(new Rect(r.X, r.Y, r.Width, r.Height));
             }
-            if (!box.IsEmpty) rows.Add(new Row(line.Text, box));
+            if (box.IsEmpty) continue;
+            var text = line.Text;
+            if (!original.IsEmpty && text.EndsWith(" -", StringComparison.Ordinal) && line.Words[^1].Text == "-")
+            {
+                var r = line.Words[^1].BoundingRect;
+                if (HasSecondDash(new Rect(r.X, r.Y, r.Width, r.Height), original.Span, bitmap.PixelWidth))
+                    text += "-";
+            }
+            rows.Add(new Row(text, box));
         }
         return rows;
+    }
+
+    // Windows OCR sometimes returns only the first hyphen of a dialogue break.
+    // Require a second, separated stroke of comparable width, not the start of a letter.
+    internal static bool HasSecondDash(Rect mark, ReadOnlySpan<byte> pixels, int stride)
+    {
+        int width = (int)mark.Width, top = (int)mark.Top, bottom = (int)mark.Bottom;
+        int start = (int)mark.Right, limit = Math.Min(stride, start + 2 * width);
+        if (width < 4 || width < mark.Height * 1.6 || top < 1 || bottom + 1 >= pixels.Length / stride) return false;
+        int matches = 0;
+        for (int y = top; y < bottom; y++)
+        {
+            int x = start;
+            while (x < limit && pixels[y * stride + x] < 195) x++;
+            if (x == start || x - start > width) continue;
+            int left = x;
+            while (x < limit && pixels[y * stride + x] >= 195) x++;
+            if (x == limit || x - left < width * 0.6 || x - left > width * 1.3) continue;
+            int middle = (left + x) / 2;
+            if (pixels[(top - 1) * stride + middle] < 195 && pixels[(bottom + 1) * stride + middle] < 195)
+                matches++;
+        }
+        return matches >= Math.Max(1, (bottom - top) / 3);
     }
 
     private enum Ink { None, DarkBackground, Outline }
