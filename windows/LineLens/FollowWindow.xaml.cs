@@ -9,6 +9,8 @@ public partial class FollowWindow : Window
 {
     private readonly FollowSession session;
     private readonly Action<Caption> study;
+    private readonly ListCollectionView view;
+    private DateTimeOffset? readingSince;
 
     internal FollowWindow(FollowSession session, Action<Caption> study)
     {
@@ -17,8 +19,9 @@ public partial class FollowWindow : Window
         InitializeComponent();
         Left = Math.Max(SystemParameters.WorkArea.Left, SystemParameters.WorkArea.Right - Width - 16);
         Top = SystemParameters.WorkArea.Top + 16;
-        var view = new ListCollectionView(session.History.Lines);
+        view = new ListCollectionView(session.History.Lines);
         view.SortDescriptions.Add(new SortDescription(nameof(Caption.Time), ListSortDirection.Descending));
+        view.Filter = item => readingSince == null || ((Caption)item).Time <= readingSince;
         HistoryList.ItemsSource = view;
         session.Changed += Refresh;
         Closed += (_, _) =>
@@ -61,6 +64,7 @@ public partial class FollowWindow : Window
 
     internal void SetExpanded(bool expanded)
     {
+        if (!expanded) ResumeHistory();
         LiveArea.Height = expanded ? new GridLength(session.Live ? 80 : 0) : new GridLength(1, GridUnitType.Star);
         HistoryArea.Height = expanded ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
         HistoryPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
@@ -85,8 +89,31 @@ public partial class FollowWindow : Window
         if (session.History.Current is { } caption) study(caption);
     }
 
+    // Keep the newest-first list stationary while the user is reading older rows.
+    private void HistoryScrolled(object sender, ScrollChangedEventArgs e)
+    {
+        if (e.VerticalOffset <= 0) ResumeHistory();
+        else if (session.Live && HistoryPanel.IsVisible)
+            readingSince ??= session.History.Lines.LastOrDefault()?.Time;
+    }
+
+    private void ResumeHistory()
+    {
+        if (readingSince == null) return;
+        readingSince = null;
+        view.Refresh();
+    }
+
+    private void RememberRow(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (sender is Button button) button.Tag = button.DataContext;
+    }
+
     private void StudyPrevious(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: Caption caption }) study(caption);
+        if (sender is not Button { DataContext: Caption caption } button) return;
+        var pressed = button.Tag as Caption;
+        button.Tag = null;
+        if (pressed == null || pressed == caption) study(caption);
     }
 }

@@ -93,6 +93,7 @@ internal static class FollowCheck
         {
             main.Show();
             await Until(() => main.ModelName.Text.Contains(ModelSettings.DefaultModel), "mock discovery");
+            await CheckSourceSwitchAsync(main, mock, directory);
             await CheckPlaybackAsync(main, mock, folder.FullName, directory);
             await CheckLifecycleAsync(main, mock);
         }
@@ -102,6 +103,105 @@ internal static class FollowCheck
             await main.Follow.Completion.WaitAsync(TimeSpan.FromSeconds(3));
             folder.Delete(recursive: true);
         }
+    }
+
+    private static async Task CheckSourceSwitchAsync(MainWindow main, MockTutor mock, string? directory)
+    {
+        Click(main.Sample);
+        var sourceA = Application.Current.Windows.OfType<SampleWindow>().Single();
+        var sourceB = new SampleWindow
+        {
+            Title = "LineLens · 测试播放器 B · A very long video title for checking the active source and compact window layout"
+        };
+        sourceB.Captions.Text = "The second window is playing.";
+        var size = new Size(main.Width, main.Height);
+        try
+        {
+            sourceB.Show();
+            var target = Program.Target(sourceB);
+            const string edit = "Keep my unfinished correction here, even if I switch which video window I follow.";
+            main.Result.Text = edit;
+            main.Width = main.MinWidth;
+            main.Height = main.MinHeight;
+            main.WindowState = WindowState.Minimized;
+            main.OnFollowShortcut(target);
+            await Until(() => main.Follow.History.Current?.Text == sourceB.Captions.Text, "shortcut target B");
+            var panel = main.FollowPanel!;
+            Require(main.WindowState == WindowState.Minimized && !panel.IsActive, "Follow took focus");
+            main.WindowState = WindowState.Normal;
+            main.ShowStudyShortcut(alternate: true);
+            main.ShowFollowShortcut();
+            await ShotAsync(main, directory, "Shortcut-active");
+            Require(main.SourceLabel.Text == target.Title && Equals(main.SourceButton.ToolTip, target.ToString()) &&
+                main.Result.Text == edit && main.Capture.IsEnabled, "Shortcut did not synchronize the selected window");
+            CheckMinimumControls(main);
+            main.ShowStudyShortcut(alternate: true, error: 1409);
+            main.ShowFollowShortcut(error: 1409);
+            await ShotAsync(main, directory, "Shortcut-conflict");
+            CheckMinimumControls(main);
+            Require(main.ShortcutError.IsVisible && main.FollowHint.IsVisible, "Shortcut conflict not visible");
+            Click(panel.Expand);
+            panel.Width = panel.MinWidth;
+            panel.Height = panel.MinHeight;
+            var lines = main.Follow.History.Lines;
+            for (int i = 1; i <= 12; i++)
+            {
+                sourceB.Captions.Text = $"Take the train to platform {i}.";
+                await Until(() => lines.Count == i + 1, "building live history");
+            }
+            var older = lines[3];
+            var button = HistoryButton(panel, older);
+            await panel.Dispatcher.InvokeAsync(panel.UpdateLayout, DispatcherPriority.ApplicationIdle);
+            double y = button.TranslatePoint(new Point(), panel.HistoryList).Y;
+            for (int i = 13; i <= 15; i++)
+            {
+                sourceB.Captions.Text = $"Take the train to platform {i}.";
+                await Until(() => lines.Count == i + 1, "history arriving while scrolled");
+            }
+            await panel.Dispatcher.InvokeAsync(panel.UpdateLayout, DispatcherPriority.ApplicationIdle);
+            double drift = Math.Abs(button.TranslatePoint(new Point(), panel.HistoryList).Y - y);
+            Require(drift < 2 && button.DataContext == older && button.IsVisible, "Incoming lines shifted the scrolled history");
+            mock.ExpectedPrevious = string.Join("\n", lines.Take(3).Select(line => line.Text));
+            Click(button);
+            await Until(() => main.CopyNotes.IsEnabled, "anchored history study");
+            Require(mock.Lines.TryDequeue(out var sent) && sent == older.Text && mock.Lines.IsEmpty, "Studied the wrong row");
+            mock.ExpectedPrevious = "";
+            var scroll = Child<ScrollViewer>(panel.HistoryList) ?? throw new InvalidOperationException("Missing history scroll");
+            scroll.ScrollToTop();
+            await Until(() => panel.HistoryList.Items.Count == lines.Count, "return to latest history");
+            Require(panel.HistoryList.Items[0] == lines[^1], "New lines did not appear at the top");
+            Console.WriteLine($"PASS A -> B while minimized; edited sentence intact; scrolled history drift={drift:F1} DIP, exact row and context");
+            main.OnFollowShortcut(null);
+            await main.Follow.Completion.WaitAsync(TimeSpan.FromSeconds(2));
+            Click(main.FollowToggle);
+            await Until(() => main.Follow.History.Current != null, "UI restart after shortcut");
+            Require(main.Follow.Target == target && main.WindowState == WindowState.Minimized &&
+                main.Result.Text.Length == 0, "Restart followed an earlier source or retained context");
+            main.OnFollowShortcut(null);
+            await main.Follow.Completion.WaitAsync(TimeSpan.FromSeconds(2));
+            main.WindowState = WindowState.Normal;
+            await main.ReadCaptionAsync();
+            Require(main.Result.Text == sourceB.Captions.Text && mock.Lines.IsEmpty, "Local capture returned to the wrong source");
+        }
+        finally
+        {
+            main.FollowPanel?.Close();
+            await main.Follow.Completion.WaitAsync(TimeSpan.FromSeconds(2));
+            sourceA.Close();
+            sourceB.Close();
+            main.WindowState = WindowState.Normal;
+            main.Width = size.Width;
+            main.Height = size.Height;
+            main.ShowStudyShortcut(alternate: true);
+            main.ShowFollowShortcut();
+        }
+    }
+
+    private static void CheckMinimumControls(MainWindow main)
+    {
+        Console.WriteLine($"Minimum size: reading height={main.Answer.ViewportHeight:F0}, source width={main.SourceLabel.ActualWidth:F0}");
+        Require(main.Study.IsEnabled && main.FollowToggle.IsEnabled && main.Answer.ViewportHeight >= 170 &&
+            main.SourceLabel.ActualWidth >= 80 && main.Status.ActualHeight >= 14, "Small-window content clipped");
     }
 
     private static async Task CheckPlaybackAsync(MainWindow main, MockTutor mock, string folder, string? directory)
@@ -143,6 +243,18 @@ internal static class FollowCheck
             var panel = main.FollowPanel ?? throw new InvalidOperationException("Missing follow panel.");
             await Until(() => lines.Count >= 1, "first local frame");
             Require(!panel.IsActive && !main.IsActive && follow.Target == source, "The live panel took focus or retargeted");
+            player.Pause();
+            var paused = follow.History.Current;
+            for (int i = 0; i < 10; i++)
+            {
+                await Task.Delay(500);
+                Require(follow.Live && paused != null && follow.History.Current == paused &&
+                    lines.Count == 1 && panel.StudyCurrent.IsEnabled, "Paused frame timed out, duplicated or cleared");
+            }
+            player.Play();
+            window.Width = 1120;
+            window.Height = 670;
+            Console.WriteLine("PASS paused video remained current for 5 s; resuming at a new window size");
             await ShotAsync(panel, directory, "Follow-live");
             panel.Width = panel.MinWidth;
             panel.Height = panel.MinHeight;
@@ -292,22 +404,24 @@ internal static class FollowCheck
         Console.WriteLine("PASS 133 rows, edited/unrelated context, title, hide, minimize, restore, target close, cancellation, restart, panel and app shutdown");
     }
 
-    private static void SelectHistory(FollowWindow panel, Caption caption)
+    private static void SelectHistory(FollowWindow panel, Caption caption) => Click(HistoryButton(panel, caption));
+
+    private static Button HistoryButton(FollowWindow panel, Caption caption)
     {
         panel.HistoryList.ScrollIntoView(caption);
         panel.HistoryList.UpdateLayout();
         var container = panel.HistoryList.ItemContainerGenerator.ContainerFromItem(caption)
             ?? throw new InvalidOperationException("Caption is not accessible");
-        var button = ChildButton(container) ?? throw new InvalidOperationException("History action not found");
+        var button = Child<Button>(container) ?? throw new InvalidOperationException("History action not found");
         Require(button.DataContext == caption, "Stale history control");
-        Click(button);
+        return button;
     }
 
-    private static Button? ChildButton(DependencyObject root)
+    private static T? Child<T>(DependencyObject root) where T : DependencyObject
     {
-        if (root is Button button) return button;
+        if (root is T found) return found;
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
-            if (ChildButton(VisualTreeHelper.GetChild(root, i)) is { } child) return child;
+            if (Child<T>(VisualTreeHelper.GetChild(root, i)) is { } child) return child;
         return null;
     }
 

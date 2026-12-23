@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace LineLens;
 
-internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<string>> read)
+internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<string>>? read = null)
 {
     private CancellationTokenSource? monitor;
     public CaptionHistory History { get; } = new();
@@ -43,6 +43,7 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
             // Wait for a cancelled capture to release its frame even on a rapid restart.
             await Task.Yield();
             await draining;
+            using var capture = new WindowCapture(target);
             int failures = 0;
             while (!token.IsCancellationRequested)
             {
@@ -50,7 +51,7 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
                 int delay = 430;
                 try
                 {
-                    text = await read(target, token);
+                    text = read == null ? await capture.ReadCaptionAsync(token) : await read(target, token);
                     failures = 0;
                     status = text.Length == 0 ? "等待英文字幕…" : "跟看中";
                 }

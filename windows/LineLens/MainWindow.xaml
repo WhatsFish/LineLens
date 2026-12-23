@@ -52,11 +52,14 @@
                     Content="打开示例"/>
             <StackPanel VerticalAlignment="Center">
                 <TextBlock Text="LineLens" FontWeight="SemiBold" FontSize="22"/>
-                <TextBlock x:Name="ShortcutLabel" Text="台词精读" TextWrapping="Wrap" Foreground="#526E72" FontSize="12"/>
+                <WrapPanel TextBlock.FontSize="12" TextBlock.Foreground="#526E72">
+                    <TextBlock x:Name="ShortcutLabel" Text="台词精读" Margin="0,0,8,0"/>
+                    <TextBlock x:Name="ShortcutError" Foreground="Firebrick" Visibility="Collapsed" Margin="0,0,8,0"/>
+                    <TextBlock x:Name="FollowHint"/>
+                </WrapPanel>
             </StackPanel>
         </DockPanel>
         <StackPanel Grid.Row="1" Margin="0,10,0,8">
-            <TextBlock x:Name="ShortcutError" TextWrapping="Wrap" Foreground="Firebrick" Visibility="Collapsed" Margin="0,0,0,8"/>
             <DockPanel>
                 <Button x:Name="History" DockPanel.Dock="Right" Content="历史" Click="ShowHistory"
                         Margin="6,0,0,0" Padding="10,8" Visibility="Collapsed" ToolTip="查看上次跟看的字幕"/>

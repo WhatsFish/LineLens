@@ -11,9 +11,9 @@
 
 ## 跟看视频
 
-选定播放器后点「跟看视频」，或在前台视频窗口按 **Ctrl+Alt+K**。如果热键被占用，请用按钮。主窗口会最小化，浮窗在本地持续识别同一窗口。切换应用不会切换来源。原窗口隐藏、最小化或标题改变时暂停，恢复后继续；窗口关闭时停止。
+选定播放器后点「跟看视频」，或在前台视频窗口按 **Ctrl+Alt+K**。如果热键被占用，请用按钮。主窗口会最小化，浮窗在本地持续识别同一窗口。快捷键选中的窗口也会用于后续手动识别和重新跟看，已手动编辑的台词会保留。切换应用不会切换来源。原窗口隐藏、最小化或标题改变时暂停，恢复后继续；窗口关闭时停止。
 
-点「历史」查看字幕，新句在上。点「精读当前句」或任意历史行才会精读。**从跟看浮窗点读时会附带该句之前最多 8 句台词**，对这句继续查词也使用同一段前文，绝不包含后来的句子。修改原句、重新取句或更换来源后不再带前文。
+点「历史」查看字幕，新句在上。向下翻看旧句时列表保持原位，滚回顶部即可看到新句。点「精读当前句」或任意历史行才会精读。**从跟看浮窗点读时会附带该句之前最多 8 句台词**，对这句继续查词也使用同一段前文，绝不包含后来的句子。修改原句、重新取句或更换来源后不再带前文。
 
 再按 **Ctrl+Alt+K** 或点「停止跟看」结束。关闭跟看浮窗也会停止识别。可从主窗口重新打开历史；字幕只保存在内存，开始新一轮或退出应用时清空。跟看不会自动调用模型，也不做批量学习提取。
 
@@ -81,7 +81,7 @@ dotnet run --project .\windows\Checks -c Release --no-build -- --browser edge
 
 `--words` exercises the WPF sample, editing, contextual lookup menu, streamed and non-streamed mock responses, invalid entries, cancellation, copying, scrolling, and returning to the sample with Esc. It uses an in-memory copy target, not the system clipboard. Pass an existing empty directory to save app-only screenshots at the default and minimum window sizes. Run this check separately on an interactive desktop.
 
-`--follow` plays a generated muted MP4 with 16 segments at 1.2 seconds each: 13 intended lines, one partial, one blank and one control label. It compares ordered captions, measures dispatcher and stop latency, then exercises the history controls, bounded context, editing, source changes, cancellation and shutdown. It uses only its own windows and a loopback model mock. Run it by itself; an optional empty directory receives app-only screenshots. It invokes the shortcut handler directly, not global keyboard input. The no-argument checks also cover deduplication, changed numbers, delayed captures and rapid restarts without a desktop.
+`--follow` switches between two controlled windows and checks the minimum-size shortcut labels, edits, and scrolled history. It plays a generated muted MP4 with 16 segments at 1.2 seconds each: 13 intended lines, one partial, one blank and one control label. It pauses for five seconds, resumes at a different size, compares ordered captions, measures dispatcher and stop latency, and checks bounded context, cancellation and shutdown. It uses only its own windows and a loopback model mock. Run it by itself; an optional empty directory receives app-only screenshots. It invokes the shortcut handler directly and simulates registration results without global input. The no-argument checks also cover deduplication, changed numbers, delayed captures and rapid restarts without a desktop.
 
 `--study` 请先退出运行中的 LineLens，单独运行检查，期间不要切换窗口或按键。检查使用独立测试窗口、临时 DPAPI 文件、随机测试值和只监听回环地址的本地模拟服务，不读取实际配置。它在确认测试窗口获得前台后模拟取句按键和 Esc；可追加一个不存在的 PNG 路径保存模拟精读结果。
 

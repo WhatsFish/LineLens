@@ -8,7 +8,7 @@ public partial class MainWindow
 {
     private StudyShortcut? followShortcut;
     private string? historyContext;
-    internal FollowSession Follow { get; } = new(WindowCapture.ReadCaptionAsync);
+    internal FollowSession Follow { get; } = new();
     internal FollowWindow? FollowPanel { get; private set; }
 
     private void RegisterFollowShortcut()
@@ -17,14 +17,20 @@ public partial class MainWindow
         {
             followShortcut = new StudyShortcut((HwndSource)PresentationSource.FromVisual(this), 'K',
                 () => OnFollowShortcut(Follow.Live ? null : foreground?.Invoke()));
-            ShortcutLabel.Text += "  ·  Ctrl+Alt+K 跟看";
+            ShowFollowShortcut();
         }
-        catch (Win32Exception ex)
+        catch (Win32Exception ex) { ShowFollowShortcut(ex.NativeErrorCode); }
+    }
+
+    internal void ShowFollowShortcut(int error = 0)
+    {
+        FollowHint.Text = error switch
         {
-            ShortcutLabel.Text += ex.NativeErrorCode == 1409
-                ? "  ·  Ctrl+Alt+K 已占用，请点「跟看视频」"
-                : $"  ·  跟看热键不可用（{ex.NativeErrorCode}），请用按钮";
-        }
+            0 => "Ctrl+Alt+K 跟看",
+            1409 => "Ctrl+Alt+K 占用，请用跟看按钮",
+            _ => $"跟看热键不可用（{error}），请用按钮"
+        };
+        FollowHint.Foreground = error == 0 ? ShortcutLabel.Foreground : ShortcutError.Foreground;
     }
 
     internal void OnFollowShortcut(VideoWindow? foregroundWindow)
@@ -53,6 +59,7 @@ public partial class MainWindow
             return;
         }
         if (historyContext != null) Result.Clear();
+        SetSource(target);
         bool returnFocus = IsActive;
         Follow.Start(target);
         ShowPanel(expanded: false);

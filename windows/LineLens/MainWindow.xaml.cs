@@ -96,23 +96,26 @@ public partial class MainWindow : Window
 
     private void RegisterShortcut(bool alternate)
     {
-        string keys = alternate ? "Shift+Ctrl+Alt+L" : "Ctrl+Alt+L";
         try
         {
             shortcut = new StudyShortcut((HwndSource)PresentationSource.FromVisual(this), 'L', OnShortcut, alternate);
-            ShortcutLabel.Text = $"{keys} 精读";
-            UsesAlternate = alternate;
+            ShowStudyShortcut(alternate);
         }
         catch (Win32Exception ex) when (!alternate && ex.NativeErrorCode == 1409)
         {
             RegisterShortcut(alternate: true);
         }
-        catch (Win32Exception ex)
-        {
-            ShortcutLabel.Text = "请手动选窗取句";
-            ShortcutError.Text = ex.NativeErrorCode == 1409 ? "取句快捷键均已被占用，仍可手动识别或粘贴台词。" : $"无法注册 {keys}（{ex.NativeErrorCode}）。";
-            ShortcutError.Visibility = Visibility.Visible;
-        }
+        catch (Win32Exception ex) { ShowStudyShortcut(alternate, ex.NativeErrorCode); }
+    }
+
+    internal void ShowStudyShortcut(bool alternate, int error = 0)
+    {
+        UsesAlternate = alternate && error == 0;
+        ShortcutLabel.Text = alternate ? "Shift+Ctrl+Alt+L 精读" : "Ctrl+Alt+L 精读";
+        ShortcutLabel.Visibility = error == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShortcutError.Visibility = error == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (error != 0)
+            ShortcutError.Text = error == 1409 ? "精读热键占用，请手动取句" : $"精读热键不可用（{error}）";
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -269,17 +272,22 @@ public partial class MainWindow : Window
         Activate();
     }
 
-    private void Select(VideoWindow target)
+    private void SetSource(VideoWindow target)
     {
-        ClearContext();
         selected = target;
         SourceLabel.Text = target.Title;
         SourceButton.ToolTip = target.ToString();
+        Capture.IsEnabled = true;
+        UpdateFollowControls();
+    }
+
+    private void Select(VideoWindow target)
+    {
+        ClearContext();
+        SetSource(target);
         Result.Clear();
         ClearAnswer();
         Notice("已选定窗口。点击「识别字幕」截取当前画面。");
-        Capture.IsEnabled = true;
-        UpdateFollowControls();
     }
 
     private void LineChanged(object sender, TextChangedEventArgs e)
@@ -398,7 +406,8 @@ public partial class MainWindow : Window
             {
                 Result.Clear();
                 Notice($"正在{stage}…");
-                var text = await WindowCapture.ReadCaptionAsync(target, token);
+                using var capture = new WindowCapture(target);
+                var text = await capture.ReadCaptionAsync(token);
                 token.ThrowIfCancellationRequested();
                 target.Validate();
                 Result.Text = text;

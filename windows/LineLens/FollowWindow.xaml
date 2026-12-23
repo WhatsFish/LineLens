@@ -35,13 +35,15 @@
         <TextBlock Grid.Row="3" x:Name="Hint" Foreground="#526E72" FontSize="12" TextWrapping="Wrap" Margin="0,7,0,0"/>
         <Grid Grid.Row="4" x:Name="HistoryPanel" Visibility="Collapsed" Margin="0,8,0,0">
             <ListBox x:Name="HistoryList" BorderThickness="0" Background="Transparent"
+                     ScrollViewer.ScrollChanged="HistoryScrolled"
                      HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                      VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.VirtualizationMode="Recycling"
                      AutomationProperties.Name="字幕历史，点击精读">
                 <ListBox.ItemTemplate>
                     <DataTemplate>
                         <Button Padding="8,8" Background="White" HorizontalContentAlignment="Stretch"
-                                Click="StudyPrevious" ToolTip="精读此句，附带最多 8 句前文">
+                                PreviewMouseLeftButtonDown="RememberRow" Click="StudyPrevious"
+                                ToolTip="精读此句，附带最多 8 句前文">
                             <DockPanel>
                                 <TextBlock DockPanel.Dock="Left" Text="{Binding Time, StringFormat={}{0:HH:mm:ss}}"
                                            Margin="0,2,10,0" FontSize="12" Foreground="#526E72"/>
