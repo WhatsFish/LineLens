@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LineLens · 看视频，读懂英文台词</title>
+<meta name="description" content="开源的 Mac 英语学习助手。暂停视频，识别英文字幕，结合语境精读或查词。支持跟看和学习小结。">
+<link rel="icon" href="assets/icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><a class="brand" href="./"><img src="assets/icon.png" alt="" width="46" height="46">LineLens</a>
+<nav><a href="#start">上手</a><a href="https://github.com/WhatsFish/LineLens/blob/main/CHANGELOG.md">更新记录</a><a href="https://github.com/WhatsFish/LineLens">GitHub ↗</a></nav></header>
+<main>
+<section class="intro">
+<div class="copy"><h1>暂停一秒，<br><em>读懂这一句。</em></h1>
+<p>追剧、听演讲、看英文课程时，按下 <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>L</kbd>。LineLens 识别画面里的英文字幕，先告诉你这句什么意思，再解释最值得学的词和搭配。</p>
+<a class="download" href="https://github.com/WhatsFish/LineLens/releases">下载 Mac 预览版 <span>↓</span></a>
+<a class="source" href="https://github.com/WhatsFish/LineLens#从源码构建">从源码构建 ↗</a>
+<small>Apple 芯片 · macOS 14+ · MIT 开源<br>预览版尚未获得 Apple 公证，系统可能阻止打开。</small></div>
+<figure><div class="screen"><img src="assets/study.png" alt="LineLens 精读界面，例句 Let’s call it a day，意思是今天就到这儿吧。"></div></figure>
+</section>
+<section class="learn" id="start"><h2>从第一句开始</h2>
+<div><article><h3>连接自己的模型</h3><p>打开设置，填入 OpenAI 或 DeepSeek 的 API Key，也可以连接 Magpie 或兼容接口。选择模型，测试后保存。</p></article>
+<article><h3>暂停，查一个词</h3><p>允许屏幕录制，打开英文字幕。按 ⌥⌘L 精读，点「指定查词」看词义、音标和本句用法。按 Esc 回到视频。</p></article>
+<article><h3>看完，再复习</h3><p>点「跟看视频」选择窗口，随时回看历史。开启「AI 学习提取」，结束后可以复制本次的词汇、短语和句式小结。</p></article></div></section>
+<section class="privacy"><h2>哪些内容会发给 AI？</h2><p>截图和 OCR 在 Mac 上处理。精读时发送台词、选词和最多八条前文。学习提取默认关闭，开启后会分批发送字幕。密钥由本机钥匙串保存，模型调用可能产生费用。</p></section>
+</main>
+<footer><strong>LineLens</strong><a href="https://github.com/WhatsFish/LineLens/issues/new/choose">反馈问题或建议 ↗</a></footer>
+</body></html>

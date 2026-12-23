@@ -2,18 +2,47 @@ import SwiftUI
 import Carbon
 import ScreenCaptureKit
 
-struct RecentLine {
-    let date: Date
-    let text: String
+struct StudyTiming: Identifiable {
+    let id = UUID()
+    let start = ContinuousClock.now
+    let date = Date()
+    let label: String
+    var stages: [String] = []
+    var previous = 0.0
+
+    mutating func mark(_ stage: String) {
+        let elapsed = start.duration(to: .now).components
+        let total = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
+        stages.append(String(format: "%6.3f s   +%.3f s   %@", total, total - previous, stage))
+        previous = total
+    }
 }
 
 @MainActor final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
-    @Published var line = ""
-    @Published var context = ""
+    @Published var line = "" {
+        didSet {
+            if line != oldValue {
+                selected = nil
+                answer = ""
+            }
+        }
+    }
+    let follow = FollowSession()
+    @Published private(set) var selected: Caption?
+    @Published var sources: [VideoSource] = []
+    @Published var picking = false
+    @Published var finding = false
+    var preceding: ArraySlice<Caption> {
+        guard let selected, let index = follow.lines.firstIndex(where: { $0.id == selected.id }) else { return [] }
+        return follow.lines[..<index]
+    }
     @Published var answer = ""
+    @Published private(set) var wordMode = false
     @Published var notice = ""
-    @Published var busy = false
-    @Published var tracking = false
+    @Published private(set) var activity: String?
+    var busy: Bool { activity != nil }
+    @Published private(set) var checkingAccess = false
+    var tracking: Bool { follow.live }
     @Published var accessDenied = false
     @Published var shortcutError = ""
     @Published var service = Service.active
@@ -29,9 +58,6 @@ struct RecentLine {
     private var item: NSStatusItem!
     private var registered: [EventHotKeyRef] = []
     private var previousApp: NSRunningApplication?
-    private var buffer: [RecentLine] = []
-    private var trackedID: CGWindowID?
-    private var monitor: Task<Void, Never>?
     private var operation: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -68,15 +94,13 @@ struct RecentLine {
                 switch id {
                 case 1: controller.readLine()
                 case 2: controller.toggleTracking()
-                case 3: controller.readLine(cursor: CGEvent(source: nil)?.location)
                 default: break
                 }
             }
             return noErr
         }, 1, &event, nil, nil)
         let shortcuts = [(kVK_ANSI_L, optionKey | cmdKey, "⌥⌘L"),
-                         (kVK_ANSI_K, optionKey | cmdKey, "⌥⌘K"),
-                         (kVK_ANSI_L, optionKey | cmdKey | shiftKey, "⇧⌥⌘L")]
+                         (kVK_ANSI_K, optionKey | cmdKey, "⌥⌘K")]
         for (index, shortcut) in shortcuts.enumerated() {
             let (key, modifiers, label) = shortcut
             var ref: EventHotKeyRef?
@@ -117,13 +141,14 @@ struct RecentLine {
         NSApp.dockTile.badgeLabel = tracking ? "ON" : nil
         item.button?.image = NSImage(systemSymbolName: tracking ? "captions.bubble.fill" : "captions.bubble", accessibilityDescription: "LineLens")
         item.button?.title = tracking ? " ON" : ""
-        item.button?.toolTip = "LineLens · ⌥⌘L 精读"
+        item.button?.toolTip = tracking ? "正在跟看字幕 · ⌥⌘K 停止" : "LineLens · ⌥⌘L 精读"
     }
     @objc func show() {
         if let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() { previousApp = app }
         NSApp.activate(ignoringOtherApps: true)
         if panel.isMiniaturized { panel.deminiaturize(nil) }
         panel.makeKeyAndOrderFront(nil)
+        follow.avoidOverlap(with: panel)
     }
     func dismiss() {
         panel.orderOut(nil)
@@ -144,10 +169,14 @@ struct RecentLine {
         return error.localizedDescription
     }
     func checkAccess() async {
+        guard !checkingAccess else { return }
+        checkingAccess = true
+        notice = ""
+        defer { checkingAccess = false }
         do {
             _ = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
             accessDenied = false
-            notice = "已能读取可共享窗口，请回到视频窗口按 ⌥⌘L。"
+            notice = "屏幕录制权限已开启，请回到视频窗口按 ⌥⌘L。"
         } catch {
             notice = captureMessage(error)
         }
@@ -155,73 +184,125 @@ struct RecentLine {
             FileHandle.standardOutput.write(Data((notice + "\n").utf8))
         }
     }
-    func stop() {
-        monitor?.cancel(); monitor = nil
-        buffer.removeAll(); trackedID = nil
-        tracking = false; updateIcon()
+    func chooseWindow() async {
+        guard !finding else { return }
+        let refreshing = picking
+        finding = true
+        defer { finding = false }
+        do {
+            let windows = try await Reader.sources()
+            guard !refreshing || picking else { return }
+            sources = windows
+            notice = windows.isEmpty ? "请先打开视频窗口，再点刷新。" : ""
+            picking = true
+        } catch { notice = captureMessage(error) }
+    }
+    func begin(_ source: VideoSource) {
+        picking = false
+        if busy { cancel() }
+        selected = nil
+        notice = ""
+        panel.orderOut(nil)
+        follow.start(source, controller: self)
     }
     func toggleTracking() {
-        if tracking { stop(); return }
-        guard let pid = frontPID() else { return }
-        tracking = true; updateIcon()
-        monitor = Task {
+        if tracking { follow.stop(); return }
+        guard !picking else { return }
+        guard !finding else { return }
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier, pid != getpid() else {
+            Task { await chooseWindow() }; return
+        }
+        finding = true
+        Task {
+            defer { finding = false }
             do {
-                while !Task.isCancelled {
-                    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { stop(); return }
-                    let (id, text) = try await Reader.capture(pid: pid, windowID: trackedID)
-                    try Task.checkCancellation()
-                    trackedID = id
-                    buffer.removeAll { Date().timeIntervalSince($0.date) > 18 }
-                    if !text.isEmpty && buffer.last?.text != text { buffer.append(RecentLine(date: Date(), text: text)) }
-                    try await Task.sleep(for: .milliseconds(900))
+                guard let target = try await Reader.sources().first(where: { $0.pid == pid }) else {
+                    throw Issue("请先打开视频窗口。")
                 }
-            } catch {
-                if !Task.isCancelled { stop(); notice = captureMessage(error); show() }
-            }
+                begin(target)
+            } catch { notice = captureMessage(error); show() }
         }
     }
-    func cancel() { operation?.cancel(); busy = false }
-    func readLine(cursor: CGPoint? = nil) {
+    func study(_ caption: Caption) {
+        settings = false
+        line = caption.text
+        selected = caption
+        show()
+        submit()
+    }
+    @Published private(set) var timings: [StudyTiming] = []
+    private func beginTiming(_ mode: String) {
+        let label = mode + " · " + service.model + (service.fastStudy ? " · low" : "")
+        timings.insert(StudyTiming(label: label), at: 0)
+        timings = Array(timings.prefix(10))
+    }
+    private func progress(_ stage: String, _ partial: String?) {
+        guard !Task.isCancelled, !timings.isEmpty else { return }
+        if !stage.isEmpty { timings[0].mark(stage) }
+        if let partial {
+            answer = partial
+            activity = wordMode ? "正在补充词条…" : "正在生成讲解…"
+        }
+    }
+    func cancel() {
+        if busy { progress("已停止", nil) }
+        operation?.cancel()
+        activity = nil
+    }
+    func readLine() {
         guard let pid = frontPID() else { return }
         cancel()
         settings = false
-        busy = true; answer = ""; notice = ""; line = ""; context = ""
+        beginTiming("截图精读")
+        activity = "正在识别英文字幕…"
+        answer = ""; notice = ""; line = ""; selected = nil
+        panel.orderFrontRegardless()
         operation = Task {
             do {
-                let (id, text) = try await Reader.capture(pid: pid, cursor: cursor)
+                let (id, text) = try await Reader.capture(pid: pid, event: progress)
                 try Task.checkCancellation()
                 accessDenied = false
-                if id == trackedID && cursor == nil {
-                    context = buffer.filter { Date().timeIntervalSince($0.date) < 18 && $0.text != text }.suffix(4).map(\.text).joined(separator: "\n")
+                line = text
+                if !text.isEmpty, id == follow.source?.id {
+                    follow.record(text)
+                    selected = follow.latest
                 }
-                stop(); line = text
-                guard !text.isEmpty else { throw Issue("没读到英文。把鼠标放在英文字幕上按 ⇧⌥⌘L，或直接粘贴台词。") }
+                guard !text.isEmpty else { throw Issue("没识别到英文字幕。请确认字幕可见后重试，或直接粘贴台词。") }
                 show(); await analyze()
             } catch {
                 if Task.isCancelled { return }
-                stop(); busy = false; notice = captureMessage(error); show()
+                progress("取句失败", nil)
+                activity = nil; notice = captureMessage(error); show()
             }
         }
     }
     func submit(focus: String = "") {
-        cancel(); operation = Task { await analyze(focus: focus) }
+        cancel()
+        beginTiming(focus.isEmpty ? "文本精读" : "指定查词")
+        operation = Task { await analyze(focus: focus) }
     }
     private func analyze(focus: String = "") async {
         guard !Task.isCancelled else { return }
-        if onboarding { settings = true; show(); busy = false; return }
-        answer = ""; notice = ""; busy = true
+        if onboarding { settings = true; show(); activity = nil; return }
+        answer = ""; notice = ""
+        wordMode = !focus.isEmpty
+        activity = focus.isEmpty ? "正在翻译并分析台词…" : "正在解析「\(focus)」的词义和用法…"
         do {
-            let result = try await Tutor.explain(line, context: context, service: service, focus: focus)
+            let context = preceding.suffix(8).map(\.text).joined(separator: "\n")
+            let result = try await Tutor.explain(line, context: context, service: service, focus: focus, event: progress)
             try Task.checkCancellation()
             answer = result
+            progress("结果就绪", nil)
         } catch {
             if Task.isCancelled { return }
+            progress("请求失败", nil)
             notice = error.localizedDescription
         }
-        busy = false
+        activity = nil
     }
 }
 
+#if !LINELENS_TOOLS
 @main enum LineLens {
     @MainActor static func main() {
         let app = NSApplication.shared
@@ -231,3 +312,4 @@ struct RecentLine {
         app.run()
     }
 }
+#endif

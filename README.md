@@ -1,28 +1,54 @@
-# LineLens · 台词精读
+<p align="center"><img src="docs/assets/icon.png" width="96" alt="LineLens"></p>
+<h1 align="center">LineLens · 台词精读</h1>
+<p align="center">看英文视频时，暂停一秒，弄懂刚才那句话。</p>
+<p align="center"><a href="https://whatsfish.github.io/LineLens/">官网</a> · <a href="https://github.com/WhatsFish/LineLens/releases">下载预览版</a> · <a href="CHANGELOG.md">更新记录</a> · <a href="https://github.com/WhatsFish/LineLens/issues/new/choose">反馈问题</a></p>
+<p align="center"><a href="https://github.com/WhatsFish/LineLens/actions/workflows/build.yml"><img alt="macOS CI" src="https://github.com/WhatsFish/LineLens/actions/workflows/build.yml/badge.svg"></a>　Apple 芯片 · macOS 14+ · MIT</p>
 
-<img src="Icon.png" width="96" alt="LineLens">
+LineLens 是一款开源 Mac 应用。它用本机 OCR 识别播放器或网页上的英文字幕，再让你选择的模型用中文解释词义、搭配和语气。
 
-暂停视频，用全局快捷键抓取英文字幕，优先解释陌生词、习语和语境。使用 SwiftUI、ScreenCaptureKit 和 Vision。支持 Apple 芯片 Mac，macOS 14 起。
+比如听到 **Let’s call it a day.**，按一次 <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>L</kbd>，先看到“今天就到这儿吧”，再看这句话适合什么时候说。
 
-## 安装和首次使用
+<p align="center"><img src="docs/assets/study.png" width="480" alt="精读示例：call it a day 的语境、含义和例句"></p>
 
-打开 DMG，把 LineLens 拖到 Applications，然后从启动台或 Spotlight 打开。开发预览包仅供本地验证，尚待正式签名和公证。也可以从源码构建。
+## 开始使用
 
-1. 打开设置（⌘,）。使用 OpenAI 或 DeepSeek 时，点击「前往服务商创建密钥」，将个人 API Key 粘贴回应用。已有 Magpie 可选择本机代理。其他兼容服务选择「自定义」，填写 API 基础地址并指定 Responses 或 Chat Completions。远程地址要求 HTTPS，本机允许 HTTP。
-2. 点「获取列表」，选择能生成文本的模型，或直接填写模型 ID。点「测试连接」发送一条简短请求，再保存。模型费用按自己的服务商账户计算。
-3. 点「试一句」再点「自动精读」，可直接体验文本分析。视频取句需要在系统设置中为 LineLens 允许屏幕录制。若系统提示重启应用，请按提示操作。
-4. 在有可见英文字幕的播放器或浏览器中暂停，按 ⌥⌘L 精读，按 Esc 返回。页面布局复杂时把鼠标指向字幕，按 ⇧⌥⌘L。按 ⌥⌘K 切换前文采集。受保护的画面可能无法截取。菜单栏图标可选，Dock 和 ⌘ Tab 也能返回应用。
+1. 在 [Releases](https://github.com/WhatsFish/LineLens/releases) 下载最新预览版 DMG，把 LineLens 拖到 Applications。当前预览包使用临时签名，尚未完成 Apple 公证，macOS 可能阻止启动。开发者也可以[从源码构建](#从源码构建)。
+2. 按 `⌘,` 打开设置。选择 OpenAI 或 DeepSeek，填入自己的 API Key。已有 Magpie 可以直接选择本机代理。其他兼容接口请选择「自定义」，填写基础地址和协议。
+3. 点「获取列表」，选择文本模型或手填模型 ID，测试连接后保存。点「试一句」和「自动精读」就能体验。模型服务可能按使用量收费。
+4. 在 macOS 系统设置的「隐私与安全性 → 屏幕与系统音频录制」中允许 LineLens 访问屏幕。回到视频，打开英文字幕，暂停并按 `⌥⌘L`。
 
-## 数据流
+## 看视频时怎么用
 
-OCR 在本机执行。精读会将识别到的文字、选词和前文传给选定模型，截图留在本机。前文采集使用最近 18 秒的内存缓冲，自动附带最多四条，手填前文会完整发送。API Key 由本机钥匙串按服务与地址保存。地址、模型和列表缓存保存在本机偏好设置。启动及打开设置时可能向已配置服务请求模型清单。
+| 想做什么 | 怎么用 |
+| --- | --- |
+| 理解一句台词 | 按 `⌥⌘L`，先读中文意思，再看最值得学的表达。`Esc` 返回视频。 |
+| 只查一个生词 | 用「指定查词」，直接看词义、音标和本句用法。 |
+| 先看完再回顾 | 点「跟看视频」选择窗口缩略图，或在视频窗口按 `⌥⌘K`。浮窗的历史里可以点任意一句精读。 |
+| 复习整段视频 | 在跟看浮窗开启「AI 学习提取」，停止时按词汇、短语和句式查看小结，可复制到笔记。 |
 
-## 开发
+## 常见问题
 
-安装 Xcode，进入源码目录执行 `bash build.sh`。应用输出到源码目录的上一级。默认临时签名，开发时可用 `LINELENS_SIGN_IDENTITY='Apple Development' bash build.sh` 保持签名身份。运行 `bash package.sh` 生成含 Applications 快捷方式的 DMG。公开分发前使用自己的 Developer ID 完成签名、公证和下载验证。
+**支持哪些播放器？** 识别依据是窗口中可见的英文字幕。建议单独开一个浏览器窗口播放。切换应用时仍会跟看原窗口，浏览器标题变化时会暂停。同名标签可能难以区分。最小化、受保护的画面、模糊字幕或过快切换都可能导致漏句。可以手动修正原句后再分析。
 
-## 反馈与贡献
+**什么会发送给模型？** 截图、窗口预览和 OCR 都在本机处理。精读会发送台词、选词和最多八条前文。AI 学习提取每次默认关闭，开启后会分批发送当前及后续字幕，停止时处理剩余内容。历史和小结保存在内存中，开始下一次跟看或退出前请复制要保留的内容。
 
-请在 GitHub Issues 中选择问题或建议模板，附上 macOS、版本、模型协议及最短复现步骤。请移除密钥、账号和私人字幕。欢迎提交小范围的 Pull Request，附测试步骤和结果。
+**密钥和诊断放在哪里？** 密钥存储在 macOS 钥匙串，地址和模型列表保存在本机偏好设置。启动与打开设置时可能请求模型清单。遇到等待过久，可在「设置 → 性能诊断」查看最近十次请求的阶段耗时。
 
-MIT License
+## 从源码构建
+
+在 Apple 芯片 Mac 上安装 Xcode 并完成首次启动，然后运行：
+
+```bash
+git clone https://github.com/WhatsFish/LineLens.git
+cd LineLens
+bash build.sh
+open ../LineLens.app
+```
+
+默认在仓库上一级生成应用。可用 `LINELENS_OUT` 指定其他路径。开发者可设置 `LINELENS_SIGN_IDENTITY='Apple Development'` 使用本机证书。临时签名更新后可能需要重新授权录屏。
+
+## 参与项目
+
+[报告问题或建议功能](https://github.com/WhatsFish/LineLens/issues/new/choose) · [贡献与发版指南](CONTRIBUTING.md) · [MIT 许可证](LICENSE)
+
+欢迎附上可公开的最短复现例句。请先移除私人窗口、账号信息和密钥。

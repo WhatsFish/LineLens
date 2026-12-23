@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var state: Controller
     @State private var draft: Service
+    @AppStorage("standardReasoning") private var standardReasoning = false
     @State private var key = ""
     @State private var models: [String] = []
     @State private var message = ""
@@ -56,27 +57,49 @@ struct SettingsView: View {
                     }.fixedSize().disabled(models.isEmpty)
                     Button("获取列表") { fetch() }.disabled(loading || !ready)
                 }
-                if !message.isEmpty { Text(message).font(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
+                if loading {
+                    ProgressView(message).progressViewStyle(.circular).controlSize(.small)
+                } else if !message.isEmpty {
+                    Text(message).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                }
             }
             HStack {
                 Button("测试连接") { fetch(test: true) }.disabled(!valid || loading)
-                if loading { ProgressView().controlSize(.small) }
                 Spacer()
                 Button(state.onboarding ? "保存并开始" : "保存设置") { save() }
                     .buttonStyle(.borderedProminent).disabled(!valid)
             }
+            if draft.supportsFastStudy {
+                Toggle("快速精读与查词（低推理强度）", isOn: Binding(
+                    get: { !standardReasoning }, set: { standardReasoning = !$0 }
+                )).toggleStyle(.switch).controlSize(.small)
+            }
             Text("测试会发送一条简短请求，可能消耗 API 额度。精读时，截图留在本机，识别出的台词和前文交给所选服务处理。").font(.caption).foregroundStyle(.secondary)
             Divider()
             Toggle("在菜单栏显示字幕气泡图标", isOn: $state.menuVisible).toggleStyle(.switch)
-            Text("可从 Dock 或 ⌘ Tab 返回。采集前文时，菜单栏会临时显示 ON。").font(.caption).foregroundStyle(.secondary)
+            Text("可从 Dock 或 ⌘ Tab 返回。跟看视频时，菜单栏会临时显示 ON。").font(.caption).foregroundStyle(.secondary)
             HStack {
-                Button("检测屏幕权限") { Task { await state.checkAccess() } }
+                if state.checkingAccess {
+                    ProgressView("正在检查屏幕录制权限…").progressViewStyle(.circular)
+                } else {
+                    Button("检测屏幕权限") { Task { await state.checkAccess() } }
+                }
                 Button("屏幕录制设置…") {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") { NSWorkspace.shared.open(url) }
                 }
                 if state.accessDenied { Button("在 Finder 中显示") { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) } }
             }.controlSize(.small)
             if !state.notice.isEmpty { Text(state.notice).font(.callout) }
+            Divider()
+            DisclosureGroup("性能诊断 · 最近 \(state.timings.count) 次") {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("累计时间 / 上一阶段耗时 · 仅保存在本次运行内存中").foregroundStyle(.secondary)
+                    ForEach(state.timings) { run in
+                        Text(run.date.formatted(date: .omitted, time: .standard) + " · " + run.label).bold()
+                        Text(run.stages.joined(separator: "\n")).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
+            }.controlSize(.regular)
         }.textFieldStyle(.roundedBorder).controlSize(.large)
         .task(id: draft.account) {
             request?.cancel(); key = ""; originalKey = ""; keyReady = false; loading = false
@@ -96,7 +119,9 @@ struct SettingsView: View {
     var ready: Bool { keyReady && loadedAccount == draft.account && (draft.provider.dashboard == nil || !cleanKey.isEmpty) }
     var valid: Bool { ready && !draft.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     func fetch(test: Bool = false) {
-        request?.cancel(); loading = true; message = test ? "正在验证模型…" : "正在更新列表…"
+        request?.cancel()
+        loading = true
+        message = test ? "正在测试与 \(draft.model) 的连接…" : "正在获取模型列表…"
         let config = draft
         let token = cleanKey
         request = Task {
@@ -121,6 +146,7 @@ struct SettingsView: View {
             _ = try draft.url()
             draft.model = draft.model.trimmingCharacters(in: .whitespacesAndNewlines)
             if cleanKey != originalKey { try Secrets.store(cleanKey, account: draft.account) }
+            if draft != state.service || cleanKey != originalKey { state.follow.setExtraction(false) }
             draft.save(); state.service = draft
             state.settings = false; state.onboarding = false; state.notice = ""
         } catch { message = error.localizedDescription }

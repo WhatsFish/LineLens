@@ -5,8 +5,8 @@
 <key>CFBundleExecutable</key><string>LineLens</string>
 <key>CFBundleName</key><string>LineLens</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.3.0</string>
-<key>CFBundleVersion</key><string>6</string>
+<key>CFBundleShortVersionString</key><string>0.5.1</string>
+<key>CFBundleVersion</key><string>18</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>CFBundleIconFile</key><string>LineLens.icns</string>
 <key>NSHighResolutionCapable</key><true/>

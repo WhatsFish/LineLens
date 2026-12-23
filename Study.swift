@@ -2,8 +2,13 @@ import SwiftUI
 
 struct StudyView: View {
     @ObservedObject var state: Controller
-    @State private var expanded = false
-    let headings = ["语境与译意", "词形与用法", "构词与词源", "近义与反义", "同根词", "其他难词", "搭配与用法", "关键结构"]
+    @ObservedObject private var follow: FollowSession
+    @State private var reviewing = false
+    init(state: Controller) {
+        self.state = state
+        self.follow = state.follow
+    }
+    let headings = ["本句用法", "搭配与例句", "语境与译意", "词形与用法", "构词与词源", "近义与反义", "同根词", "其他难词", "搭配与用法", "关键结构"]
     let accent = Color(red: 0.04, green: 0.53, blue: 0.49)
     var body: some View {
         VStack(spacing: 0) {
@@ -11,6 +16,15 @@ struct StudyView: View {
                 Image(nsImage: NSApplication.shared.applicationIconImage).resizable().frame(width: 40, height: 40)
                 Text("LineLens").font(.system(size: 21, weight: .bold, design: .rounded))
                 Spacer()
+                if follow.live {
+                    Button("● 跟看中") { follow.present(controller: state) }.foregroundStyle(accent)
+                } else {
+                    if !follow.lines.isEmpty {
+                        Button(follow.usedExtraction ? "学习小结" : "历史") { follow.expanded = true; follow.showReview = follow.usedExtraction; follow.present(controller: state) }
+                    }
+                    Button(state.finding ? "正在查找窗口…" : "跟看视频") { Task { await state.chooseWindow() } }
+                        .disabled(state.finding || state.busy)
+                }
                 Button { state.settings.toggle() } label: {
                     Label(state.settings ? "返回精读" : "设置", systemImage: state.settings ? "chevron.left" : "gearshape")
                 }.disabled(state.busy)
@@ -35,55 +49,62 @@ struct StudyView: View {
                         .font(.system(size: 18, weight: .medium, design: .serif)).lineLimit(2...6)
                         .textFieldStyle(.plain).padding(14).background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
                         .disabled(state.busy)
-                    DisclosureGroup(state.context.isEmpty ? "补充前文" : "查看前文", isExpanded: $expanded) {
-                        TextField("可选，填入前几句对白", text: $state.context, axis: .vertical).lineLimit(2...6).disabled(state.busy)
+                    if state.selected != nil && !state.preceding.isEmpty {
+                        HStack {
+                            Button { reviewing = true } label: { Label("回看前文", systemImage: "clock.arrow.circlepath") }
+                            if let previous = state.preceding.last {
+                                Button("上一句") { state.study(previous) }
+                            }
+                            Spacer()
+                            Text("已结合前 \(min(8, state.preceding.count)) 句").font(.caption).foregroundStyle(.secondary)
+                        }.controlSize(.small)
                     }
-                    HStack {
-                        if state.busy {
-                            ProgressView().controlSize(.small)
-                            Text("正在精读…")
-                            Button("停止") { state.cancel() }
-                        } else {
-                            Button("自动精读") { state.submit() }.buttonStyle(.borderedProminent).tint(accent).keyboardShortcut(.return, modifiers: .command).disabled(state.line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        }
-                        let words = LookupWords.candidates(in: state.line)
-                        if !words.isEmpty {
-                            Menu("指定查词") {
-                                ForEach(words, id: \.self) { word in
-                                    Button(word) { state.submit(focus: word) }
-                                }
-                            }.fixedSize().disabled(state.busy)
-                        }
-                        Spacer()
-                        if state.line.isEmpty && !state.busy {
-                            Button("试一句") { state.line = "His reluctance was palpable."; state.context = "" }
-                                .buttonStyle(.plain).foregroundStyle(accent)
+                    if let activity = state.activity {
+                        StudyProgress(label: activity, waiting: state.answer.isEmpty, cancel: state.cancel)
+                    } else {
+                        HStack {
+                            Button("自动精读") { state.submit() }
+                                .buttonStyle(.borderedProminent).tint(accent)
+                                .keyboardShortcut(.return, modifiers: .command)
+                                .disabled(state.line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            let words = LookupWords.candidates(in: state.line)
+                            if !words.isEmpty {
+                                Menu("指定查词") {
+                                    ForEach(words, id: \.self) { word in
+                                        Button(word) { state.submit(focus: word) }
+                                    }
+                                }.fixedSize()
+                            }
+                            Spacer()
+                            if state.line.isEmpty {
+                                Button("试一句") { state.line = "His reluctance was palpable." }
+                                    .buttonStyle(.plain).foregroundStyle(accent)
+                            }
                         }
                     }
                     if !state.shortcutError.isEmpty { Text(state.shortcutError).foregroundStyle(.orange) }
                     if !state.notice.isEmpty { Text(state.notice).foregroundStyle(.orange).textSelection(.enabled) }
                     if state.accessDenied { Button("管理屏幕权限") { state.settings = true } }
-                    Divider()
+                    if !state.busy { Divider() }
                     if state.answer.isEmpty && !state.busy {
                         Text("看视频时").font(.headline)
                         shortcut("暂停后精读英文字幕", "⌥⌘L")
-                        shortcut("指向字幕识别", "⇧⌥⌘L")
-                        shortcut("开始或停止采集前文", "⌥⌘K")
-                        Text("前文采集仅保留最近 18 秒，取句时附带最多四句。切换应用或取句后自动停止。")
+                        shortcut("跟看当前窗口或停止", "⌥⌘K")
+                        Text("点「跟看视频」选择窗口。点字幕可精读。开启「AI 学习提取」后，停止跟看即可回顾本次重点。")
                             .font(.callout).foregroundStyle(.secondary).lineSpacing(3)
-                    } else {
+                    } else if !state.answer.isEmpty {
                         explanation
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
                 }
-            }.id(state.settings || state.busy)
+            }.id(state.settings)
             Divider()
             HStack {
                 Button(state.settings ? "取消   Esc" : "返回视频   Esc") {
                     if state.settings { state.settings = false } else { state.dismiss() }
                 }.keyboardShortcut(.cancelAction)
                 Spacer()
-                if !state.answer.isEmpty && !state.settings {
+                if !state.answer.isEmpty && !state.settings && !state.busy {
                     Button("复制笔记") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(state.line + "\n\n" + state.answer, forType: .string)
@@ -91,8 +112,22 @@ struct StudyView: View {
                 }
                 Button("退出") { NSApp.terminate(nil) }
             }.padding(14)
-        }.onChange(of: state.line) { _, _ in state.answer = "" }
-        .onChange(of: state.context) { _, _ in state.answer = "" }
+        }
+        .sheet(isPresented: $state.picking, onDismiss: { state.sources = [] }) {
+            WindowPicker(state: state)
+        }
+        .sheet(isPresented: $reviewing) {
+            VStack(alignment: .leading) {
+                Text("此前的字幕").font(.title2.bold())
+                List(state.preceding.reversed()) { caption in
+                    Button { reviewing = false; state.study(caption) } label: {
+                        Text(caption.text).frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 6).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+                Button("返回") { reviewing = false }.keyboardShortcut(.cancelAction)
+            }.padding(18).frame(width: 450, height: 380)
+        }
         .frame(minWidth: 465, idealWidth: 520, minHeight: 540, idealHeight: 680).tint(accent)
     }
     func shortcut(_ label: String, _ keys: String) -> some View {
@@ -113,9 +148,17 @@ struct StudyView: View {
                 let line = lines[index]
                 let title = line.trimmingCharacters(in: CharacterSet(charactersIn: "：:"))
                 let parts = line.components(separatedBy: CharacterSet(charactersIn: "｜|"))
-                if index == 0 && parts.count == 2 {
+                if state.wordMode && index == 0 {
+                    Text(line).font(.system(size: 24, weight: .semibold, design: .serif))
+                } else if state.wordMode && index == 1 {
+                    Text(line).font(.system(size: 19, weight: .semibold)).lineSpacing(4)
+                } else if index == 0 && parts.count != 2 {
+                    Text(line).font(.system(size: 19, weight: .semibold)).lineSpacing(5).padding(.bottom, 6)
+                } else if index <= 1 && parts.count == 2 {
                     Text(parts[0]).font(.headline).foregroundStyle(accent)
-                    Text(parts[1]).font(.system(size: 25, weight: .semibold, design: .serif))
+                    if parts[1] != state.line { Text(parts[1]).font(.system(size: 21, weight: .semibold, design: .serif)) }
+                } else if state.wordMode && index == 2 && !headings.contains(title) {
+                    Text(line).foregroundStyle(.secondary)
                 } else if headings.contains(title) {
                     Text(title).font(.headline).foregroundStyle(accent).padding(.top, 8)
                 } else { Text(line).lineSpacing(4) }
@@ -129,3 +172,153 @@ struct StudyView: View {
     }
 }
 
+
+private struct StudyProgress: View {
+    let label: String
+    let waiting: Bool
+    let cancel: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+    @State private var hovering = false
+    @State private var moving = false
+
+    private var ink: Color {
+        scheme == .dark ? Color(red: 0.38, green: 0.89, blue: 0.79) : Color(red: 0.02, green: 0.43, blue: 0.41)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                HStack(spacing: 2.5) {
+                    ForEach(0..<5, id: \.self) { index in
+                        Capsule().fill(ink.gradient)
+                            .frame(width: 3, height: [8, 15, 22, 15, 8][index])
+                            .scaleEffect(x: 1, y: moving ? 0.35 : 1)
+                            .animation(reduceMotion ? nil : .easeInOut(duration: 0.55)
+                                .repeatForever(autoreverses: true).delay(Double(index) * 0.11), value: moving)
+                    }
+                }.frame(width: 30, height: 28).accessibilityHidden(true)
+                Text(label).font(.system(size: 14, weight: .medium))
+                    .lineLimit(2).truncationMode(.middle).contentTransition(.opacity)
+                Spacer(minLength: 4)
+                Button(action: cancel) {
+                    Image(systemName: "stop.fill").font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(hovering ? Color.white : Color.primary)
+                        .frame(width: 32, height: 32)
+                        .background(hovering ? ink : Color.primary.opacity(0.07), in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain).accessibilityLabel("停止当前任务").help("停止当前任务")
+                .onHover { hovering = $0 }
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: hovering)
+            }
+            GeometryReader { bounds in
+                let width = bounds.size.width
+                Capsule().fill(ink.opacity(0.13))
+                    .overlay(alignment: .leading) {
+                        LinearGradient(colors: [.clear, ink, .mint, .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: width * 0.55)
+                            .offset(x: reduceMotion ? width * 0.22 : width * (moving ? 1 : -0.55))
+                            .animation(reduceMotion ? nil : .linear(duration: 1.9).repeatForever(autoreverses: false), value: moving)
+                    }.clipShape(Capsule())
+            }.frame(height: 2.5).accessibilityHidden(true)
+            if waiting {
+            VStack(alignment: .leading, spacing: 11) {
+                Capsule().frame(width: 120, height: 16)
+                Capsule().frame(height: 10).padding(.top, 6)
+                Capsule().frame(height: 10).padding(.trailing, 68)
+            }.foregroundStyle(Color.primary.opacity(scheme == .dark ? 0.09 : 0.055))
+                .padding(.top, 12).accessibilityHidden(true)
+            }
+        }
+        .onAppear { moving = !reduceMotion }
+        .onChange(of: reduceMotion) { _, reduced in moving = !reduced }
+    }
+}
+
+private struct WindowPicker: View {
+    @ObservedObject var state: Controller
+    @State private var revision = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("选择要跟看的窗口").font(.title2.bold())
+                Spacer()
+                Button {
+                    Task {
+                        await state.chooseWindow()
+                        revision += 1
+                    }
+                } label: {
+                    Label(state.finding ? "刷新中…" : "刷新", systemImage: "arrow.clockwise")
+                }.disabled(state.finding)
+            }
+            if !state.notice.isEmpty { Text(state.notice).foregroundStyle(.secondary) }
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
+                    ForEach(state.sources) { source in
+                        WindowTile(source: source) { state.begin(source) }
+                    }
+                }.padding(3)
+            }.id(revision)
+            Divider()
+            HStack {
+                Text(state.follow.lines.isEmpty ? "点击预览开始跟看，切换应用后仍会继续。" : "开始新的跟看会替换上次的字幕历史。")
+                    .font(.callout).foregroundStyle(.secondary)
+                Spacer()
+                Button("取消") { state.picking = false }.keyboardShortcut(.cancelAction)
+            }
+        }.padding(20).frame(width: 744, height: 518)
+    }
+}
+
+private struct WindowTile: View {
+    let source: VideoSource
+    let select: () -> Void
+    @State private var preview: CGImage?
+    @State private var failed = false
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: select) {
+            VStack(alignment: .leading, spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.85))
+                    if let preview {
+                        Image(decorative: preview, scale: 2).resizable().scaledToFit()
+                    } else if failed {
+                        Label("预览不可用", systemImage: "macwindow").foregroundStyle(.white.opacity(0.8))
+                    } else {
+                        ProgressView().controlSize(.small).environment(\.colorScheme, .dark)
+                    }
+                }.frame(height: 122).clipShape(RoundedRectangle(cornerRadius: 8))
+                HStack(spacing: 7) {
+                    if let icon = NSRunningApplication(processIdentifier: source.pid)?.icon {
+                        Image(nsImage: icon).resizable().frame(width: 26, height: 26)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(source.name).font(.headline).lineLimit(1)
+                        Text(source.title.isEmpty ? "未命名窗口" : source.title).font(.caption)
+                            .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }.padding(7)
+            .background(hovering ? Color.teal.opacity(0.12) : Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 13))
+            .overlay(RoundedRectangle(cornerRadius: 13).stroke(hovering ? Color.teal : .clear, lineWidth: 2))
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain).onHover { hovering = $0 }.help(source.label)
+        .accessibilityLabel(source.label)
+        .accessibilityValue(preview != nil ? "预览已就绪" : (failed ? "预览不可用" : "正在获取预览"))
+        .task(id: source.id) {
+            guard preview == nil else { return }
+            do {
+                let width = min(440, Int(250 * source.window.frame.width / source.window.frame.height))
+                let image = try await Reader.snapshot(source.window, maxWidth: max(1, width))
+                try Task.checkCancellation()
+                preview = image
+            } catch { if !Task.isCancelled { failed = true } }
+        }
+    }
+}

@@ -1,0 +1,21 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export LINELENS_OUT="$PWD/.build/dist"
+mkdir -p "$LINELENS_OUT"
+python3 scripts/release.py > .build/release.md
+bash scripts/tool.sh test
+bash build.sh
+bash package.sh
+version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Info.plist)
+cd "$LINELENS_OUT"
+dmg="LineLens-$version-arm64.dmg"
+hdiutil verify "$dmg"
+mount=$(mktemp -d)
+hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
+trap 'hdiutil detach "$mount"; rmdir "$mount"' EXIT
+codesign --verify --strict "$mount/LineLens.app"
+test "$(readlink "$mount/Applications")" = /Applications
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$mount/LineLens.app/Contents/Info.plist")" = "$version"
+shasum -a 256 "$dmg" > "$dmg.sha256"
+shasum -a 256 -c "$dmg.sha256"
