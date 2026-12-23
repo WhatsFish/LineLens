@@ -22,6 +22,7 @@ internal sealed class MockTutor : IAsyncDisposable
     public string Key { get; } = Guid.NewGuid().ToString("N");
     public string Address => app.Urls.Single() + "/v1";
     public ConcurrentQueue<string> Lines { get; } = new();
+    public string ExpectedPrevious { get; set; } = "";
     public ConcurrentQueue<(string Line, string Focus)> Lookups { get; } = new();
     public TaskCompletionSource FinishEntry { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public int CatalogRequests;
@@ -127,7 +128,7 @@ internal sealed class MockTutor : IAsyncDisposable
         else input = body.GetProperty("input").GetString()!;
         using var payload = JsonDocument.Parse(input[(input.LastIndexOf('\n') + 1)..]);
         var data = payload.RootElement;
-        if (data.EnumerateObject().Count() != 3 || data.GetProperty("previous").GetString() != "")
+        if (data.EnumerateObject().Count() != 3 || data.GetProperty("previous").GetString() != ExpectedPrevious)
             throw new InvalidOperationException("Unexpected prompt or caption payload.");
         var line = data.GetProperty("current").GetString()!;
         var focus = data.GetProperty("focus").GetString()!;

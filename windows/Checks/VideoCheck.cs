@@ -13,7 +13,10 @@ internal static class VideoCheck
 {
     private static readonly string[] Lines = ["See you tomorrow.", "We decided to call\nit a day."];
 
-    internal static async Task<string> CreateVideoAsync(string folder, params string[] lines)
+    internal static Task<string> CreateVideoAsync(string folder, params string[] lines) =>
+        CreateVideoAsync(folder, TimeSpan.FromSeconds(4), lines);
+
+    internal static async Task<string> CreateVideoAsync(string folder, TimeSpan duration, string[] lines)
     {
         var composition = new MediaComposition();
         foreach (var line in lines)
@@ -34,7 +37,7 @@ internal static class VideoCheck
             var path = Path.Combine(folder, $"{composition.Clips.Count}.png");
             using (var output = File.Create(path)) png.Save(output);
             var image = await StorageFile.GetFileFromPathAsync(path);
-            composition.Clips.Add(await MediaClip.CreateFromImageFileAsync(image, TimeSpan.FromSeconds(4)));
+            composition.Clips.Add(await MediaClip.CreateFromImageFileAsync(image, duration));
         }
         var destination = await StorageFolder.GetFolderFromPathAsync(folder);
         var file = await destination.CreateFileAsync("subtitles.mp4");
