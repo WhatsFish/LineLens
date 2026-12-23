@@ -1,42 +1,75 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LineLens · 看视频，读懂英文台词</title>
-<meta name="description" content="开源的 Mac 英语学习助手。暂停视频，识别英文字幕，结合语境精读或查词。支持跟看和学习小结。">
-<link rel="icon" href="assets/icon.png">
-<link rel="stylesheet" href="style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LineLens · 看剧时，读懂英文台词</title>
+  <meta name="description" content="在 Mac 上暂停视频，用 LineLens 识别字幕、查词、理解习语，或在看完后复习重点。">
+  <link rel="icon" href="assets/icon.png">
+  <link rel="stylesheet" href="cinema.css?v=1">
 </head>
 <body>
-<header><a class="brand" href="./"><img src="assets/icon.png" alt="" width="46" height="46">LineLens</a>
-<nav><a href="#start">上手</a><a href="https://github.com/WhatsFish/LineLens/blob/main/CHANGELOG.md">更新记录</a><a href="https://github.com/WhatsFish/LineLens">GitHub ↗</a></nav></header>
-<main>
-<section class="intro">
-<div class="copy">
-<h1>每个词都认识，<br><em>整句却没看懂？</em></h1>
-<p>在 Mac 上暂停视频，按 <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>L</kbd>。LineLens 识别英文字幕，找出让你卡住的表达，结合这句台词讲清它的意思。</p>
-</div>
-<figure>
-<a class="screen" href="assets/scene.jpg" target="_blank" rel="noopener" aria-label="放大查看《风骚律师》台词和 LineLens 讲解（新标签页）"><img src="assets/scene.jpg" width="2396" height="1606" fetchpriority="high" alt="《风骚律师》剧中双语字幕和右侧 LineLens 浮窗，讲解 dot their i’s and cross their t’s 的含义和用法。"></a>
-<figcaption>《风骚律师》 · LineLens 实际精读画面 <a href="assets/scene.jpg" target="_blank" rel="noopener">放大查看 ↗</a></figcaption>
-</figure>
-<div class="example">
-<blockquote lang="en">I’m gonna make sure they <mark>dot their i’s and cross their t’s</mark> —</blockquote>
-<p>为什么提到 <i>i</i> 和 <i>t</i>，字幕却说“一个细节都不漏”？</p>
-<p>写完字，还要给 <i>i</i> 补上点、给 <i>t</i> 补上横。这里说的是<strong>逐项检查，把每个细节都处理妥当</strong>。</p>
-</div>
-<div class="actions">
-<a class="download" href="https://github.com/WhatsFish/LineLens/releases">下载 Mac 预览版 <span>↓</span></a>
-<a class="source" href="https://github.com/WhatsFish/LineLens#从源码构建">从源码构建 ↗</a>
-<small>Apple 芯片 · macOS 14+ · MIT 开源<br>预览版尚未获得 Apple 公证，系统可能阻止打开。</small>
-</div>
-</section>
-<section class="learn" id="start"><h2>从第一句开始</h2>
-<div><article><h3>连接自己的模型</h3><p>打开设置，填入 OpenAI 或 DeepSeek 的 API Key，也可以连接 Magpie 或兼容接口。选择模型，测试后保存。</p></article>
-<article><h3>暂停，查一个词</h3><p>允许屏幕录制，打开英文字幕。按 ⌥⌘L 精读，点「指定查词」看词义、音标和本句用法。按 Esc 回到视频。</p></article>
-<article><h3>看完，再复习</h3><p>点「跟看视频」选择窗口，随时回看历史。开启「AI 学习提取」，结束后可以复制本次的词汇、短语和句式小结。</p></article></div></section>
-<section class="privacy"><h2>哪些内容会发给 AI？</h2><p>截图和 OCR 在 Mac 上处理。精读时发送台词、选词和最多八条前文。学习提取默认关闭，开启后会分批发送字幕。密钥由本机钥匙串保存，模型调用可能产生费用。</p></section>
-</main>
-<footer><strong>LineLens</strong><a href="https://github.com/WhatsFish/LineLens/issues/new/choose">反馈问题或建议 ↗</a></footer>
-</body></html>
+  <header class="wrap">
+    <a class="brand" href="./"><img src="assets/icon.png" alt="" width="42" height="42">LineLens</a>
+    <nav><a href="#example">台词示例</a><a href="#start">安装指南</a><a class="notes" href="https://github.com/WhatsFish/LineLens/blob/main/CHANGELOG.md">更新记录</a><a class="repo" href="https://github.com/WhatsFish/LineLens">GitHub ↗</a></nav>
+  </header>
+  <main>
+    <section class="hero wrap">
+      <div class="pitch">
+        <h1>看剧时，<br>读懂<em>潜台词。</em></h1>
+        <p>在 Mac 上暂停视频，按 <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>L</kbd>。<br>LineLens 识别英文字幕，把生词、习语和这句话的语气讲给你听。</p>
+        <a class="download" href="https://github.com/WhatsFish/LineLens/releases">下载 Mac 预览版 <span aria-hidden="true">↓</span></a>
+        <small>Apple 芯片 · macOS 14+ · <a href="#start">安装说明</a></small>
+      </div>
+      <a class="scene" href="assets/scene.jpg" target="_blank" rel="noopener" aria-label="打开《风骚律师》精读截图原图">
+        <img src="assets/scene.jpg" fetchpriority="high" alt="《风骚律师》播放画面。右侧 LineLens 浮窗讲解 dot their i’s and cross their t’s，底部保留双语字幕。">
+      </a>
+    </section>
+    <section id="example" class="example">
+      <div class="wrap">
+        <div class="caption"><span>《风骚律师》里的这句英语</span><a href="assets/scene.jpg" target="_blank" rel="noopener">放大查看原图 ↗</a></div>
+        <blockquote lang="en">I’m gonna make sure they <mark>dot their i’s and cross their t’s</mark> —</blockquote>
+        <p class="translation">我要确保他们把每个细节都处理妥当。</p>
+        <div class="choices" aria-label="切换讲解角度">
+          <button aria-pressed="true" aria-controls="idiom">习语怎么理解</button>
+          <button aria-pressed="false" aria-controls="word">只查 cross</button>
+          <button aria-pressed="false" aria-controls="usage">换个场景试试</button>
+        </div>
+        <div class="answer" aria-live="polite">
+          <p id="idiom">写小写 <i>i</i> 要点上点，写 <i>t</i> 要补上横。连最后一笔都要检查，所以这句习语强调<strong>逐项核对，连小细节也别漏掉</strong>。</p>
+          <p id="word" hidden><strong>cross</strong> 在这里是动词，意思是“给字母画上一横”。它和前面的 <i>dot</i>（点上点）正好是一对动作。</p>
+          <p id="usage" hidden>提醒同事交申请前仔细检查，可以说 <strong lang="en">Let’s dot our i’s and cross our t’s before we submit the application.</strong></p>
+        </div>
+      </div>
+    </section>
+    <section class="guide wrap">
+      <h2>想查一句，还是看完再学？</h2>
+      <div class="columns">
+        <article><h3>暂停精读 <kbd>⌥⌘L</kbd></h3><p>在播放器或浏览器里打开英文字幕。看到感兴趣的台词就暂停，先看整句意思，再点「指定查词」了解某个词在这句里怎么用。</p></article>
+        <article><h3>跟看视频 <kbd>⌥⌘K</kbd></h3><p>选中视频窗口，浮窗会收集字幕。错过一句，点历史就能回看。开启「AI 学习提取」，结束时还能复制本次的词汇、短语和句式小结。</p></article>
+      </div>
+    </section>
+    <section id="start" class="wrap start">
+      <div><h2>在 Mac 上开始</h2><a href="https://github.com/WhatsFish/LineLens/releases">下载预览版 ↓</a> <a href="https://github.com/WhatsFish/LineLens#从源码构建">从源码构建 ↗</a></div>
+      <div>
+        <details open><summary>如何安装？</summary><p>在 Releases 下载 DMG，把 LineLens 拖到「应用程序」。预览版尚未通过 Apple 公证，macOS 可能阻止打开。视频取句需要在系统设置里允许屏幕录制。</p></details>
+        <details><summary>怎么连接 AI？</summary><p>按 ⌘, 打开设置，填入 OpenAI 或 DeepSeek 的 API Key，也可以连接 Magpie 或自定义兼容接口。选择模型，测试后保存。模型调用可能产生费用。</p></details>
+        <details><summary>哪些内容会发给模型？</summary><p>截图和文字识别在本机完成。精读时发送台词、选词和最多八条前文。学习提取默认关闭，开启后分批发送字幕。密钥保存在 Mac 钥匙串。</p></details>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap"><strong>LineLens</strong><a href="https://github.com/WhatsFish/LineLens/issues/new/choose">反馈问题或建议 ↗</a></footer>
+  <script>
+    const buttons = document.querySelectorAll('.choices button');
+    for (const button of buttons) {
+      button.addEventListener('click', () => {
+        for (const option of buttons) {
+          const selected = option === button;
+          option.setAttribute('aria-pressed', String(selected));
+          document.getElementById(option.getAttribute('aria-controls')).hidden = !selected;
+        }
+      });
+    }
+  </script>
+</body>
+</html>
