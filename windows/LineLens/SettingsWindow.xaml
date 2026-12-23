@@ -44,7 +44,7 @@
         <TextBlock TextWrapping="Wrap" Foreground="#456460" FontSize="13" LineHeight="21"
                    Text="仅保存一组设置，由当前 Windows 用户加密保护。切换服务或修改地址会清空密钥。刷新列表使用当前密钥，不发送台词。"/>
         <TextBlock TextWrapping="Wrap" Foreground="#19665D" Margin="0,8,0,0" LineHeight="22"
-                   Text="启用后，取句快捷键将自动发送识别出的原句；点「AI 精读」发送编辑框中的文字。服务可能收费，截图不发送。"/>
+                   Text="取句快捷键或「AI 精读」发送原句；查词另发送所选单词。服务可能收费，截图不发送。"/>
         <TextBlock x:Name="Error" Foreground="Firebrick" TextWrapping="Wrap" Margin="0,8"/>
         <DockPanel>
             <Button DockPanel.Dock="Right" x:Name="Enable" Content="保存并启用" Click="Save" IsDefault="True" Background="#176B60" Foreground="White"/>

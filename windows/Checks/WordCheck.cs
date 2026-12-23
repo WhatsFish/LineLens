@@ -1,0 +1,166 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using LineLens;
+using static StudyCheck;
+
+internal static class WordCheck
+{
+    public static void CheckRules()
+    {
+        var words = WordLookup.Candidates("She's reluctant, but he isn't. Reluctant? We're well-read. Rock’s, rock's!");
+        Require(words.SequenceEqual(["reluctant", "well-read", "Rock’s"]), "Candidate filtering and first spelling");
+        Require(!WordLookup.Candidates("It’s just me and you!").Any(), "Common word filtering");
+
+        const string entry = """{"meaning":"难以\u7f6e信","form":"adj.","usage":"Here \"unlikely\" means improbable."}""";
+        string? previous = null;
+        for (int end = 1; end < entry.Length; end++)
+        {
+            var part = WordLookup.Render(entry[..end], "unlikely", final: false);
+            if (part == null) continue;
+            Require(part.StartsWith("unlikely\n难以置信") && !part.Contains('{') && !part.Contains('\\') &&
+                (previous == null || part.StartsWith(previous)), "A partial property or escape was shown");
+            previous = part;
+        }
+        Require(previous != null && previous.Contains("\"unlikely\""), "Escaped text did not render");
+        Require(WordLookup.Render($"```json\n{entry}\n```", "unlikely", final: true) == previous, "Final entry mismatch");
+        foreach (var invalid in new[] { "not JSON", """{"meaning":"短"}""", """{"usage":"only"}""",
+            """{"meaning":"短","usage":{}}""", """{"meaning":"短","usage":"a","usage":"b"}""", entry[..^1] })
+        {
+            try { WordLookup.Render(invalid, "unlikely", final: true); }
+            catch (StudyException) { continue; }
+            throw new InvalidOperationException("Invalid word entry accepted");
+        }
+        Console.WriteLine("PASS contextual candidates, every split in a structured entry, invalid response rejection");
+    }
+
+    public static async Task RunAsync(string? screenshotDirectory)
+    {
+        await using var mock = new MockTutor();
+        await mock.StartAsync();
+        var store = new SettingsStore(Path.Combine(Path.GetTempPath(), $"LineLens-{Guid.NewGuid():N}.dat"));
+        string copied = "";
+        bool rejectCopy = false;
+        var main = new MainWindow(store, null, mock.Address, value =>
+        {
+            if (rejectCopy) throw new ExternalException();
+            copied = value;
+        });
+        try
+        {
+            main.Show();
+            await Until(() => main.ModelName.Text.Contains(ModelSettings.DefaultModel), "mock discovery");
+            Click(main.Sample);
+            var sample = Application.Current.Windows.OfType<SampleWindow>().Single();
+            await Task.Delay(400);
+            Click(main.Capture);
+            await Until(() => main.Lookup.IsEnabled, "sample caption");
+            Require(main.Result.Text == "We decided to call it a day." && mock.Lines.IsEmpty && mock.Lookups.IsEmpty,
+                "Sample OCR must remain local");
+            main.Result.Select(0, "We decided".Length);
+            main.Result.SelectedText = "She was reluctant";
+            const string corrected = "She was reluctant to call it a day.";
+            Require(main.Result.Text == corrected && !main.CopyNotes.IsEnabled, "Edited sentence");
+            Click(main.Lookup);
+            Require(main.Lookup.ContextMenu!.Items.Cast<MenuItem>().Select(i => i.Header).SequenceEqual(["reluctant", "call", "day"]),
+                "Menu did not follow edits");
+            main.HandleShortcut(Key.Escape, ModifierKeys.None);
+            Require(main.WindowState == WindowState.Normal && mock.Lookups.IsEmpty, "Dismissed menu must not submit");
+
+            Choose(main, "reluctant");
+            await Until(() => Answer(main).Contains("不太情愿的"), "partial definition");
+            Require(main.Stop.IsVisible && !main.CopyNotes.IsEnabled && !Answer(main).Contains('{')
+                && !Answer(main).Contains("meaning") && mock.Lookups.Single() == (corrected, "reluctant"),
+                "Stream or context was not isolated");
+            mock.FinishEntry.TrySetResult();
+            await Until(() => main.CopyNotes.IsEnabled, "complete entry");
+            Require(Answer(main).Contains("本句用法") && Answer(main).Contains("搭配与例句") &&
+                Answer(main).Contains("同根词"), "Incomplete structured entry");
+            await CheckReadingPaneAsync(main, screenshotDirectory, "Word-study");
+            Require(main.HandleShortcut(Key.C, ModifierKeys.Control | ModifierKeys.Shift)
+                && copied.StartsWith(corrected + "\n\nreluctant\n不太情愿的") && copied.Contains("同根词")
+                && !copied.Contains('{'), "Copy did not include the full finished entry");
+            rejectCopy = true;
+            Click(main.CopyNotes);
+            Require(main.Status.Text.Contains("剪贴板") && main.CopyNotes.IsEnabled, "Clipboard failure not recoverable");
+            rejectCopy = false;
+            Console.WriteLine("PASS WPF sample OCR, edit, word menu, partial/final entry and in-memory copy/retry");
+
+            main.Result.Text = "After another rehearsal, she was reluctant to call it a day, even after the last train had left the station and everyone else had packed up their equipment and gone home.";
+            Require(!main.CopyNotes.IsEnabled && string.IsNullOrWhiteSpace(Answer(main)), "Stale notes after edits");
+            Choose(main, "reluctant");
+            await Until(() => main.CopyNotes.IsEnabled, "long entry");
+            Require(mock.Lookups.Last() == (main.Result.Text, "reluctant"), "Noninitial candidate lost context");
+            await CheckReadingPaneAsync(main, null, "Long sentence");
+            main.Width = main.MinWidth;
+            main.Height = main.MinHeight;
+            await CheckReadingPaneAsync(main, screenshotDirectory, "Word-study-narrow");
+            main.Result.Text = "She was uncertain.";
+            Choose(main, "uncertain");
+            await Until(() => main.Status.Text.Contains("缺少"), "invalid word entry");
+            Require(!main.CopyNotes.IsEnabled && main.Lookup.IsEnabled && string.IsNullOrWhiteSpace(Answer(main)),
+                "Invalid entry leaked into the UI");
+            main.Result.Text = "She felt hesitant.";
+            Choose(main, "hesitant");
+            await Until(() => Answer(main).Contains("不太情愿的"), "cancellable entry");
+            Click(main.Stop);
+            Require(!main.Result.IsReadOnly && string.IsNullOrWhiteSpace(Answer(main)), "Cancel did not clear preview");
+            main.Result.Text = "Let's try again.";
+            Require(main.HandleShortcut(Key.Enter, ModifierKeys.Control), "Sentence shortcut disabled");
+            await Until(() => main.CopyNotes.IsEnabled, "sentence after cancellation");
+            await mock.Aborted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await Task.Delay(800);
+            Click(main.CopyNotes);
+            Require(copied == "Let's try again.\n\n模拟译文：Let's try again.", "Late word replaced the sentence");
+            main.Result.Text = "It's just me.";
+            Require(!main.Lookup.IsEnabled && main.Study.IsEnabled && !main.CopyNotes.IsEnabled, "Common-word line");
+            var key = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(main), 0, Key.Escape)
+                { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+            main.Result.RaiseEvent(key);
+            var source = new WindowInteropHelper(sample).Handle;
+            await Until(() => key.Handled && main.WindowState == WindowState.Minimized &&
+                VideoWindow.GetForegroundWindow() == source, "Esc back to owned sample");
+            var custom = new ModelSettings { Provider = Provider.Custom, Key = mock.Key, Address = mock.Address,
+                Chat = true, Model = "local-mock" };
+            string result = await Tutor.ExplainAsync(custom, corrected, default, focus: "reluctant");
+            Require(result.Contains("本句用法") && !result.Contains('{'), "Chat lookup returned raw JSON");
+            Console.WriteLine("PASS invalid entry, cancel/new request, sentence notes, Esc back to sample and mock Chat");
+        }
+        finally { main.Close(); }
+    }
+
+    private static void Choose(MainWindow main, string word)
+    {
+        Require(main.HandleShortcut(Key.D, ModifierKeys.Control), "Lookup shortcut disabled");
+        var menu = main.Lookup.ContextMenu ?? throw new InvalidOperationException("Lookup menu missing");
+        var item = menu.Items.Cast<MenuItem>().Single(i => Equals(i.Header, word));
+        item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+    }
+
+    private static async Task CheckReadingPaneAsync(MainWindow main, string? directory, string name)
+    {
+        await main.Dispatcher.InvokeAsync(main.UpdateLayout, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        Console.WriteLine($"{name}: {main.ActualWidth}x{main.ActualHeight}, reading viewport {main.Answer.ViewportWidth:F0}x{main.Answer.ViewportHeight:F0}, content height {main.Answer.ExtentHeight:F0}");
+        if (directory != null) await Program.ScreenshotAsync(main, Path.Combine(directory, name + ".png"));
+        Require(main.Answer.ViewportHeight >= 175 && main.Answer.ExtentWidth <= main.Answer.ViewportWidth + 2,
+            "Reading pane clipped or too short");
+        foreach (var button in new[] { main.Lookup, main.Study, main.CopyNotes, main.Capture })
+        {
+            var pos = button.TranslatePoint(new Point(), main);
+            Require(button.IsVisible && button.IsEnabled && pos.X >= 0 && pos.X + button.ActualWidth <= main.ActualWidth,
+                $"Control clipped: {button.Name}");
+        }
+        main.Answer.ScrollToEnd();
+        await main.Dispatcher.InvokeAsync(main.UpdateLayout, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        Require(main.Answer.VerticalOffset + main.Answer.ViewportHeight >= main.Answer.ExtentHeight - 2, "Last section unreachable");
+        main.Answer.ScrollToHome();
+    }
+
+    private static void Require(bool condition, string reason)
+    {
+        if (!condition) throw new InvalidOperationException(reason);
+    }
+}

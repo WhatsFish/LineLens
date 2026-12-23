@@ -15,12 +15,14 @@ internal static class Program
             return new Application().Run(new SampleWindow { ShowActivated = true, Title = "LineLens · 本地测试视频" });
 
         CheckRules();
+        WordCheck.CheckRules();
         StudyCheck.CheckAddresses();
         if (args.Length == 0) return 0;
         if (args is not (["--live"] or ["--live", _] or ["--video"] or ["--browser", "chrome" or "edge"]
-            or ["--study"] or ["--study", _] or ["--image" or "--image-prefix", _, _] or ["--magpie"] or ["--discover"]))
+            or ["--study"] or ["--study", _] or ["--image" or "--image-prefix", _, _] or ["--magpie"] or ["--discover"]
+            or ["--words"] or ["--words", _]))
         {
-            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --image-prefix file.png prefix | --magpie | --discover]");
+            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --image-prefix file.png prefix | --magpie | --discover | --words [screenshot directory]]");
             return 2;
         }
 
@@ -35,6 +37,7 @@ internal static class Program
                 "--study" => StudyCheck.RunAsync(args.ElementAtOrDefault(1)),
                 "--image" or "--image-prefix" => CheckImageAsync(args[1], args[2], args[0] == "--image-prefix"),
                 "--magpie" => StudyCheck.CheckMagpieAsync(),
+                "--words" => WordCheck.RunAsync(args.ElementAtOrDefault(1)),
                 "--discover" => StudyCheck.CheckDiscoveryAsync(),
                 _ => CheckWindowsAsync(args.ElementAtOrDefault(1))
             };

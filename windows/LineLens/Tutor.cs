@@ -61,11 +61,14 @@ internal static class Tutor
         ids.FirstOrDefault(id => id.StartsWith("copilot/gpt-", StringComparison.OrdinalIgnoreCase)) ?? ids.First();
 
     public static async Task<string> ExplainAsync(ModelSettings settings, string line, CancellationToken cancellation,
-        Action<string>? preview = null)
+        Action<string>? preview = null, string focus = "")
     {
         if (string.IsNullOrWhiteSpace(line)) throw new StudyException("请先输入或识别英文台词。");
         cancellation.ThrowIfCancellationRequested();
-        var input = Prompt + "\n" + JsonSerializer.Serialize(new { current = line, previous = "", focus = "" });
+        if (focus.Length > 0 && !WordLookup.Candidates(line).Contains(focus))
+            throw new StudyException("原句已变化，请重新选择单词。");
+        var prompt = focus.Length == 0 ? Prompt : WordLookup.Prompt;
+        var input = prompt + "\n" + JsonSerializer.Serialize(new { current = line, previous = "", focus });
         string model = settings.Model;
         bool stream = settings.Provider == Provider.Magpie && !settings.Chat;
         var body = settings.Chat
@@ -80,10 +83,11 @@ internal static class Tutor
         try
         {
             using var response = await SendAsync(settings, request, timeout.Token);
-            if (stream && string.Equals(response.Content.Headers.ContentType?.MediaType,
-                "text/event-stream", StringComparison.OrdinalIgnoreCase))
-                return await ReadStreamAsync(response.Content, preview, timeout.Token);
-            return Answer(await ReadJsonAsync<Reply>(response.Content, timeout.Token));
+            var answer = stream && string.Equals(response.Content.Headers.ContentType?.MediaType,
+                "text/event-stream", StringComparison.OrdinalIgnoreCase)
+                ? await ReadStreamAsync(response.Content, preview, focus, timeout.Token)
+                : Answer(await ReadJsonAsync<Reply>(response.Content, timeout.Token));
+            return focus.Length == 0 ? answer : WordLookup.Render(answer, focus, final: true)!;
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException)
         { throw new StudyException("模型连接失败或已中断，请检查服务后重试。"); }
@@ -116,7 +120,7 @@ internal static class Tutor
             ?? throw new JsonException();
     }
 
-    private static async Task<string> ReadStreamAsync(HttpContent content, Action<string>? preview, CancellationToken token)
+    private static async Task<string> ReadStreamAsync(HttpContent content, Action<string>? preview, string focus, CancellationToken token)
     {
         using var stream = await content.ReadAsStreamAsync(token);
         var text = new StringBuilder();
@@ -131,12 +135,13 @@ internal static class Tutor
             switch (packet.Type ?? item.EventType)
             {
                 case "response.output_text.delta" when !string.IsNullOrEmpty(packet.Delta):
-                    bool first = text.Length == 0;
                     text.Append(packet.Delta);
                     if (text.Length > 1024 * 1024) throw new StudyException("模型返回内容过长。");
-                    if (first || Environment.TickCount64 - lastUpdate >= 100)
+                    if (preview != null && (lastUpdate == 0 || Environment.TickCount64 - lastUpdate >= 100))
                     {
-                        preview?.Invoke(text.ToString());
+                        var partial = focus.Length == 0 ? text.ToString() : WordLookup.Render(text.ToString(), focus, final: false);
+                        if (partial == null) break;
+                        preview(partial);
                         lastUpdate = Environment.TickCount64;
                     }
                     break;

@@ -5,7 +5,9 @@
 1. **只试本机识别**：点「打开示例」→「识别字幕」，应读出 **We decided to call it a day.**。也可在下拉框选择播放器或浏览器窗口后点「识别字幕」。即使已经配置模型，这个按钮也不会发送文字。
 2. **启用精读**：已有设置会继续使用。首次启动会在后台查找本机 Magpie。看到「Magpie · 模型 ID」即可使用；若连接失败，请启动 Magpie，在「模型设置」中刷新列表、选择或手填模型，再点「保存并启用」。也可直接粘贴或修正英文台词，点「AI 精读」提交。
 3. **从视频取句**：让视频窗口位于前台，暂停在英文字幕处，按窗口上方显示的组合键。默认 **Ctrl+Alt+L**，冲突时自动改用 **Shift+Ctrl+Alt+L**，均被占用时仍可手动选窗。模型就绪后，热键会自动发送本次识别出的原句；没有可用设置时只识别。热键不会捕获 LineLens 自己的窗口，内置示例请用第 1 步。
-4. 浮窗中点「取消」可终止等待，按 **Esc** 会取消操作、最小化浮窗并尝试返回视频。已发出的文字无法撤回，服务可能仍计费。关闭主窗口退出并释放热键。
+4. **指定查词**：在浮窗按 **Ctrl+D** 或点「指定查词」，用方向键和 Enter 选词。打开菜单不会发请求，选定后才会发送当前原句和所选单词。列表按首次出现顺序去重，略过常见虚词。修正原句后，列表会随之更新。按 **Ctrl+Enter** 可改为精读整句。
+5. **复制笔记**：讲解完成后，点「复制笔记」或按 **Ctrl+Shift+C** 复制原句和整份词条或讲解，包括滚动区域里的内容。编辑原句后需重新精读或查词。
+6. 浮窗中点「取消」可终止等待，按 **Esc** 可先收起选词菜单；菜单关闭时，Esc 会取消操作、最小化浮窗并尝试返回视频。已发出的文字无法撤回，服务可能仍计费。关闭主窗口退出并释放热键。
 
 ## 模型与隐私
 
@@ -56,6 +58,7 @@ dotnet run --project .\windows\Checks -c Release --no-build
 dotnet run --project .\windows\Checks -c Release --no-build -- --live
 dotnet run --project .\windows\Checks -c Release --no-build -- --video
 dotnet run --project .\windows\Checks -c Release --no-build -- --magpie
+dotnet run --project .\windows\Checks -c Release --no-build -- --words
 dotnet run --project .\windows\Checks -c Release --no-build -- --study
 dotnet run --project .\windows\Checks -c Release --no-build -- --browser chrome
 dotnet run --project .\windows\Checks -c Release --no-build -- --browser edge
@@ -66,6 +69,8 @@ dotnet run --project .\windows\Checks -c Release --no-build -- --browser edge
 `--live` also checks outlined bilingual captions on a bright background, a playlist, and an empty frame. For a local fixture, use `--image <path> "<expected text>"` for an exact match or `--image-prefix <path> "<expected opening>"` for a split-line regression. These checks compare text in memory and print only the outcome and lengths. Never commit private fixtures.
 
 `--magpie` 使用回环模拟服务检查自动发现、列表选择、密钥隔离、失败恢复、SSE 正文和完成事件、取消、截断及 JSON 回退。要单独验证本机已运行的 Magpie，可用 `--discover`，它只对上述固定本机地址获取模型列表，不生成内容。
+
+`--words` exercises the WPF sample, editing, contextual lookup menu, streamed and non-streamed mock responses, invalid entries, cancellation, copying, scrolling, and returning to the sample with Esc. It uses an in-memory copy target, not the system clipboard. Pass an existing empty directory to save app-only screenshots at the default and minimum window sizes. Run this check separately on an interactive desktop.
 
 `--study` 请先退出运行中的 LineLens，单独运行检查，期间不要切换窗口或按键。检查使用独立测试窗口、临时 DPAPI 文件、随机测试值和只监听回环地址的本地模拟服务，不读取实际配置。它在确认测试窗口获得前台后模拟取句按键和 Esc；可追加一个不存在的 PNG 路径保存模拟精读结果。
 
