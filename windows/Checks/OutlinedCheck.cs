@@ -12,8 +12,8 @@ internal static class OutlinedCheck
     {
         const int width = 1280, height = 720;
         const string sentence = "We can still get there before the rain.";
-        foreach (var background in new[] { "bright", "mixed", "slope", "stripes" })
-        foreach (var expected in new[] { sentence, "" })
+        foreach (var background in new[] { "bright", "mixed", "slope", "stripes", "partial stripes" })
+        foreach (var expected in new[] { background == "partial stripes" ? "We left the clean cups on the shelf." : sentence, "" })
         {
             var scene = new DrawingVisual();
             using (var dc = scene.RenderOpen())
@@ -33,12 +33,13 @@ internal static class OutlinedCheck
                     dc.DrawRectangle(Brushes.LightGray, null, new Rect(0, 570, 1000, 55));
                     dc.Pop();
                 }
-                if (background == "stripes")
+                if (background is "stripes" or "partial stripes")
                 {
                     dc.DrawRectangle(Brushes.Gray, null, new Rect(0, 0, 1000, 670));
                     var highlight = new LinearGradientBrush(Colors.LightGray, Colors.WhiteSmoke, 90);
+                    bool partial = background == "partial stripes";
                     for (int y = 496; y < 668; y += 40)
-                        dc.DrawRectangle(highlight, null, new Rect(0, y, 1000, 12));
+                        dc.DrawRectangle(highlight, null, new Rect(partial ? 320 : 0, y, partial ? 300 : 1000, 12));
                 }
                 dc.DrawRectangle(Brushes.Black, null, new Rect(1000, 0, 280, height));
                 dc.DrawRectangle(Brushes.Black, null, new Rect(0, 670, width, 50));
@@ -47,7 +48,7 @@ internal static class OutlinedCheck
                 if (expected.Length > 0)
                 {
                     Draw("我们还能赶在下雨前到达。", 500, 570, 32);
-                    Draw(sentence, 500, 614, 26);
+                    Draw(expected, 500, 614, background == "partial stripes" ? 25 : 26);
                 }
 
                 void Draw(string value, int x, int y, int size)

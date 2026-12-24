@@ -60,17 +60,34 @@ internal static class SystemOcr
         }
         int retryOffset = offset + top * width, retryHeight = bottom - top;
         var source = pixels.AsMemory(retryOffset, retryHeight * width);
-        using var enhanced = Enhance(source.Span, width, retryHeight, retry);
-        var recovered = new List<Row>();
-        foreach (var row in await RecognizeAsync(english, enhanced, cancellation, source))
+        async Task<List<Row>> ReadCandidatesAsync(SoftwareBitmap bitmap)
         {
-            var ink = Contrast(row.Box, pixels, retryOffset, width, retryHeight);
-            if (ink is Ink.Mixed or Ink.Outline or Ink.MixedOutline or Ink.Glare)
-                recovered.Add(row with { Outlined = ink != Ink.Mixed });
+            var result = new List<Row>();
+            foreach (var row in await RecognizeAsync(english, bitmap, cancellation, source))
+            {
+                var ink = Contrast(row.Box, pixels, retryOffset, width, retryHeight);
+                if (ink is Ink.Mixed or Ink.Outline or Ink.MixedOutline or Ink.Glare)
+                    result.Add(row with { Outlined = ink != Ink.Mixed });
+            }
+            await RemoveChineseAsync(result, bitmap, cancellation);
+            return result;
         }
-        await RemoveChineseAsync(recovered, enhanced, cancellation);
-        var text = Subtitles.Select(recovered.Select(row => row with { Box = Rect.Offset(row.Box, 0, top) }),
-            width, height, title);
+
+        string Select(List<Row> lines) => Subtitles.Select(
+            lines.Select(row => row with { Box = Rect.Offset(row.Box, 0, top) }), width, height, title);
+        using var enhanced = Enhance(source.Span, width, retryHeight, retry);
+        var recovered = await ReadCandidatesAsync(enhanced);
+        var text = Select(recovered);
+        if (recovered is [var line] && line.X / width is > 0.25 and < 0.68 &&
+            line.Box.Height >= height * 0.033 && Incomplete(line.Box, source.Span, width))
+        {
+            using var strokes = IsolateStrokes(source.Span, width, retryHeight);
+            var alternatives = await ReadCandidatesAsync(strokes);
+            alternatives.RemoveAll(row => Math.Abs(row.Y - line.Y) >= line.Box.Height * 0.5 ||
+                !row.Box.IntersectsWith(line.Box) || Incomplete(row.Box, source.Span, width));
+            if (alternatives.Count == 1 && Select(alternatives) is { Length: > 0 } alternate)
+                text = alternate;
+        }
         // A retry can lose punctuation or clip the end without correcting any of the original text.
         if (text.Length < original.Length * 0.8 || original.StartsWith(text, StringComparison.Ordinal))
             return original;
@@ -90,6 +107,51 @@ internal static class SystemOcr
         var mask = new byte[source.Length];
         for (int i = 0; i < source.Length; i++)
             mask[i] = curve[source[i]];
+        return SoftwareBitmap.CreateCopyFromBuffer(mask.AsBuffer(), BitmapPixelFormat.Gray8, width, height,
+            BitmapAlphaMode.Ignore);
+    }
+
+    // Check for lettering outside the reported row, or a box extending into empty background.
+    private static bool Incomplete(Rect box, ReadOnlySpan<byte> source, int width)
+    {
+        int height = (int)box.Height;
+        int top = Math.Max(2, (int)box.Top), bottom = Math.Min((int)box.Bottom, source.Length / width - 2);
+        foreach (int edge in new[] { (int)box.Left, (int)box.Right })
+        {
+            int inside = 0, outside = 0;
+            for (int x = Math.Max(2, edge - 2 * height); x < Math.Min(width - 2, edge + 2 * height); x++)
+            {
+                int strokes = 0;
+                for (int y = top; y < bottom; y++)
+                {
+                    int i = y * width + x;
+                    if (source[i] > 240 && source[i] - NeighborLow(source, i, width) > 110 && ++strokes == 2)
+                        break;
+                }
+                if (strokes < 2) continue;
+                if (x < box.Left || x >= box.Right) outside++;
+                else inside++;
+            }
+            if (outside > height / 2 || (box.Width > 4 * height && inside < 2)) return true;
+        }
+        return false;
+    }
+
+    // Keep soft edges only around white stroke cores, not bright strips of scenery.
+    private static SoftwareBitmap IsolateStrokes(ReadOnlySpan<byte> source, int width, int height)
+    {
+        var mask = new byte[source.Length];
+        for (int y = 2; y < height - 2; y++)
+        for (int x = 2; x < width - 2; x++)
+        {
+            int i = y * width + x;
+            int peak = source[i];
+            if (peak <= 145) continue;
+            for (int d = 1; d <= 2; d++)
+                peak = Math.Max(peak, Math.Max(Math.Max(source[i - d], source[i + d]),
+                    Math.Max(source[i - d * width], source[i + d * width])));
+            mask[i] = (byte)Math.Clamp(Math.Min((source[i] - 145) * 3, (peak - 240) * 20), 0, 255);
+        }
         return SoftwareBitmap.CreateCopyFromBuffer(mask.AsBuffer(), BitmapPixelFormat.Gray8, width, height,
             BitmapAlphaMode.Ignore);
     }
@@ -159,6 +221,9 @@ internal static class SystemOcr
     // Outlined variants are ordered by retry priority when several rows share a band.
     private enum Ink { None, DarkBackground, Mixed, Outline, MixedOutline, Glare }
 
+    private static int NeighborLow(ReadOnlySpan<byte> pixels, int i, int width) =>
+        Math.Min(Math.Min(pixels[i - 2], pixels[i + 2]), Math.Min(pixels[i - 2 * width], pixels[i + 2 * width]));
+
     private static Ink Contrast(Rect box, byte[] pixels, int offset, int width, int height)
     {
         int dark = 0, bright = 0, edged = 0, midtones = 0, white = 0, outlined = 0, maskInk = 0, count = 0;
@@ -173,8 +238,7 @@ internal static class SystemOcr
             if (value > 240) white++;
             if (value >= 85 && x >= 2 && x < width - 2 && y >= 2 && y < height - 2)
             {
-                int low = Math.Min(Math.Min(pixels[i - 2], pixels[i + 2]),
-                    Math.Min(pixels[i - 2 * width], pixels[i + 2 * width]));
+                int low = NeighborLow(pixels, i, width);
                 if (value > 195 && low < 110) edged++;
                 if (value > 240 && value - low > 110) outlined++;
                 if (value <= 195 && low >= 60) midtones++;
