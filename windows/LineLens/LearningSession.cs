@@ -20,6 +20,7 @@ internal sealed class LearningSession
     public bool Paused { get; private set; }
     public bool Busy => worker != null;
     public bool Used { get; private set; }
+    public bool Incomplete { get; private set; }
     public string? Error { get; private set; }
     public Task Completion { get; private set; } = Task.CompletedTask;
     public event Action? Changed;
@@ -31,8 +32,8 @@ internal sealed class LearningSession
         validate = validateTarget;
         results.Clear();
         submitted.Clear();
-        Used = Paused = false;
-        Disable();
+        Used = Paused = Incomplete = false;
+        Deactivate();
     }
 
     public void Enable(ModelSettings settings, Caption? current, DateTimeOffset now)
@@ -45,6 +46,12 @@ internal sealed class LearningSession
     }
 
     public void Disable()
+    {
+        Incomplete |= pending.Count > 0;
+        Deactivate();
+    }
+
+    private void Deactivate()
     {
         service = null;
         finishing = false;

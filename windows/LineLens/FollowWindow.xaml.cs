@@ -87,7 +87,8 @@ public partial class FollowWindow : Window
         Expand.FontWeight = expanded && !reviewing ? FontWeights.Bold : FontWeights.Normal;
         Empty.Visibility = (reviewing ? ReviewList.Items.Count == 0 : count == 0) ? Visibility.Visible : Visibility.Collapsed;
         Empty.Text = !reviewing ? "还没有识别到英文字幕。" : learning.Error != null ? "提取未完成，可重试。"
-            : learning.Enabled ? "提取到的重点会显示在这里。" : "本次暂无可复习的重点。";
+            : learning.Enabled ? "提取到的重点会显示在这里。"
+            : learning.Incomplete ? "提取已取消，未生成学习重点。" : "本次暂无可复习的重点。";
     }
 
     internal void SetExpanded(bool expanded)
@@ -111,7 +112,7 @@ public partial class FollowWindow : Window
     private void StopOrClose(object sender, RoutedEventArgs e)
     {
         if (session.Live) session.Stop();
-        else Close();
+        else if (!session.Learning.Enabled) Close();
     }
 
     private void ToggleHistory(object sender, RoutedEventArgs e)

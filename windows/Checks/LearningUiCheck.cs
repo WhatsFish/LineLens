@@ -43,10 +43,79 @@ internal static class LearningUiCheck
             { ShowActivated = false, Topmost = false, Opacity = 0 };
         panel.Resources.MergedDictionaries.Add(owner.Resources);
         var learning = session.Learning;
-        async Task Frame(string text)
+        async Task Frame(string text, string? expected = null)
         {
             input.Writer.TryWrite(text);
-            await Until(() => session.History.Current?.Text == text, "controlled caption");
+            await Until(() => (session.History.Current?.Text ?? "") == (expected ?? text), "controlled caption");
+        }
+        async Task CheckBlankConsentAsync(bool reenable)
+        {
+            mock.Batches.Clear();
+            mock.Extract = (_, _) => Task.FromResult("[]");
+            session.Start(target);
+            panel.SetExpanded(false);
+            string earlier = reenable ? "Shx'k qr outside the old theatre." : "Please wait outside the old theatre.";
+            const string correction = "She's waiting outside the old theatre.";
+            const string later = "The doors open at noon.";
+            await Frame(earlier);
+            if (reenable)
+            {
+                Toggle(panel.OptIn);
+                Click(panel.Confirm);
+                Toggle(panel.OptIn);
+            }
+            await Frame("");
+            Toggle(panel.OptIn);
+            Click(panel.Confirm);
+            await Frame("outside the old theatre.", earlier);
+            Require(session.History.Lines.Count == 1, "Expected history to bridge the single blank");
+            if (reenable)
+            {
+                learning.Observe(null, DateTimeOffset.Now.AddSeconds(16));
+                await learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+                Require(mock.Batches.IsEmpty, "Re-enabling queued a pre-consent reading");
+                await Frame(correction);
+                Require(session.History.Lines.Count == 1, "Expected an in-place OCR correction");
+            }
+            await Frame(later);
+            Click(panel.Stop);
+            await Until(() => !learning.Enabled, "final batch after confirming on a blank");
+            string[] expected = reenable ? [correction, later] : [later];
+            Require(mock.Batches.Single().SequenceEqual(expected), "Unexpected text across a blank consent boundary");
+            if (!reenable)
+                Require(panel.Empty.IsVisible && panel.Empty.Text.Contains("暂无") && !panel.LearningBar.IsVisible,
+                    "A valid empty response must not look canceled");
+        }
+        async Task CheckCancelAsync(bool partial)
+        {
+            mock.Batches.Clear();
+            session.Start(target);
+            panel.SetExpanded(false);
+            await Frame("Let's call it a day.");
+            Toggle(panel.OptIn);
+            Click(panel.Confirm);
+            var delayed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            mock.Extract = (_, token) => partial ? Task.FromResult(Summary) : delayed.Task.WaitAsync(token);
+            learning.Observe(null, DateTimeOffset.Now.AddSeconds(16));
+            await Until(() => mock.Batches.Count == 1 && (!partial || !learning.Busy), "initial batch");
+            await Frame("Do not resend this line.");
+            mock.Extract = (_, _) => Task.FromResult("invalid");
+            Click(panel.Stop);
+            if (partial) await Until(() => learning.Error != null, "failed last batch");
+            Require(panel.CancelBatch.IsVisible && !panel.Stop.IsVisible, "Only explicit cancellation should be available");
+            Click(panel.CancelBatch);
+            delayed.SetResult(Summary);
+            await learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+            Require(!learning.Enabled && panel.Stop.IsVisible && !panel.CancelBatch.IsVisible && !panel.Retry.IsVisible &&
+                mock.Batches.Count == (partial ? 2 : 1), "Canceled batch closed the panel or sent more text");
+            if (partial)
+                Require(panel.LearningStatus.IsVisible && panel.LearningStatus.Text.Contains("部分") &&
+                    learning.Review.Count == 1 && panel.CopyReview.IsVisible, "Canceled summary lost its completed portion");
+            else
+                Require(panel.Empty.IsVisible && panel.Empty.Text.Contains("已取消") && learning.Review.Count == 0,
+                    "Canceled summary reported a successful empty response");
+            panel.Height = panel.MinHeight;
+            await Inspect(panel, directory, partial ? "Partial" : "Canceled", panel.Stop, panel.Expand, panel.ReviewButton);
         }
         try
         {
@@ -91,16 +160,18 @@ internal static class LearningUiCheck
             await Frame("This last line needs a final check.");
             Click(panel.Stop);
             await Until(() => mock.Batches.Count == 2, "finish dispatch");
-            Require(!session.Live && panel.CancelBatch.IsVisible && panel.ReviewPane.IsVisible,
-                "Pending extraction must be visible and cancellable");
+            Require(!session.Live && panel.CancelBatch.IsVisible && !panel.Stop.IsVisible && panel.ReviewPane.IsVisible,
+                "Pending extraction must have one explicit cancellation action");
             pending.SetResult("invalid");
             await Until(() => learning.Error != null && !learning.Busy, "failed extraction");
             panel.Height = panel.MinHeight;
             await Inspect(panel, directory, "Retry-small", panel.Retry, panel.CancelBatch, panel.CopyReview, panel.Expand);
+            Require(!panel.Stop.IsVisible, "A second close action can silently discard a retryable batch");
             mock.Extract = (_, _) => Task.FromResult("[]");
             Click(panel.Retry);
             await Until(() => !learning.Enabled, "successful retry");
-            Require(mock.Batches.Count == 3 && learning.Error == null && learning.Review.Count == 4,
+            Require(mock.Batches.Count == 3 && learning.Error == null && learning.Review.Count == 4 &&
+                panel.Stop.IsVisible && !panel.CancelBatch.IsVisible && !panel.LearningBar.IsVisible,
                 "Manual retry must retain earlier validated results");
             panel.Width = 408;
             panel.Height = 660;
@@ -119,6 +190,13 @@ internal static class LearningUiCheck
             Require(selected?.Text == lines[1] && panel.ReviewPane.VerticalOffset > 0, "Source navigation or scrolling");
             Click(panel.Expand);
             Require(panel.HistoryList.IsVisible && !panel.ReviewPane.IsVisible, "Return to history after stop");
+            await CheckBlankConsentAsync(reenable: false);
+            await CheckBlankConsentAsync(reenable: true);
+            Console.WriteLine("PASS blank at consent, bridged fragment, disable/re-enable and in-place correction: exact payloads");
+            await CheckCancelAsync(partial: false);
+            await CheckCancelAsync(partial: true);
+            Console.WriteLine("PASS explicit cancellation during final drain and retry, partial vs. canceled vs. successful empty");
+            mock.Batches.Clear();
             session.Start(target);
             panel.SetExpanded(false);
             await Frame("A new session with no model requests.");
@@ -133,7 +211,7 @@ internal static class LearningUiCheck
             Click(panel.Confirm);
             panel.Close();
             await session.Completion.WaitAsync(TimeSpan.FromSeconds(3));
-            Require(!learning.Enabled && !session.Live && mock.Batches.Count == 3, "Closing the panel flushed private text");
+            Require(!learning.Enabled && !session.Live && mock.Batches.IsEmpty, "Closing the panel flushed private text");
             Console.WriteLine("PASS synthetic WPF disclosure, opt-in, grouped review, copy sink, history/source, retry, reset and close");
             await CheckTrayAsync(owner, model, mock);
         }
@@ -178,7 +256,7 @@ internal static class LearningUiCheck
         window.Follow.Stop();
         await window.Follow.Completion.WaitAsync(TimeSpan.FromSeconds(3));
         Require(mock.Batches.IsEmpty, "Model change sent a queued caption");
-        foreach (bool quit in new[] { false, true })
+        foreach (var action in new[] { "hide", "finish-hide", "quit" })
         {
             mock.Batches.Clear();
             var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -194,6 +272,12 @@ internal static class LearningUiCheck
             learning.Enable(model, window.Follow.History.Current, time);
             learning.Observe(null, time.AddSeconds(16));
             await Until(() => mock.Batches.Count == 1, "pending tray extraction");
+            if (action == "finish-hide")
+            {
+                learning.Observe(new Caption("Keep this queued line local.", time), time);
+                window.Follow.Stop();
+            }
+            bool quit = action == "quit";
             if (quit) window.Tray!.Menu.Items.OfType<MenuItem>().Last().RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             else window.Close();
             await learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));

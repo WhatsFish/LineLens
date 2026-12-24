@@ -66,17 +66,21 @@ public partial class FollowWindow
         var learning = session.Learning;
         if (learning.Paused || !session.Live) DismissConsent();
         if (!learning.Used) reviewing = false;
+        var review = learning.Review;
+        reviewCount = review.Count;
+        bool finalBatch = !session.Live && learning.Enabled;
+        bool partial = !session.Live && !learning.Enabled && learning.Incomplete && reviewCount > 0;
         OptIn.IsChecked = learning.Enabled;
         OptIn.IsEnabled = !learning.Paused || learning.Enabled;
         OptIn.Visibility = session.Live ? Visibility.Visible : Visibility.Collapsed;
         Retry.Visibility = learning.Error != null && !learning.Paused ? Visibility.Visible : Visibility.Collapsed;
-        CancelBatch.Visibility = !session.Live && learning.Enabled ? Visibility.Visible : Visibility.Collapsed;
-        LearningBar.Visibility = session.Live || learning.Enabled ? Visibility.Visible : Visibility.Collapsed;
+        Stop.Visibility = finalBatch ? Visibility.Collapsed : Visibility.Visible;
+        CancelBatch.Visibility = finalBatch ? Visibility.Visible : Visibility.Collapsed;
+        LearningBar.Visibility = session.Live || learning.Enabled || partial ? Visibility.Visible : Visibility.Collapsed;
         LearningStatus.Foreground = learning.Error != null ? Brushes.Firebrick : Brushes.DarkSlateGray;
-        LearningStatus.Text = learning.Error ?? (learning.Paused ? "等待视频恢复" : !learning.Enabled ? "未开启 · 仅本地跟看"
+        LearningStatus.Text = learning.Error ?? (partial ? "部分提取已取消，仅显示已完成的重点。"
+            : learning.Paused ? "等待视频恢复" : !learning.Enabled ? "未开启 · 仅本地跟看"
             : !session.Live ? "正在整理剩余字幕…" : learning.Busy ? "正在分批提取…" : "已开启 · 收集后续台词");
-        var review = learning.Review;
-        reviewCount = review.Count;
         ReviewList.ItemsSource = review.GroupBy(item => item.Point.Kind)
             .Select(group => new { group.Key, Count = group.Count(), Items = group.ToList() }).ToList();
         UpdateLabels();
