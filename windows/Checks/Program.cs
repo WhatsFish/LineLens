@@ -17,7 +17,13 @@ internal static class Program
         CheckRules();
         FollowCheck.CheckCoreAsync().GetAwaiter().GetResult();
         WordCheck.CheckRules();
+        LearningCheck.CheckRules();
         StudyCheck.CheckAddresses();
+        if (args is ["--learning"])
+        {
+            LearningCheck.CheckProtocolAsync().GetAwaiter().GetResult();
+            return 0;
+        }
         if (args.Length == 0) return 0;
         if (args is not (["--live"] or ["--live", _] or ["--video"] or ["--browser", "chrome" or "edge"]
             or ["--study"] or ["--study", _] or ["--image" or "--image-prefix", _, _] or ["--magpie"] or ["--discover"]
