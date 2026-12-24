@@ -16,6 +16,8 @@ internal static class FollowCheck
 
     public static async Task CheckCoreAsync()
     {
+        CheckReadingChanges();
+        await CheckLiveCorrectionAsync();
         var history = new CaptionHistory();
         var now = DateTimeOffset.Now;
         foreach (var text in new[] { "We decided to call", "We decided to call it a day.",
@@ -79,6 +81,138 @@ internal static class FollowCheck
         Require(!session.Live && session.History.Current == null && session.History.Lines.Single().Text == "Second session"
             && pending == 0 && calls == 2, "Stale result or a capture after stop");
         Console.WriteLine("PASS partial and noisy frames, changed numbers, strict context, delayed restart and cancellation");
+    }
+
+    private static void CheckReadingChanges()
+    {
+        var time = DateTimeOffset.UtcNow;
+        const string clean = "They're waiting outside the central library.";
+        const string garbled = "erq'v lx outside the central library";
+        const string damaged = "T#'r WåitIng outside the central library.";
+        foreach (string[] frames in new[]
+        {
+            new[] { clean, garbled }, new[] { garbled, clean }, new[] { damaged, garbled, "", clean, damaged, garbled },
+            new[] { "They're waiting outside", clean, "outside the central library." },
+            new[] { "outside the central library.", clean, "", clean }
+        })
+        {
+            var history = new CaptionHistory();
+            history.Record(frames[0], time);
+            var first = history.Current!;
+            for (int i = 1; i < frames.Length; i++) history.Record(frames[i], time.AddMilliseconds(i * 530));
+            Require(history.Lines.Count == 1 && history.Current == first && first.Text == clean && first.Time == time,
+                $"Unstable or incorrect reading for {string.Join(" / ", frames)}");
+            history.Record("The bus just arrived.", time.AddSeconds(4));
+            Require(history.Context(history.Current!) == clean, "Stale or duplicated context");
+        }
+        var partial = new CaptionHistory();
+        partial.Record("Could we meet at", time);
+        partial.Record("Could we meet at noon?", time.AddMilliseconds(500));
+        partial.Record("Could we meet at noon?", time.AddSeconds(2));
+        partial.Record("", time.AddSeconds(2.5));
+        partial.Record("Could we meet at noon?", time.AddSeconds(3));
+        Require(partial.Lines.Single().Text == "Could we meet at noon?" && partial.Current?.Time == time,
+            "The update window should move with the last sighting, not the timestamp of the first fragment");
+
+        var pairs = new (string A, string B)[]
+        {
+            ("We'll meet outside the central library.", "They'll wait outside the central library."),
+            ("Let's wait for the morning train.", "Let's wait for the evening train."),
+            ("We should take the train to Paris.", "We should take the train to Turin."),
+            ("Meet Joan at the old building.", "Meet John at the old building."),
+            ("We'll meet Grace at the old building.", "We'll meet Graci at the old building."),
+            ("We should take the plane tomorrow.", "We should take the place tomorrow."),
+            ("We can count on the team today.", "We can count on the teams today."),
+            ("We found a friend with extra supplies.", "We found a stranger with extra supplies."),
+            ("The chef will meet O'Brien at the station.", "The chef will meet O'Neil at the station."),
+            ("Meet Ana at the café near the library.", "Meet Ann at the café near the library."),
+            ("I've seen Tim and Rosa at the café.", "I've seen Tom and Rosie at the café."),
+            ("He took his coat from the door.", "He took history books from the door."),
+            ("Let's meet in the station lobby.", "Let's meet inside the station lobby."),
+            ("She was quite tired this evening.", "She was very tired this evening."),
+            ("We need to record the event now.", "We need to reorder the event now."),
+            ("He was willing to meet after work.", "He was unwilling to meet after work."),
+            ("We are in the office.", "We aren't in the office."),
+            ("We can still make it to the show.", "We can still make it to the show. No!"),
+            ("Take this", "Take this to Jack."),
+            ("Meet me at the station.", "Don't meet me at the station."),
+            ("I can stay until the meeting.", "I can't stay until the meeting."),
+            ("You are ready.", "You are not ready."),
+            ("We should stay here.", "We should stay here tonight."),
+            ("They changed the total to 12.", "They changed the total to 120."),
+            ("We need two buses tonight.", "We need ten buses tonight."),
+            ("The new total is 3.50.", "The new total is 350."),
+            ("The new total is -15.", "The new total is 15."),
+            ("The new total is $20.", "The new total is $21."),
+            ("The train leaves at 10:05.", "The train leaves at 10:15."),
+            ("I'll take five tickets, please.", "I'll take six tickets, please."),
+            ("We need the box at the front.", "We need the boxes at the front."),
+            ("We can go to the station.", "We can go to the station now."),
+            ("Don't turn around.", "Turn around."),
+            ("Mr. Blake will meet us after dinner.", "Mr. Black will meet us after dinner."),
+            ("They'll be outside the central library.", "We'll be outside the central library."),
+            ("Meet Anna and Sam after the lecture.", "Meet Maria and Tom after the lecture."),
+            ("We could walk along the river.", "We couldn't walk along the river."),
+            ("They found the missing files yesterday.", "They filed the missing files yesterday."),
+            ("We can stay for the show.", "We can't stay for the show."),
+            ("Come outside.", "Come outside with me."),
+            ("Please bring the blue one.", "Please bring the red one."),
+            ("I said yes.", "I said no."), ("Wait.", "Wait here."), ("No.", "Go."),
+            ("We need the lights on.", "We need the lights off.")
+        };
+        foreach (var (a, b) in pairs)
+        {
+            var history = new CaptionHistory();
+            history.Record(a, time);
+            history.Record(b, time.AddMilliseconds(480));
+            history.Record(a, time.AddMilliseconds(960));
+            Require(history.Lines.Select(c => c.Text).SequenceEqual([a, b, a]), $"Merged distinct captions: {a} / {b}");
+        }
+        var repeated = new CaptionHistory();
+        repeated.Record("Yes.", time);
+        repeated.Record("", time.AddMilliseconds(500));
+        repeated.Record("Yes.", time.AddMilliseconds(1000));
+        repeated.Record("", time.AddMilliseconds(1500));
+        repeated.Record("", time.AddMilliseconds(2000));
+        repeated.Record("Yes.", time.AddMilliseconds(2500));
+        repeated.Record("Yes.", time.AddSeconds(7));
+        Require(repeated.Lines.Count == 3, "Repetition after a real gap was lost");
+        Console.WriteLine($"PASS stable clean reading, timestamp and context; {pairs.Length} distinct A/B/A pairs, blank gaps and one-frame dialogue");
+    }
+
+    private static async Task CheckLiveCorrectionAsync()
+    {
+        const string first = "Shx'k qr outside the old theatre.";
+        const string better = "She's waiting outside the old theatre.";
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int reads = 0, textChanges = 0;
+        var session = new FollowSession((_, _) => Task.FromResult(++reads == 1 ? first : better));
+        Caption? selected = null;
+        session.Changed += () =>
+        {
+            if (session.History.Current is not { } line) return;
+            if (selected == null)
+            {
+                selected = line;
+                selected.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName == nameof(Caption.Text)) textChanges++;
+                };
+            }
+            if (line.Text == better) finished.TrySetResult();
+        };
+        session.Start(new VideoWindow(1, 1, "Synthetic subtitle"));
+        try
+        {
+            await finished.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Require(session.History.Lines.Single() == selected && selected?.Text == better && textChanges == 1,
+                "The latest reading did not update both the live card and the selected row in place");
+        }
+        finally
+        {
+            session.Stop();
+            await session.Completion;
+        }
     }
 
     public static async Task RunAsync(string? directory)

@@ -77,8 +77,9 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
                 }
                 token.ThrowIfCancellationRequested();
                 var previous = History.Current;
+                var previousText = previous?.Text;
                 History.Record(text, DateTimeOffset.Now);
-                if (previous != History.Current || Status != status)
+                if (previous != History.Current || previousText != History.Current?.Text || Status != status)
                 {
                     Status = status;
                     Changed?.Invoke();

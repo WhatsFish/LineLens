@@ -82,6 +82,8 @@ dotnet run --project .\windows\Checks -c Release --no-build -- --browser edge
 
 不带参数只测文本、布局与服务地址规则。`--live` 只捕获检查程序自己的窗口，覆盖单行、双行、中英上下两种排列、纯中文、空白、播放器控件、主界面示例和窗口改名/关闭；可追加一个不存在的 PNG 路径保存主界面截图。`--video` 用系统媒体组件把两张自制字幕图编码成 8 秒 720p H.264 MP4，在 WPF 播放中两次截帧，结束后清理临时素材。
 
+The offline checks also replay adjacent OCR readings in both orders, including damaged starts, split words, a missed frame, and distinct names, numbers and negations. History only revises the latest row with an observed reading, keeping its first timestamp. Two blank samples or a gap over two seconds allow an identical line to appear again. Severe OCR errors can still produce extra rows.
+
 `--live` also checks outlined bilingual captions on a bright background, a playlist, and an empty frame. For a local fixture, use `--image <path> "<expected text>"` for an exact match or `--image-prefix <path> "<expected opening>"` for a split-line regression. These checks compare text in memory and print only the outcome and lengths. Never commit private fixtures.
 
 `--magpie` 使用回环模拟服务检查自动发现、列表选择、密钥隔离、失败恢复、SSE 正文和完成事件、取消、截断及 JSON 回退。要单独验证本机已运行的 Magpie，可用 `--discover`，它只对上述固定本机地址获取模型列表，不生成内容。
