@@ -12,11 +12,30 @@ internal static class OutlinedCheck
     {
         const int height = 720;
         const string sentence = "We can still get there before the rain.";
-        foreach (var background in new[] { "bright", "mixed", "slope", "stripes", "partial stripes", "left", "left highlight" })
-        foreach (var expected in new[] { background == "partial stripes" ? "We left the clean cups on the shelf." : sentence, "" })
+        const string translation = "我们还能赶在下雨前到达。";
+        const string shelf = "We left the clean cups on the shelf.";
+        const string book = "They found the book near the window.";
+        foreach (var (background, upper, lower, caption, upperSize, lowerSize, baseline) in new[]
         {
+            ("bright", translation, sentence, sentence, 32, 26, 614),
+            ("mixed", translation, sentence, sentence, 32, 26, 614),
+            ("slope", translation, sentence, sentence, 32, 26, 614),
+            ("stripes", translation, sentence, sentence, 32, 26, 614),
+            ("partial stripes", translation, shelf, shelf, 32, 25, 614),
+            ("left", translation, sentence, sentence, 32, 26, 614),
+            ("left highlight", translation, sentence, sentence, 32, 26, 614),
+            ("paired highlight", translation, book, book, 46, 28, 620),
+            ("paired dark", translation, "Yes!", "Yes!", 46, 26, 620),
+            ("two English", "PLEASE WAIT", sentence, "PLEASE WAIT " + sentence, 46, 22, 608),
+            ("English first", "See you tomorrow.", "明天见。", "See you tomorrow.", 46, 22, 608),
+            ("Chinese only", translation, "明天见。", "", 46, 22, 608)
+        })
+        foreach (bool showCaption in new[] { true, false })
+        {
+            string expected = showCaption ? caption : "";
+            bool paired = background is "paired highlight" or "paired dark";
             bool widePlaylist = background is "left" or "left highlight";
-            int width = widePlaylist ? 1440 : 1280, center = widePlaylist ? 480 : 500;
+            int width = widePlaylist || paired ? 1440 : 1280, center = widePlaylist ? 480 : 500;
             var scene = new DrawingVisual();
             using (var dc = scene.RenderOpen())
             {
@@ -46,12 +65,15 @@ internal static class OutlinedCheck
                 }
                 dc.DrawRectangle(Brushes.Black, null, new Rect(1000, 0, width - 1000, height));
                 dc.DrawRectangle(Brushes.Black, null, new Rect(0, 670, width, 50));
+                if (background == "paired highlight")
+                    dc.DrawRectangle(new LinearGradientBrush(Colors.DimGray, Colors.LightGray, 25),
+                        null, new Rect(300, 555, 195, 120));
                 Draw("More from this album", 1140, 510, 19);
                 Draw("Settings", 500, 695, 18);
-                if (expected.Length > 0)
+                if (showCaption)
                 {
-                    Draw("我们还能赶在下雨前到达。", center, 570, 32);
-                    Draw(expected, center, 614, background == "partial stripes" ? 25 : 26);
+                    Draw(upper, center, 570, upperSize);
+                    Draw(lower, center, baseline, lowerSize);
                 }
 
                 void Draw(string value, int x, int y, int size)
@@ -72,6 +94,6 @@ internal static class OutlinedCheck
             var result = await SystemOcr.ReadAsync(image, "", web: false);
             if (result != expected) throw new InvalidOperationException($"Outlined caption ({background}): <{result}> instead of <{expected}>");
         }
-        Console.WriteLine("PASS outlined bilingual subtitles on bright, mixed, sloping and striped backgrounds, playlist and player controls");
+        Console.WriteLine("PASS outlined subtitles, unequal row heights, bilingual ordering, playlist and player controls");
     }
 }

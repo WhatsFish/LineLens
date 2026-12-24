@@ -47,6 +47,15 @@ internal static class SystemOcr
             }
         }
         await RemoveChineseAsync(captions, band, cancellation);
+        if (!web && retry == Ink.None && FindLowerLine(pixels.AsSpan(offset), width, height) is { } pair &&
+            !captions.Any(row => row.Box.IntersectsWith(pair.Upper) && Subtitles.EnglishRow(row.Text).Length > 0))
+        {
+            var local = await ReadLowerLineAsync(english, pixels.AsMemory(offset), width, height, pair.Lower, title, cancellation);
+            // Thresholding can distort punctuation even when all letters are clear.
+            if (local.Length > 0 && !captions.Any(row => row.Text != local &&
+                row.Text.Where(c => !char.IsPunctuation(c)).SequenceEqual(local.Where(c => !char.IsPunctuation(c)))))
+                return local;
+        }
         var original = Subtitles.Select(captions, width, height, title, web);
         if (web) return original;
         if (retry == Ink.None && mixed.IsEmpty && original.Length > 0)
@@ -105,6 +114,72 @@ internal static class SystemOcr
         return text;
     }
 
+    // A smaller line below a centered translation can be split or missed entirely by full-band OCR.
+    private static (Rect Upper, Rect Lower)? FindLowerLine(ReadOnlySpan<byte> pixels, int width, int height)
+    {
+        int size = 0;
+        var above = Rect.Empty;
+        int minimum = Math.Max(4, width / 200);
+        for (int y = 2; y < height - 2; y++)
+        {
+            int strokes = 0;
+            for (int x = 2; x < width * 2 / 3 && strokes < minimum; x++)
+                if (IsStroke(pixels, y * width + x, width)) strokes++;
+            if (strokes >= minimum)
+            {
+                size++;
+                continue;
+            }
+            if (size >= height * 0.033)
+            {
+                var line = StrokeBounds(pixels, width, y - size, size);
+                if (!line.IsEmpty && !above.IsEmpty && above.Height > size * 1.5 && line.Top - above.Bottom < size &&
+                    Math.Abs(above.Left + above.Right - line.Left - line.Right) < size * 2)
+                    return (above, line);
+                above = line;
+            }
+            size = 0;
+        }
+        return null;
+    }
+
+    private static Rect StrokeBounds(ReadOnlySpan<byte> pixels, int width, int top, int height)
+    {
+        int left = -1, right = -1;
+        var line = Rect.Empty;
+        for (int x = 2; x < width - 2; x++)
+        {
+            int count = 0;
+            for (int y = top; y < top + height; y++)
+                if (IsStroke(pixels, y * width + x, width) && ++count == 2) break;
+            if (count < 2) continue;
+            if (left < 0 || x - right > 2 * height) left = x;
+            right = x;
+            if (right - left > line.Width) line = new Rect(left, top, right - left, height);
+        }
+        return line.Width >= 2 * height && (line.Left + line.Right) / (2 * width) is > 0.25 and < 0.68
+            ? line : Rect.Empty;
+    }
+
+    private static async Task<string> ReadLowerLineAsync(OcrEngine english, ReadOnlyMemory<byte> pixels,
+        int width, int height, Rect line, string title, CancellationToken cancellation)
+    {
+        int pad = (int)line.Height;
+        int left = Math.Max(0, (int)line.Left - 2 * pad), right = Math.Min(width, (int)line.Right + 2 * pad);
+        int top = Math.Max(0, (int)line.Top - pad), bottom = Math.Min(height, (int)line.Bottom + pad);
+        int w = right - left, h = bottom - top;
+        var crop = new byte[w * h];
+        for (int y = 0; y < h; y++)
+            pixels.Span.Slice((top + y) * width + left, w).CopyTo(crop.AsSpan(y * w));
+        using var enhanced = Enhance(crop, w, h, Ink.Outline);
+        var rows = await RecognizeAsync(english, enhanced, cancellation, crop);
+        await RemoveChineseAsync(rows, enhanced, cancellation);
+        if (rows is not [var row] || Incomplete(row.Box, crop, w) ||
+            Math.Abs(row.Box.Left + left - line.Left) > 2 * pad ||
+            Math.Abs(row.Box.Right + left - line.Right) > 2 * pad) return "";
+        return Subtitles.Select([row with { Box = Rect.Offset(row.Box, left, top), Outlined = true }], width, height, title);
+    }
+
     private static SoftwareBitmap Enhance(ReadOnlySpan<byte> source, int width, int height, Ink retry)
     {
         // Keep the original outline mask for clear edges. On pale surfaces isolate white cores;
@@ -136,7 +211,7 @@ internal static class SystemOcr
                 for (int y = top; y < bottom; y++)
                 {
                     int i = y * width + x;
-                    if (source[i] > 240 && source[i] - NeighborLow(source, i, width) > 110 && ++strokes == 2)
+                    if (IsStroke(source, i, width) && ++strokes == 2)
                         break;
                 }
                 if (strokes < 2) continue;
@@ -231,6 +306,9 @@ internal static class SystemOcr
 
     // Outlined variants are ordered by retry priority when several rows share a band.
     private enum Ink { None, DarkBackground, Mixed, Outline, MixedOutline, Glare }
+
+    private static bool IsStroke(ReadOnlySpan<byte> pixels, int i, int width) =>
+        pixels[i] > 240 && pixels[i] - NeighborLow(pixels, i, width) > 110;
 
     private static int NeighborLow(ReadOnlySpan<byte> pixels, int i, int width) =>
         Math.Min(Math.Min(pixels[i - 2], pixels[i + 2]), Math.Min(pixels[i - 2 * width], pixels[i + 2 * width]));
