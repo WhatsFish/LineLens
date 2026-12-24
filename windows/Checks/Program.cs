@@ -22,6 +22,7 @@ internal static class Program
         if (args is ["--learning"])
         {
             LearningCheck.CheckProtocolAsync().GetAwaiter().GetResult();
+            LearningCheck.CheckLifetimeAsync().GetAwaiter().GetResult();
             return 0;
         }
         if (args.Length == 0) return 0;

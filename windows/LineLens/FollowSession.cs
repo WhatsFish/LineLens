@@ -7,6 +7,7 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
 {
     private CancellationTokenSource? monitor;
     public CaptionHistory History { get; } = new();
+    public LearningSession Learning { get; } = new();
     public VideoWindow? Target { get; private set; }
     public bool Live => monitor != null;
     public string Status { get; private set; } = "";
@@ -15,6 +16,7 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
 
     public void Start(VideoWindow target)
     {
+        Learning.Reset(read == null ? target.Validate : null);
         Stop();
         History.Clear();
         Target = target;
@@ -24,14 +26,16 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
         Changed?.Invoke();
     }
 
-    public void Stop(string reason = "已停止跟看")
+    public void Stop(string? reason = null)
     {
         if (monitor == null) return;
         var previous = monitor;
         monitor = null;
         previous.Cancel();
         History.Record("", DateTimeOffset.Now);
-        Status = reason;
+        Status = reason ?? "已停止跟看";
+        if (reason == null) Learning.Finish();
+        else Learning.Disable();
         Changed?.Invoke();
     }
 
@@ -48,10 +52,11 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
             while (!token.IsCancellationRequested)
             {
                 string text = "", status;
-                int delay = 430;
+                bool available = false;
                 try
                 {
                     text = read == null ? await capture.ReadCaptionAsync(token) : await read(target, token);
+                    available = true;
                     failures = 0;
                     status = text.Length == 0 ? "等待英文字幕…" : "跟看中";
                 }
@@ -60,7 +65,6 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
                     if (owner != monitor) return;
                     if (ex.Closed) { Stop("视频窗口已关闭"); return; }
                     status = ex.Message;
-                    delay = 1000;
                 }
                 catch (Exception ex) when (ex is COMException or Win32Exception or InvalidOperationException
                     or NotSupportedException or UnauthorizedAccessException or ArgumentException or TimeoutException
@@ -73,18 +77,20 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
                         return;
                     }
                     status = "暂时无法取帧，正在重试…";
-                    delay = 1000;
                 }
                 token.ThrowIfCancellationRequested();
                 var previous = History.Current;
                 var previousText = previous?.Text;
-                History.Record(text, DateTimeOffset.Now);
+                var now = DateTimeOffset.Now;
+                History.Record(text, now);
+                if (available) Learning.Observe(History.Current, now);
+                else Learning.Pause();
                 if (previous != History.Current || previousText != History.Current?.Text || Status != status)
                 {
                     Status = status;
                     Changed?.Invoke();
                 }
-                await Task.Delay(delay, token);
+                await Task.Delay(available ? 430 : 1000, token);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
