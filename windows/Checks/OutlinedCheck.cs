@@ -15,6 +15,8 @@ internal static class OutlinedCheck
         const string translation = "我们还能赶在下雨前到达。";
         const string shelf = "We left the clean cups on the shelf.";
         const string book = "They found the book near the window.";
+        const string gate = "They just opened the gate.";
+        const string suitcase = "I will carry your suitcase.";
         foreach (var (background, upper, lower, caption, upperSize, lowerSize, baseline) in new[]
         {
             ("bright", translation, sentence, sentence, 32, 26, 614),
@@ -26,6 +28,8 @@ internal static class OutlinedCheck
             ("left highlight", translation, sentence, sentence, 32, 26, 614),
             ("paired highlight", translation, book, book, 46, 28, 620),
             ("paired dark", translation, "Yes!", "Yes!", 46, 26, 620),
+            ("interior highlight", "他们刚刚打开大门。", gate, gate, 46, 28, 620),
+            ("isolated lead", "我来帮你拿行李。", suitcase, suitcase, 46, 28, 620),
             ("two English", "PLEASE WAIT", sentence, "PLEASE WAIT " + sentence, 46, 22, 608),
             ("English first", "See you tomorrow.", "明天见。", "See you tomorrow.", 46, 22, 608),
             ("Chinese only", translation, "明天见。", "", 46, 22, 608)
@@ -33,7 +37,7 @@ internal static class OutlinedCheck
         foreach (bool showCaption in new[] { true, false })
         {
             string expected = showCaption ? caption : "";
-            bool paired = background is "paired highlight" or "paired dark";
+            bool paired = background is "paired highlight" or "paired dark" or "isolated lead";
             bool widePlaylist = background is "left" or "left highlight";
             int width = widePlaylist || paired ? 1440 : 1280, center = widePlaylist ? 480 : 500;
             var scene = new DrawingVisual();
@@ -65,9 +69,12 @@ internal static class OutlinedCheck
                 }
                 dc.DrawRectangle(Brushes.Black, null, new Rect(1000, 0, width - 1000, height));
                 dc.DrawRectangle(Brushes.Black, null, new Rect(0, 670, width, 50));
-                if (background == "paired highlight")
+                if (background is "paired highlight" or "interior highlight" or "isolated lead")
+                {
+                    int x = background switch { "interior highlight" => 395, "isolated lead" => 310, _ => 300 };
                     dc.DrawRectangle(new LinearGradientBrush(Colors.DimGray, Colors.LightGray, 25),
-                        null, new Rect(300, 555, 195, 120));
+                        null, new Rect(x, 555, 195, 120));
+                }
                 Draw("More from this album", 1140, 510, 19);
                 Draw("Settings", 500, 695, 18);
                 if (showCaption)

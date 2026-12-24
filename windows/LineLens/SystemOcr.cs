@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Windows.Globalization;
 using Windows.Graphics.Imaging;
 using Windows.Media.Ocr;
@@ -47,12 +49,16 @@ internal static class SystemOcr
             }
         }
         await RemoveChineseAsync(captions, band, cancellation);
-        if (!web && retry == Ink.None && FindLowerLine(pixels.AsSpan(offset), width, height) is { } pair &&
+        string? extended = null;
+        if (!web && FindLowerLine(pixels.AsSpan(offset), width, height, retry != Ink.None) is { } pair &&
             !captions.Any(row => row.Box.IntersectsWith(pair.Upper) && Subtitles.EnglishRow(row.Text).Length > 0))
         {
-            var local = await ReadLowerLineAsync(english, pixels.AsMemory(offset), width, height, pair.Lower, title, cancellation);
+            var local = await ReadLowerLineAsync(english, pixels.AsMemory(offset), width, height,
+                pair.Lower, title, pair.PrefixOnly, !mixed.IsEmpty, cancellation);
+            // A weaker match can restore an observed prefix, never rewrite the rest.
+            if (pair.PrefixOnly) extended = local;
             // Thresholding can distort punctuation even when all letters are clear.
-            if (local.Length > 0 && !captions.Any(row => row.Text != local &&
+            else if (local.Length > 0 && !captions.Any(row => row.Text != local &&
                 row.Text.Where(c => !char.IsPunctuation(c)).SequenceEqual(local.Where(c => !char.IsPunctuation(c)))))
                 return local;
         }
@@ -62,7 +68,8 @@ internal static class SystemOcr
         {
             // Check only a single reading. Joined fragments already account for nearby strokes.
             int index = captions.FindIndex(row => row.Text == original);
-            if (index < 0 || !Incomplete(captions[index].Box, pixels.AsSpan(offset), width, reach: 3)) return original;
+            if (index < 0 || !Incomplete(captions[index].Box, pixels.AsSpan(offset), width, reach: 3))
+                return CompletePrefix(original, extended);
             mixed = captions[index].Box;
         }
 
@@ -110,12 +117,16 @@ internal static class SystemOcr
         }
         // A retry can lose punctuation or clip the end without correcting any of the original text.
         if (text.Length < original.Length * 0.8 || original.StartsWith(text, StringComparison.Ordinal))
-            return original;
-        return text;
+            text = original;
+        return CompletePrefix(text, extended);
     }
 
+    private static string CompletePrefix(string text, string? extended) =>
+        extended != null && text.Length > 0 && extended.EndsWith(" " + text, StringComparison.Ordinal) ? extended : text;
+
     // A smaller line below a centered translation can be split or missed entirely by full-band OCR.
-    private static (Rect Upper, Rect Lower)? FindLowerLine(ReadOnlySpan<byte> pixels, int width, int height)
+    private static (Rect Upper, Rect Lower, bool PrefixOnly)? FindLowerLine(
+        ReadOnlySpan<byte> pixels, int width, int height, bool outlined)
     {
         int size = 0;
         var above = Rect.Empty;
@@ -133,9 +144,14 @@ internal static class SystemOcr
             if (size >= height * 0.033)
             {
                 var line = StrokeBounds(pixels, width, y - size, size);
-                if (!line.IsEmpty && !above.IsEmpty && above.Height > size * 1.5 && line.Top - above.Bottom < size &&
-                    Math.Abs(above.Left + above.Right - line.Left - line.Right) < size * 2)
-                    return (above, line);
+                if (!line.IsEmpty && !above.IsEmpty && above.Height > size * 1.5)
+                {
+                    double gap = line.Top - above.Bottom;
+                    double shift = Math.Abs(above.Left + above.Right - line.Left - line.Right) / 2;
+                    if (!outlined && gap < size && shift < size) return (above, line, false);
+                    if (gap < above.Height && shift < above.Height / 2 && HasIsolatedLead(line, pixels, width))
+                        return (above, line, true);
+                }
                 above = line;
             }
             size = 0;
@@ -162,7 +178,7 @@ internal static class SystemOcr
     }
 
     private static async Task<string> ReadLowerLineAsync(OcrEngine english, ReadOnlyMemory<byte> pixels,
-        int width, int height, Rect line, string title, CancellationToken cancellation)
+        int width, int height, Rect line, string title, bool prefixOnly, bool mixed, CancellationToken cancellation)
     {
         int pad = (int)line.Height;
         int left = Math.Max(0, (int)line.Left - 2 * pad), right = Math.Min(width, (int)line.Right + 2 * pad);
@@ -177,7 +193,59 @@ internal static class SystemOcr
         if (rows is not [var row] || Incomplete(row.Box, crop, w) ||
             Math.Abs(row.Box.Left + left - line.Left) > 2 * pad ||
             Math.Abs(row.Box.Right + left - line.Right) > 2 * pad) return "";
-        return Subtitles.Select([row with { Box = Rect.Offset(row.Box, left, top), Outlined = true }], width, height, title);
+        string Select(Row candidate) => Subtitles.Select(
+            [candidate with { Box = Rect.Offset(candidate.Box, left, top), Outlined = true }], width, height, title);
+        var result = Select(row);
+        if (!mixed && !prefixOnly) return result;
+        var fallback = prefixOnly ? "" : result;
+        if (result.Length == 0 || 2 * Math.Max(w, h) > OcrEngine.MaxImageDimension)
+            return fallback;
+
+        // A hard mask can fuse adjacent glyphs. Only trust a different soft reading
+        // when the same text is observed at two scales on the same baseline.
+        for (int i = 0; i < crop.Length; i++) crop[i] = HighlightCurve[crop[i]];
+        var soft = BitmapSource.Create(w, h, 96, 96, PixelFormats.Gray8, null, crop, w);
+        soft.Freeze();
+
+        async Task<string> ScaledAsync(double scale)
+        {
+            var scaled = new TransformedBitmap(soft, new ScaleTransform(scale, scale));
+            var bytes = new byte[scaled.PixelWidth * scaled.PixelHeight];
+            scaled.CopyPixels(bytes, scaled.PixelWidth, 0);
+            using var bitmap = SoftwareBitmap.CreateCopyFromBuffer(bytes.AsBuffer(), BitmapPixelFormat.Gray8,
+                scaled.PixelWidth, scaled.PixelHeight, BitmapAlphaMode.Ignore);
+            var lines = await RecognizeAsync(english, bitmap, cancellation);
+            if (lines is not [var candidate]) return "";
+            var box = candidate.Box;
+            box.Scale(1 / scale, 1 / scale);
+            if (Math.Abs(box.Left - row.Box.Left) > pad || Math.Abs(box.Right - row.Box.Right) > pad ||
+                !box.IntersectsWith(row.Box)) return "";
+            return Select(candidate with { Box = box });
+        }
+
+        // Resampling can close an apostrophe or split a letter into punctuation.
+        static IEnumerable<char> Marks(string s) => s.TrimEnd('.', ',', '?', '!').Where(c => !char.IsLetter(c) && c != ' ');
+        var alternate = await ScaledAsync(1.5);
+        if (alternate != fallback && alternate.Length >= result.Length && Marks(alternate).SequenceEqual(Marks(result)) &&
+            alternate == await ScaledAsync(prefixOnly ? 2 : 1))
+            return alternate;
+        return fallback;
+    }
+
+    private static bool HasIsolatedLead(Rect line, ReadOnlySpan<byte> pixels, int width)
+    {
+        int start = (int)line.Left, gap = start;
+        for (int x = start; x < line.Right; x++)
+        {
+            bool stroke = false;
+            for (int y = (int)line.Top; y < line.Bottom && !stroke; y++)
+                stroke = IsStroke(pixels, y * width + x, width);
+            if (!stroke) continue;
+            if (x - gap >= line.Height / 2) return true;
+            gap = x + 1;
+            if (gap - start > line.Height / 3) return false;
+        }
+        return false;
     }
 
     private static SoftwareBitmap Enhance(ReadOnlySpan<byte> source, int width, int height, Ink retry)
