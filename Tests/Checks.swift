@@ -9,6 +9,20 @@ import Foundation
         precondition(Reader.englishRow("tens ¿of thousands") == "tens of thousands")
         print("PASS caption cleanup and lookup")
 
+        let heading = CGRect(x: 0.07, y: 0.22, width: 0.31, height: 0.03)
+        let band = Reader.webBand([(heading, "A conversation about technology")],
+                                  title: "(2) A conversation about technology - YouTube")
+        precondition(!band.contains(0.76) && !band.contains(0.19) && !band.contains(heading.midY))
+        let first = CGRect(x: 0.271, y: 0.318, width: 0.414, height: 0.028)
+        let second = CGRect(x: 0.270, y: 0.284, width: 0.202, height: 0.031)
+        precondition(band.contains(first.midY) && band.contains(second.midY))
+        precondition(Reader.leftAligned(first, second) && Reader.leftAligned(second, first))
+        precondition(!Reader.leftAligned(first, second.offsetBy(dx: 0.08, dy: 0)))
+        let clock = CGRect(x: 0.11, y: 0.24, width: 0.09, height: 0.02)
+        let controls = Reader.webBand([(clock, "5:53 / 30:59")], title: "")
+        precondition(!controls.contains(0.13) && controls.contains(0.33))
+        print("PASS web player bounds and left-aligned captions")
+
         let session = FollowSession()
         precondition(session.expanded)
         precondition(CaptionHint.local("Let's call it a day.") == "call it a day")

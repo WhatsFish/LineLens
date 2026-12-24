@@ -227,6 +227,14 @@ struct StudyView: View {
                     Text(line).font(.system(size: 19, weight: .semibold)).lineSpacing(4)
                 } else if index == 0 && parts.count != 2 {
                     Text(line).font(.system(size: 19, weight: .semibold)).lineSpacing(5).padding(.bottom, 6)
+                } else if index == 1 && ["重点词汇", "词汇"].contains(parts[0]) {
+                    Text("重点词汇").font(.headline).foregroundStyle(accent)
+                    if parts.count >= 2 {
+                        let word = Text(parts[1]).font(.system(size: 21, weight: .semibold, design: .serif))
+                        let gloss = parts.dropFirst(2).joined(separator: "、")
+                        Text("\(word)  \(gloss)").font(.system(size: 17, weight: .medium))
+                            .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
+                    }
                 } else if index <= 1 && parts.count == 2 {
                     Text(parts[0]).font(.headline).foregroundStyle(accent)
                     if compact || parts[1] != state.line { Text(parts[1]).font(.system(size: 21, weight: .semibold, design: .serif)) }
