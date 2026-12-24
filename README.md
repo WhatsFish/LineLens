@@ -1,8 +1,13 @@
 <p align="center"><img src="docs/assets/icon.png" width="96" alt="LineLens"></p>
 <h1 align="center">LineLens · 台词精读</h1>
-<p align="center">看英文视频时，暂停一秒，弄懂刚才那句话。</p>
-<p align="center"><a href="https://whatsfish.github.io/LineLens/">官网</a> · <a href="https://github.com/WhatsFish/LineLens/releases">下载预览版</a> · <a href="CHANGELOG.md">更新记录</a> · <a href="https://github.com/WhatsFish/LineLens/issues/new/choose">反馈问题</a></p>
-<p align="center"><a href="https://github.com/WhatsFish/LineLens/actions/workflows/build.yml"><img alt="macOS CI" src="https://github.com/WhatsFish/LineLens/actions/workflows/build.yml/badge.svg"></a>　Apple 芯片 · macOS 14+ · MIT</p>
+<p align="center">看英文视频时，暂停一下，弄懂刚才那句话。</p>
+<p align="center">LineLens 在本机识别视频窗口里的英文字幕，结合台词讲解生词和习语。错过一句？从跟看历史里点回来。</p>
+<p align="center"><a href="https://github.com/WhatsFish/LineLens/releases">下载 macOS 预览版</a> · <a href="windows/README.md">试用 Windows 开发版</a> · <a href="https://whatsfish.github.io/LineLens/">官网</a> · <a href="https://github.com/WhatsFish/LineLens/issues/new/choose">反馈问题</a></p>
+
+| 平台 | 当前进展 | 运行环境 |
+| --- | --- | --- |
+| **macOS** | 已发布 [DMG 预览包](https://github.com/WhatsFish/LineLens/releases)，主分支包含后续改进 | Apple 芯片 · macOS 14+ |
+| **Windows** | 正在优化本地字幕识别，暂未发布安装包。可[从源码运行](windows/README.md) | Windows 11 22H2+ · x64 · .NET 10 SDK |
 
 ## 每个词都认识，整句却没看懂？
 
@@ -10,7 +15,7 @@
 
 > I’m gonna make sure they **dot their i’s and cross their t’s** —
 
-在 Mac 上暂停视频，按 <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>L</kbd>。LineLens 在本机识别英文字幕，直接在视频旁边解释这句习语。
+暂停视频，按 `⌥⌘L`（Mac）或 `Ctrl+Alt+L`（Windows），就能在视频旁看到这句习语的解释。下图为 macOS 版。
 
 [![《风骚律师》播放画面和 LineLens 精读浮窗，左边是视频，右边是习语解释及例句](docs/assets/scene.jpg)](docs/assets/scene.jpg)
 
@@ -25,47 +30,68 @@
 
 ## 开始使用
 
-1. 在 [Releases](https://github.com/WhatsFish/LineLens/releases) 下载最新预览版 DMG，把 LineLens 拖到 Applications。当前预览包使用临时签名，尚未完成 Apple 公证，macOS 可能阻止启动。开发者也可以[从源码构建](#从源码构建)。
-2. 按 `⌘,` 打开设置。选择 OpenAI 或 DeepSeek，填入自己的 API Key。已有 Magpie 可以直接选择本机代理。其他兼容接口请选择「自定义」，填写基础地址和协议。
-3. 点「获取列表」，选择文本模型或手填模型 ID，测试连接后保存。点「试一句」和「精读整句」就能体验。模型服务可能按使用量收费。
-4. 在 macOS 系统设置的「隐私与安全性 → 屏幕与系统音频录制」中允许 LineLens 访问屏幕。回到视频，打开英文字幕，暂停并按 `⌥⌘L`。
+### macOS 预览版
+
+1. 从 [Releases](https://github.com/WhatsFish/LineLens/releases) 下载 DMG，把 LineLens 拖到「应用程序」。预览包使用临时签名，尚未经过 Apple 公证，macOS 可能阻止启动。也可以[从源码构建](#从源码构建)。
+2. 按 `⌘,` 打开设置，连好模型后点「试一句」，再点精读按钮体验讲解。
+3. 要从视频取句，请在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」中允许 LineLens 访问屏幕，按系统提示重新打开应用。
+
+### Windows 开发版
+
+1. 准备好 .NET 10 SDK 和英语（美国）OCR。看中英双语字幕时，建议同时安装简体中文 OCR。详见 [Windows 环境准备与测试](windows/README.md#在另一台开发机上准备)。
+2. 下载并解压仓库源码或用 Git 克隆，双击 `windows\run.cmd`。首次构建需要联网。
+3. 点「打开示例」→「识别字幕」，可在本地试读 *We decided to call it a day.*。这一步无需 API Key。想看讲解时，再打开「模型设置」配置服务。
+
+### 连接模型
+
+两端都支持 OpenAI、DeepSeek、本机 Magpie 和自定义兼容接口。选择服务，按需填写自己的 API Key，选择或手填文本模型 ID 并保存。模型服务可能按使用量收费。
 
 ## 看视频时怎么用
 
-| 想做什么 | 怎么用 |
-| --- | --- |
-| 理解一句台词 | 按 `⌥⌘L`，先读中文意思，再看最值得学的表达。`Esc` 返回视频。 |
-| 只查一个生词 | 用「指定查词」，直接看词义、音标和本句用法。 |
-| 先看完再回顾 | 点「跟看视频」选择窗口缩略图，或在视频窗口按 `⌥⌘K`。浮窗的历史里可以点任意一句精读。 |
-| 复习整段视频 | 在跟看浮窗开启「AI 学习提取」，停止时按词汇、短语和句式查看小结，可复制到笔记。 |
+在播放器或浏览器里打开英文字幕，让视频窗口位于前台。以下是主分支的默认操作，已发布的预览包可能略有不同。
+
+| 想做什么 | macOS | Windows |
+| --- | --- | --- |
+| 暂停并精读当前台词 | `⌥⌘L` | `Ctrl+Alt+L` |
+| 只查一个生词，了解本句用法 | 点「指定查词」 | 点「指定查词」或按 `Ctrl+D` |
+| 开始或停止跟看 | `⌥⌘K` | `Ctrl+Alt+K` |
+| 回看错过的台词 | 点跟看历史中的一句 | 展开「历史」，点选一句 |
+| 返回视频 | `Esc` | `Esc`，选词菜单打开时先收起菜单 |
+
+Windows 若遇到精读快捷键冲突，会尝试 `Ctrl+Shift+Alt+L`。以窗口上方显示的快捷键为准，也可以手动选窗。
+
+两端都能在本地持续识别字幕，点历史中的一句可结合前文精读。**macOS** 还可以开启「AI 学习提取」，边看边标出重点，结束时复制词汇、短语和句式小结。**Windows** 目前只在主动精读或查词时把台词发给模型。
 
 ## 常见问题
 
-**支持哪些播放器？** 识别依据是窗口中可见的英文字幕。建议单独开一个浏览器窗口播放。切换应用时仍会跟看原窗口，浏览器标题变化时会暂停。同名标签可能难以区分。最小化、受保护的画面、模糊字幕或过快切换都可能导致漏句。可以手动修正原句后再分析。
+**支持哪些播放器？** LineLens 读取窗口中可见的英文字幕。本地播放器和网页视频都可以尝试。建议给视频单独开一个浏览器窗口。切换应用时仍会跟看原窗口，网页标题改变、窗口最小化或画面受保护时可能暂停或漏句。遇到识别错误，可以修正原句再分析。
 
-**什么会发送给模型？** 截图、窗口预览和 OCR 都在本机处理。精读会发送台词、选词和最多八条前文。AI 学习提取每次默认关闭，开启后会即时发送当前字幕，模型忙时合并后续字幕，停止时处理剩余内容。历史和小结保存在内存中，开始下一次跟看或退出前请复制要保留的内容。
+**什么会发送给模型？** 截图和 OCR 在本机处理。精读和查词会把原句、所选单词及可用的前文（最多八句）发给所选模型。Mac 上的 AI 学习提取默认关闭，开启后会持续发送字幕，停止时处理剩余内容。两端的跟看历史都保存在内存里，开始下一次跟看或退出前请复制要保留的内容。
 
-**密钥和诊断放在哪里？** 密钥存储在 macOS 钥匙串，地址和模型列表保存在本机偏好设置。启动与打开设置时可能请求模型清单。遇到等待过久，可在「设置 → 性能诊断」查看最近十次请求的阶段耗时。
+**密钥放在哪里？** macOS 使用钥匙串，可在「设置 → 性能诊断」查看最近十次精读或查词的耗时。Windows 使用当前用户的 DPAPI 加密保存含密钥的配置，详见 [Windows 模型与隐私](windows/README.md#模型与隐私)。
 
-## 更新应用
-
-从 0.5.2 起，LineLens 使用 [Sparkle](https://sparkle-project.org/) 每天从 GitHub Pages 检查正式更新。可在设置里关闭自动检查，也可以在应用菜单选择「检查更新…」。安装前会提示确认。早期 0.5.1 需手动升级一次。预览版仍通过 Releases 下载。
+**如何更新？** macOS 预览版通过 [Releases](https://github.com/WhatsFish/LineLens/releases) 下载。从 0.5.2 起，Mac 版支持通过 [Sparkle](https://sparkle-project.org/) 检查正式更新，安装前会请求确认。0.5.1 需手动升级。Windows 开发版可更新源码后重新运行 `windows\run.cmd`。
 
 ## 从源码构建
-
-在 Apple 芯片 Mac 上安装 Xcode 并完成首次启动，然后运行：
 
 ```bash
 git clone https://github.com/WhatsFish/LineLens.git
 cd LineLens
+```
+
+**macOS** · 安装 Xcode 并完成首次启动后，在仓库根目录运行以下命令。
+
+```bash
 bash build.sh
 open ../LineLens.app
 ```
 
-首次构建会下载并校验 Sparkle SDK。默认在仓库上一级生成应用。可用 `LINELENS_OUT` 指定其他路径。开发者可设置 `LINELENS_SIGN_IDENTITY='Apple Development'` 使用本机证书。临时签名更新后可能需要重新授权录屏。
+首次构建会下载并校验 Sparkle SDK。可用 `LINELENS_OUT` 指定输出路径，或用 `LINELENS_SIGN_IDENTITY` 指定完整的签名身份。临时签名更新后可能需要重新授权屏幕录制。
+
+**Windows** · 在仓库根目录运行 `windows\run.cmd`。有关本地 OCR、跟看和模型测试，请参阅 [Windows 开发指南](windows/README.md) 和 [x64 打包说明](windows/packaging/README.md)。
 
 ## 参与项目
 
-[报告问题或建议功能](https://github.com/WhatsFish/LineLens/issues/new/choose) · [贡献与发版指南](CONTRIBUTING.md) · [MIT 许可证](LICENSE)
+[报告问题或建议功能](https://github.com/WhatsFish/LineLens/issues/new/choose) · [贡献指南](CONTRIBUTING.md) · [macOS 更新记录](CHANGELOG.md) · [MIT 许可证](LICENSE)
 
 欢迎附上可公开的最短复现例句。请先移除私人窗口、账号信息和密钥。
