@@ -86,6 +86,34 @@ internal static class FollowCheck
     private static void CheckReadingChanges()
     {
         var time = DateTimeOffset.UtcNow;
+        foreach (var (fragment, full) in new[]
+        {
+            ("Turn left at the old bridge.", "At the crossroads, turn left at the old bridge."),
+            ("The last train leaves.", "The last train leaves in the morning."),
+            ("She waved at the station", "She waved at the station entrance."),
+            ("Look for the old ticket.", "Please look for the old ticket."),
+            ("king at the same station.", "We're working at the same station."),
+            ("The train is about to dep", "The train is about to depart."),
+            ("Can you show me that pic", "Can you show me that picture again?"),
+            ("i handed over the backup.", "i handed over the backup pc"),
+            ("I brought my winter.", "I brought my winter jacket"),
+            ("the crew saw d deliver all 80", "the crew saw Ed deliver all 80 parcels."),
+            ("the crew saw u deliver all 80 parcels.", "the crew saw Lu deliver all 80 parcels."),
+            ("We'll arrive at the platfrm tonight.", "We'll arrive at the platform tonight."),
+            ("They are waitingat the library.", "They are waiting at the library.")
+        })
+        {
+            foreach (var (first, second) in new[] { (fragment, full), (full, fragment) })
+            {
+                var history = new CaptionHistory();
+                history.Record(first, time);
+                var row = history.Current;
+                history.Record(second, time.AddMilliseconds(600));
+                history.Record(first, time.AddMilliseconds(1200));
+                Require(history.Lines.Count == 1 && row == history.Current && row?.Text == full && row.Time == time,
+                    $"Did not retain the complete observed line: {fragment} / {full}");
+            }
+        }
         const string clean = "They're waiting outside the central library.";
         const string garbled = "erq'v lx outside the central library";
         const string damaged = "T#'r WåitIng outside the central library.";
@@ -156,6 +184,14 @@ internal static class FollowCheck
             ("They found the missing files yesterday.", "They filed the missing files yesterday."),
             ("We can stay for the show.", "We can't stay for the show."),
             ("Come outside.", "Come outside with me."),
+            ("Please stop.", "Please stop the train."),
+            ("We're here for the show.", "We're here for the shower."),
+            ("Leave it at the station.", "Bill, leave it at the station."),
+            ("We waited by the door.", "We waited by the red door."),
+            ("Come back soon.", "Come back soon. Please wait."),
+            ("The crew saw Li deliver all 80 parcels.", "The crew saw Lu deliver all 80 parcels."),
+            ("The crew saw Lu deliver all 80 parcels.", "The crew saw u deliver all 81"),
+            ("The crew saw Lu never deliver all 80 parcels.", "The crew saw u deliver all 80"),
             ("Please bring the blue one.", "Please bring the red one."),
             ("I said yes.", "I said no."), ("Wait.", "Wait here."), ("No.", "Go."),
             ("We need the lights on.", "We need the lights off.")

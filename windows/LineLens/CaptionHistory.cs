@@ -97,17 +97,12 @@ internal sealed class CaptionHistory
         var left = Changes(a);
         var right = Changes(b);
         bool negation = left.Concat(right).Any(IsNegation);
-        if (head == common || tail == common)
+        if (!negation && common >= 3)
         {
-            string shorter = a.Count < b.Count ? old : next;
-            if (negation || common < 2 || shorter.Length < 8 || char.IsUpper(shorter[0]) && ".?!".Contains(shorter[^1]))
-                return Decision.Append;
-            if (head > 0 && left.Concat(right).Any(IsName)) return Decision.Append;
-            if (Math.Abs(a.Count - b.Count) == 1 &&
-                (head < 3 || !Regex.IsMatch(shorter, @"\b(a|an|the|to|at|in|on|of|for|with)$", RegexOptions.IgnoreCase)))
-                return Decision.Append;
-            return a.Count < b.Count ? Decision.Improve : Decision.Keep;
+            if (IsFragment(a, b, old, next, head, tail)) return Decision.Improve;
+            if (IsFragment(b, a, next, old, head, tail)) return Decision.Keep;
         }
+        if (left.Length == 0 || right.Length == 0) return Decision.Append;
 
         // A common ending is not enough. Require a substantial unchanged anchor
         // and evidence of damaged lettering in the differing span itself.
@@ -145,6 +140,45 @@ internal sealed class CaptionHistory
         }
         int threshold = head == 0 && left.Length != right.Length && tail >= 4 ? 1 : 2;
         return damage < threshold ? Decision.Append : preferred;
+    }
+
+    // OCR can punctuate a cut line. Compare aligned words before counting the
+    // unmatched span, which can include both a clipped glyph and a missing edge.
+    private static bool IsFragment(MatchCollection part, MatchCollection whole, string text, string full,
+        int head, int tail)
+    {
+        if (part.Count > whole.Count) return false;
+        bool punctuated = ".?!".Contains(text[^1]);
+        if (tail == part.Count)
+        {
+            var lead = full[..whole[^tail].Index].TrimEnd();
+            return lead.Length > 0 && !".?!".Contains(lead[^1]) &&
+                !(lead.EndsWith(',') && whole.Count == tail + 1 && IsName(whole[0].Value));
+        }
+        if (tail >= 3 && tail == part.Count - 1 && part[0].Length >= 2 && !IsName(part[0].Value) &&
+            whole[^(tail + 1)].Value.EndsWith(part[0].Value, StringComparison.OrdinalIgnoreCase)) return true;
+
+        if (head == part.Count)
+        {
+            var extra = whole[head];
+            var boundary = full[(whole[head - 1].Index + whole[head - 1].Length)..extra.Index];
+            if (IsName(extra.Value) || boundary.IndexOfAny(['.', '?', '!']) >= 0) return false;
+            // Two complete sentences differing by a final word can be a real edit.
+            return !punctuated || !".?!".Contains(full[^1]) || whole.Count > head + 1;
+        }
+        if (head < 3) return false;
+        var cut = part[head].Value;
+        var intact = whole[head].Value;
+        if (head == part.Count - 1 && cut.Length >= 2 && !IsName(cut) && !punctuated)
+            return intact.StartsWith(cut, StringComparison.OrdinalIgnoreCase);
+
+        // A one-letter remnant is not a second name. Demand an otherwise exact
+        // alignment on both sides, including at least two words after the cut.
+        if (part.Count - head < 3 || !IsStrayLetter(cut) || !char.IsLower(cut[0]) || intact.Length != 2 ||
+            !intact.EndsWith(cut, StringComparison.OrdinalIgnoreCase)) return false;
+        for (int i = head + 1; i < part.Count; i++)
+            if (!part[i].Value.Equals(whole[i].Value, StringComparison.OrdinalIgnoreCase)) return false;
+        return true;
     }
 
     private static bool SameSpelling(string[] left, string[] right)
