@@ -10,10 +10,18 @@ import Foundation
         print("PASS caption cleanup and lookup")
 
         let session = FollowSession()
+        precondition(session.expanded)
+        precondition(CaptionHint.local("Let's call it a day.") == "call it a day")
+        precondition(CaptionHint.local("Sleep deprivation.") == "deprivation")
+        precondition(CaptionHint.local("She was there.") == nil)
+        let stream = #"[{"quote":"call it a day","index":0,"kind":"短"#
+        precondition(CaptionHint.streamed(stream, in: "Let's call it a day.") == "call it a day")
+        precondition(CaptionHint.streamed(stream, in: "Another sentence") == nil)
         session.record("We decided to call")
         session.record("We decided to call it a day.")
         session.record("We decided to call it a day!")
         precondition(session.lines.count == 1 && session.latest?.text == "We decided to call it a day.")
+        precondition(session.latest?.hint == nil)
         session.record("")
         precondition(session.latest == nil && !session.lines[0].pending)
         session.record("I have been waiting for 12 days.")

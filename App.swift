@@ -21,11 +21,17 @@ struct StudyTiming: Identifiable {
     }
 }
 
+private final class ReadingPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override func cancelOperation(_ sender: Any?) { (NSApp.delegate as? Controller)?.dismiss() }
+}
+
 @MainActor final class Controller: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var line = "" {
         didSet {
             if line != oldValue {
                 selected = nil
+                sentenceAnswer = ""
                 answer = ""
             }
         }
@@ -44,6 +50,7 @@ struct StudyTiming: Identifiable {
     @Published var notice = ""
     @Published private(set) var activity: String?
     var busy: Bool { activity != nil }
+    var readingReady: Bool { !answer.isEmpty && (!busy || answer.contains("\n")) }
     @Published private(set) var checkingAccess = false
     var tracking: Bool { follow.live }
     @Published var accessDenied = false
@@ -58,6 +65,15 @@ struct StudyTiming: Identifiable {
         }
     }
     private var panel: NSPanel!
+    private var reading: ReadingPanel!
+    private var sentenceAnswer = ""
+    var canRestoreSentence: Bool { wordMode && !sentenceAnswer.isEmpty }
+    func restoreSentence() {
+        cancel()
+        wordMode = false
+        notice = ""
+        answer = sentenceAnswer
+    }
     private var item: NSStatusItem!
     private var registered: [EventHotKeyRef] = []
     private var previousApp: NSRunningApplication?
@@ -102,6 +118,21 @@ struct StudyTiming: Identifiable {
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.contentView = NSHostingView(rootView: StudyView(state: self))
         panel.center()
+        reading = ReadingPanel(contentRect: NSRect(x: 0, y: 0, width: 376, height: 154),
+                               styleMask: [.borderless], backing: .buffered, defer: false)
+        reading.title = "LineLens · 随看精读"
+        reading.isFloatingPanel = true
+        reading.isMovableByWindowBackground = true
+        reading.isReleasedWhenClosed = false
+        reading.hidesOnDeactivate = false
+        reading.isOpaque = false
+        reading.backgroundColor = .clear
+        reading.hasShadow = true
+        reading.level = .floating
+        reading.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        let host = NSHostingView(rootView: StudyView(state: self, compact: true))
+        host.sizingOptions = []
+        reading.contentView = host
         var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
             var key = EventHotKeyID()
@@ -164,7 +195,33 @@ struct StudyTiming: Identifiable {
         item.button?.title = tracking ? " ON" : ""
         item.button?.toolTip = tracking ? "正在跟看字幕 · ⌥⌘K 停止" : "LineLens · ⌥⌘L 精读"
     }
+    private func presentReading() {
+        if let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() { previousApp = app }
+        panel.orderOut(nil)
+        if !reading.isVisible {
+            let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+            if let bounds = screen?.visibleFrame {
+                reading.setFrameTopLeftPoint(NSPoint(x: bounds.maxX - 396, y: bounds.maxY - 24))
+            }
+        }
+        resizeReading(animated: false)
+        NSApp.activate(ignoringOtherApps: true)
+        reading.makeKeyAndOrderFront(nil)
+        follow.avoidOverlap(with: reading)
+    }
+    func resizeReading(animated: Bool = true) {
+        guard let reading, !animated || reading.isVisible, let screen = reading.screen ?? NSScreen.main else { return }
+        let bounds = screen.visibleFrame.insetBy(dx: 10, dy: 10)
+        let height = min(bounds.height, readingReady ? 366 : (busy ? 154 : 216))
+        var frame = reading.frame
+        frame.origin.y = max(bounds.minY, min(frame.maxY, bounds.maxY) - height)
+        frame.size.height = height
+        guard frame != reading.frame else { return }
+        reading.setFrame(frame, display: true, animate: animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        follow.avoidOverlap(with: reading)
+    }
     @objc func show() {
+        reading.orderOut(nil)
         if let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() { previousApp = app }
         NSApp.activate(ignoringOtherApps: true)
         if panel.isMiniaturized { panel.deminiaturize(nil) }
@@ -172,6 +229,10 @@ struct StudyTiming: Identifiable {
         follow.avoidOverlap(with: panel)
     }
     func dismiss() {
+        if reading.isVisible {
+            cancel()
+            reading.orderOut(nil)
+        }
         panel.orderOut(nil)
         previousApp?.activate(options: [])
     }
@@ -223,6 +284,7 @@ struct StudyTiming: Identifiable {
         if busy { cancel() }
         selected = nil
         notice = ""
+        reading.orderOut(nil)
         panel.orderOut(nil)
         follow.start(source, controller: self)
     }
@@ -231,7 +293,7 @@ struct StudyTiming: Identifiable {
         guard !picking else { return }
         guard !finding else { return }
         guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier, pid != getpid() else {
-            Task { await chooseWindow() }; return
+            show(); Task { await chooseWindow() }; return
         }
         finding = true
         Task {
@@ -248,8 +310,8 @@ struct StudyTiming: Identifiable {
         settings = false
         line = caption.text
         selected = caption
-        show()
         submit()
+        presentReading()
     }
     @Published private(set) var timings: [StudyTiming] = []
     private func beginTiming(_ mode: String) {
@@ -277,7 +339,7 @@ struct StudyTiming: Identifiable {
         beginTiming("截图精读")
         activity = "正在识别英文字幕…"
         answer = ""; notice = ""; line = ""; selected = nil
-        panel.orderFrontRegardless()
+        presentReading()
         operation = Task {
             do {
                 let (id, text) = try await Reader.capture(pid: pid, event: progress)
@@ -289,17 +351,21 @@ struct StudyTiming: Identifiable {
                     selected = follow.latest
                 }
                 guard !text.isEmpty else { throw Issue("没识别到英文字幕。请确认字幕可见后重试，或直接粘贴台词。") }
-                show(); await analyze()
+                await analyze()
             } catch {
                 if Task.isCancelled { return }
                 progress("取句失败", nil)
-                activity = nil; notice = captureMessage(error); show()
+                activity = nil; notice = captureMessage(error)
+                if accessDenied { show() }
             }
         }
     }
     func submit(focus: String = "") {
         cancel()
         beginTiming(focus.isEmpty ? "文本精读" : "指定查词")
+        answer = ""
+        notice = ""
+        activity = focus.isEmpty ? "正在分析台词…" : "正在查词…"
         operation = Task { await analyze(focus: focus) }
     }
     private func analyze(focus: String = "") async {
@@ -307,11 +373,13 @@ struct StudyTiming: Identifiable {
         if onboarding { settings = true; show(); activity = nil; return }
         answer = ""; notice = ""
         wordMode = !focus.isEmpty
+        if !wordMode { sentenceAnswer = "" }
         activity = focus.isEmpty ? "正在翻译并分析台词…" : "正在解析「\(focus)」的词义和用法…"
         do {
             let context = preceding.suffix(8).map(\.text).joined(separator: "\n")
             let result = try await Tutor.explain(line, context: context, service: service, focus: focus, event: progress)
             try Task.checkCancellation()
+            if !wordMode { sentenceAnswer = result }
             answer = result
             progress("结果就绪", nil)
         } catch {
