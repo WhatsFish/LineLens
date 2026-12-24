@@ -21,7 +21,17 @@
 
 点「历史」查看字幕，新句在上。向下翻看旧句时列表保持原位，滚回顶部即可看到新句。点「精读当前句」或任意历史行才会精读。**从跟看浮窗点读时会附带该句之前最多 8 句台词**，对这句继续查词也使用同一段前文，绝不包含后来的句子。修改原句、重新取句或更换来源后不再带前文。
 
-再按 **Ctrl+Alt+K** 或点「停止跟看」结束。关闭跟看浮窗也会停止识别。可从主窗口重新打开历史；字幕只保存在内存，开始新一轮或退出应用时清空。跟看不会自动调用模型，也不做批量学习提取。
+再按 **Ctrl+Alt+K** 或点「停止跟看」结束。关闭跟看浮窗也会停止识别。可从主窗口重新打开历史；字幕和小结只保存在内存，开始新一轮或退出应用时清空。
+
+## AI 学习提取与学习小结
+
+每次开始跟看时，**AI 学习提取默认关闭**。只想保留本地字幕时不用勾选。要提取学习重点，请先配置模型，再点跟看浮窗的「AI 学习提取」。核对弹出的模型、服务地址和费用提示，点「确认开启」后，才会把**确认时正在显示的台词和之后的字幕文字**分批发给所选服务。不会补发此前的历史，也不会发送截图、窗口标题或时间。服务可能收费。
+
+通常收集到 8 句或等候约 15 秒开始提取，每批最多 12 句。跟看过程中点「重点」查看结果；正常点「停止跟看」或再按快捷键会整理剩余字幕，期间可以点「取消提取」。遇到错误不会自动重试，点「重试」才会重新提交。原窗口暂时不可用时暂停提取。
+
+点「学习小结」可查看按词汇、短语和句式分类的重点、释义和原句。每批最多 4 项，每句最多 2 项；只保留能在对应字幕中找到的表达，跨批次去重。点任意卡片可以精读原句（这会另发精读请求和最多 8 句前文），点「历史」返回字幕列表。停止后点「复制小结」复制分组笔记，开始下一次跟看前请保存想保留的内容。
+
+取消勾选、关闭浮窗、将主窗口收进托盘、保存模型设置或退出时会取消尚未完成的提取，不会自动发送剩余队列。已发送的内容无法撤回。切换服务后需要重新确认，已提取的小结仍可在本次历史中查看。
 
 ## 模型与隐私
 
@@ -74,6 +84,8 @@ dotnet run --project .\windows\Checks -c Release --no-build -- --video
 dotnet run --project .\windows\Checks -c Release --no-build -- --magpie
 dotnet run --project .\windows\Checks -c Release --no-build -- --words
 dotnet run --project .\windows\Checks -c Release --no-build -- --follow
+dotnet run --project .\windows\Checks -c Release --no-build -- --learning
+dotnet run --project .\windows\Checks -c Release --no-build -- --learning-ui
 dotnet run --project .\windows\Checks -c Release --no-build -- --tray
 dotnet run --project .\windows\Checks -c Release --no-build -- --study
 dotnet run --project .\windows\Checks -c Release --no-build -- --browser chrome
@@ -91,6 +103,8 @@ The offline checks also replay adjacent OCR readings in both orders, including d
 `--words` exercises the WPF sample, editing, contextual lookup menu, streamed and non-streamed mock responses, invalid entries, cancellation, copying, scrolling, and returning to the sample with Esc. It uses an in-memory copy target, not the system clipboard. Pass an existing empty directory to save app-only screenshots at the default and minimum window sizes. Run this check separately on an interactive desktop.
 
 `--tray` registers a temporary notification icon and checks its presence through the Windows shell. It routes click and registered hotkey notifications directly to the test window, using Ctrl+Alt+Shift+F24 to avoid the user's shortcuts. It uses a synthetic source and loopback model mock, checks cancellation and resource cleanup, and does not send keyboard input or edit user settings.
+
+`--learning` covers grounded quotes, malformed versus empty replies, non-streaming Chat and Responses, batch limits, retries, corrections and cancellation using loopback mocks. `--learning-ui` requires an interactive desktop. It exercises the actual follow UI and an owned sample window, including consent during a caption change, history navigation, an in-memory copy target, isolated settings and tray shutdown. Pass an empty directory to save synthetic WPF client-area previews. Neither check calls an external model or changes the system clipboard.
 
 `--follow` switches between two controlled windows and checks the minimum-size shortcut labels, edits, and scrolled history. It plays a generated muted MP4 with 16 segments at 1.2 seconds each: 13 intended lines, one partial, one blank and one control label. It pauses for five seconds, resumes at a different size, compares ordered captions, measures dispatcher and stop latency, and checks bounded context, cancellation and shutdown. It uses only its own windows and a loopback model mock. Run it by itself; an optional empty directory receives app-only screenshots. It invokes the shortcut handler directly and simulates registration results without global input. The no-argument checks also cover deduplication, changed numbers, delayed captures and rapid restarts without a desktop.
 

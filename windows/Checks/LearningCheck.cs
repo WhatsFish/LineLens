@@ -77,6 +77,15 @@ internal static class LearningCheck
         }
         Require(mock.Lines.IsEmpty && mock.Lookups.IsEmpty && mock.CatalogRequests == 0, "Extraction must be separate from study");
         Console.WriteLine("PASS loopback Chat and Responses, no streaming, exact payload and embedded-instruction isolation");
+
+        var model = ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address);
+        mock.ContinueStream.TrySetResult();
+        mock.FinishEntry.TrySetResult();
+        var answer = await Tutor.ExplainAsync(model, "We decided to call it a day.", default);
+        var word = await Tutor.ExplainAsync(model, "She was reluctant to leave.", default, focus: "reluctant");
+        Require(answer.Contains("短语｜call it a day") && word.Contains("本句用法") && mock.Batches.IsEmpty,
+            "Manual sentence and word study must keep their separate streaming protocol");
+        Console.WriteLine("PASS ordinary sentence and word streaming with extraction off");
     }
 
     public static async Task CheckLifetimeAsync()
