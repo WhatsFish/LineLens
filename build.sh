@@ -2,6 +2,20 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 out="${LINELENS_OUT:-..}"
+identity="${LINELENS_SIGN_IDENTITY:-}"
+if [[ -z "$identity" && -z "${CI:-}" ]]; then
+    # Pin a single certificate in this checkout, even when Xcode has multiple teams.
+    identity=$(git config --local --get linelens.signingIdentity 2>/dev/null || true)
+    if [[ -n "$identity" && ! "$identity" =~ ^[[:xdigit:]]{40}$ ]]; then
+        echo 'linelens.signingIdentity must be a certificate SHA-1 fingerprint.' >&2
+        exit 1
+    fi
+fi
+if [[ -z "$identity" && "$out" == .build/development ]]; then
+    echo 'Configure linelens.signingIdentity or explicitly set LINELENS_SIGN_IDENTITY for this development build.' >&2
+    exit 1
+fi
+identity="${identity:--}"
 mkdir -p "$out"
 staging=$(mktemp -d)
 trap 'rm -rf "$staging"' EXIT
@@ -10,7 +24,6 @@ icons="$staging/LineLens.iconset"
 cache="${TMPDIR:-/tmp}/LineLensSwiftCache"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$icons"
 sdk=$(bash scripts/sparkle.sh)
-identity="${LINELENS_SIGN_IDENTITY:--}"
 framework="$app/Contents/Frameworks/Sparkle.framework"
 mkdir -p "$app/Contents/Frameworks"
 ditto "$sdk/Sparkle.framework" "$framework"
@@ -23,7 +36,11 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$icons" -o "$app/Contents/Resources/LineLens.icns"
 cp Info.plist "$app/Contents/Info.plist"
-sign=(codesign --force --options runtime --sign "$identity")
+sign=(codesign --force --sign "$identity")
+# Ad-hoc builds have no Team ID for hardened runtime's Sparkle library check.
+if [[ "$identity" != "-" ]]; then
+    sign+=(--options runtime)
+fi
 if [[ "$identity" == "Developer ID Application:"* ]]; then
     sign+=(--timestamp)
 fi

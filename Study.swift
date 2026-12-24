@@ -4,13 +4,92 @@ struct StudyView: View {
     @ObservedObject var state: Controller
     @ObservedObject private var follow: FollowSession
     @State private var reviewing = false
-    init(state: Controller) {
+    let compact: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    init(state: Controller, compact: Bool = false) {
+        self.compact = compact
         self.state = state
         self.follow = state.follow
     }
     let headings = ["本句用法", "搭配与例句", "语境与译意", "词形与用法", "构词与词源", "近义与反义", "同根词", "其他难词", "搭配与用法", "关键结构"]
     let accent = Color(red: 0.04, green: 0.53, blue: 0.49)
     var body: some View {
+        if compact { readingCard.tint(accent) } else { home }
+    }
+    @ViewBuilder private var lookup: some View {
+        let words = LookupWords.candidates(in: state.line)
+        if !words.isEmpty {
+            Menu("指定查词") {
+                ForEach(words, id: \.self) { word in
+                    Button(word) { state.submit(focus: word) }
+                }
+            }.fixedSize()
+        }
+    }
+    private var readingCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !state.readingReady {
+                if !state.line.isEmpty {
+                    Text(state.line).font(.system(size: 17, weight: .medium, design: .serif))
+                        .lineLimit(3).help(state.line).textSelection(.enabled)
+                        .transition(.offset(y: -18).combined(with: .opacity))
+                }
+            } else {
+                ScrollView {
+                    explanation.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 6)
+                }.transition(.offset(y: 12).combined(with: .opacity))
+            }
+            if !state.notice.isEmpty {
+                Text(state.notice).foregroundStyle(.orange).lineLimit(2).help(state.notice)
+            }
+            Spacer(minLength: 0)
+            if let activity = state.activity {
+                StudyProgress(label: activity, waiting: false, cancel: state.cancel)
+            } else {
+                Divider()
+            }
+            if !state.busy || state.readingReady {
+                HStack(spacing: 8) {
+                    if state.canRestoreSentence {
+                        Button("返回整句") { state.restoreSentence() }
+                    } else if state.answer.isEmpty && !state.line.isEmpty {
+                        Button("重试") { state.submit() }
+                    }
+                    if state.line.isEmpty {
+                        Button("粘贴台词") { state.openStudy() }
+                    } else { lookup }
+                    Spacer(minLength: 0)
+                    Menu {
+                        Button("查看原句与完整精读") { state.openStudy() }
+                        if !state.answer.isEmpty {
+                            Button("复制笔记") { copyNotes() }
+                        }
+                        if let previous = state.preceding.last {
+                            Button("上一句") { state.study(previous) }
+                            Menu("回看前文") {
+                                ForEach(state.preceding.reversed()) { caption in
+                                    Button(caption.text) { state.study(caption) }
+                                }
+                            }
+                        }
+                    } label: { Image(systemName: "ellipsis.circle").font(.title3) }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("原句、笔记与前文")
+                    Button("收起  Esc") { state.dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(.plain).foregroundStyle(.secondary)
+                }.controlSize(.small)
+            }
+        }
+        .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(.thickMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.primary.opacity(0.1)))
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: state.readingReady)
+        .onChange(of: state.readingReady) { _, _ in state.resizeReading() }
+        .onChange(of: state.busy) { _, _ in state.resizeReading() }
+    }
+    private func copyNotes() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(state.line + "\n\n" + state.answer, forType: .string)
+    }
+    private var home: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(nsImage: NSApplication.shared.applicationIconImage).resizable().frame(width: 40, height: 40)
@@ -63,18 +142,15 @@ struct StudyView: View {
                         StudyProgress(label: activity, waiting: state.answer.isEmpty, cancel: state.cancel)
                     } else {
                         HStack {
-                            Button("自动精读") { state.submit() }
-                                .buttonStyle(.borderedProminent).tint(accent)
-                                .keyboardShortcut(.return, modifiers: .command)
-                                .disabled(state.line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                            let words = LookupWords.candidates(in: state.line)
-                            if !words.isEmpty {
-                                Menu("指定查词") {
-                                    ForEach(words, id: \.self) { word in
-                                        Button(word) { state.submit(focus: word) }
-                                    }
-                                }.fixedSize()
+                            if state.canRestoreSentence {
+                                Button("返回整句") { state.restoreSentence() }
+                            } else if state.answer.isEmpty || state.wordMode {
+                                Button("精读整句") { state.submit() }
+                                    .buttonStyle(.borderedProminent).tint(accent)
+                                    .keyboardShortcut(.return, modifiers: .command)
+                                    .disabled(state.line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                             }
+                            lookup
                             Spacer()
                             if state.line.isEmpty {
                                 Button("试一句") { state.line = "His reluctance was palpable." }
@@ -105,10 +181,7 @@ struct StudyView: View {
                 }.keyboardShortcut(.cancelAction)
                 Spacer()
                 if !state.answer.isEmpty && !state.settings && !state.busy {
-                    Button("复制笔记") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(state.line + "\n\n" + state.answer, forType: .string)
-                    }
+                    Button("复制笔记") { copyNotes() }
                 }
                 Button("退出") { NSApp.terminate(nil) }
             }.padding(14)
@@ -156,7 +229,7 @@ struct StudyView: View {
                     Text(line).font(.system(size: 19, weight: .semibold)).lineSpacing(5).padding(.bottom, 6)
                 } else if index <= 1 && parts.count == 2 {
                     Text(parts[0]).font(.headline).foregroundStyle(accent)
-                    if parts[1] != state.line { Text(parts[1]).font(.system(size: 21, weight: .semibold, design: .serif)) }
+                    if compact || parts[1] != state.line { Text(parts[1]).font(.system(size: 21, weight: .semibold, design: .serif)) }
                 } else if state.wordMode && index == 2 && !headings.contains(title) {
                     Text(line).foregroundStyle(.secondary)
                 } else if headings.contains(title) {
