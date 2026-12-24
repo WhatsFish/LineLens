@@ -48,7 +48,14 @@ internal static class SystemOcr
         }
         await RemoveChineseAsync(captions, band, cancellation);
         var original = Subtitles.Select(captions, width, height, title, web);
-        if (web || (retry == Ink.None && mixed.IsEmpty && original.Length > 0)) return original;
+        if (web) return original;
+        if (retry == Ink.None && mixed.IsEmpty && original.Length > 0)
+        {
+            // Check only a single reading. Joined fragments already account for nearby strokes.
+            int index = captions.FindIndex(row => row.Text == original);
+            if (index < 0 || !Incomplete(captions[index].Box, pixels.AsSpan(offset), width, reach: 3)) return original;
+            mixed = captions[index].Box;
+        }
 
         // On a mostly dark scene a highlight can corrupt only part of a line.
         // Keep its full width to recover lost words; missing or outlined lines need the whole band.
@@ -65,9 +72,13 @@ internal static class SystemOcr
             var result = new List<Row>();
             foreach (var row in await RecognizeAsync(english, bitmap, cancellation, source))
             {
+                if (retryHeight < height && (row.Y + top < mixed.Top || row.Y + top > mixed.Bottom)) continue;
                 var ink = Contrast(row.Box, pixels, retryOffset, width, retryHeight);
-                if (ink is Ink.Mixed or Ink.Outline or Ink.MixedOutline or Ink.Glare)
-                    result.Add(row with { Outlined = ink != Ink.Mixed });
+                // A recovered line can cross from a dark patch onto a highlight. Keep both
+                // parts for playlist-aware joining without admitting isolated dark controls.
+                if (ink is Ink.Mixed or Ink.Outline or Ink.MixedOutline or Ink.Glare ||
+                    (ink == Ink.DarkBackground && row.X / width is > 0.25 and < 0.68 && row.Text.Contains(' ')))
+                    result.Add(row with { Outlined = true });
             }
             await RemoveChineseAsync(result, bitmap, cancellation);
             return result;
@@ -112,14 +123,14 @@ internal static class SystemOcr
     }
 
     // Check for lettering outside the reported row, or a box extending into empty background.
-    private static bool Incomplete(Rect box, ReadOnlySpan<byte> source, int width)
+    private static bool Incomplete(Rect box, ReadOnlySpan<byte> source, int width, int reach = 2)
     {
         int height = (int)box.Height;
         int top = Math.Max(2, (int)box.Top), bottom = Math.Min((int)box.Bottom, source.Length / width - 2);
         foreach (int edge in new[] { (int)box.Left, (int)box.Right })
         {
             int inside = 0, outside = 0;
-            for (int x = Math.Max(2, edge - 2 * height); x < Math.Min(width - 2, edge + 2 * height); x++)
+            for (int x = Math.Max(2, edge - reach * height); x < Math.Min(width - 2, edge + reach * height); x++)
             {
                 int strokes = 0;
                 for (int y = top; y < bottom; y++)

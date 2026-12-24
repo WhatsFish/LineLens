@@ -10,20 +10,23 @@ internal static class OutlinedCheck
 {
     public static async Task RunAsync()
     {
-        const int width = 1280, height = 720;
+        const int height = 720;
         const string sentence = "We can still get there before the rain.";
-        foreach (var background in new[] { "bright", "mixed", "slope", "stripes", "partial stripes" })
+        foreach (var background in new[] { "bright", "mixed", "slope", "stripes", "partial stripes", "left", "left highlight" })
         foreach (var expected in new[] { background == "partial stripes" ? "We left the clean cups on the shelf." : sentence, "" })
         {
+            bool widePlaylist = background is "left" or "left highlight";
+            int width = widePlaylist ? 1440 : 1280, center = widePlaylist ? 480 : 500;
             var scene = new DrawingVisual();
             using (var dc = scene.RenderOpen())
             {
                 dc.DrawRectangle(background == "bright" ? Brushes.LightSteelBlue : Brushes.Black,
                     null, new Rect(0, 0, width, height));
-                if (background == "mixed")
+                if (background == "mixed" || widePlaylist)
                 {
                     var light = new LinearGradientBrush(Colors.DimGray, Colors.LightGray, 25);
-                    dc.DrawRectangle(light, null, new Rect(425, 550, 100, 90));
+                    int left = background == "left" ? 200 : background == "left highlight" ? 320 : 425;
+                    dc.DrawRectangle(light, null, new Rect(left, 550, 100, 90));
                 }
                 if (background == "slope")
                 {
@@ -41,14 +44,14 @@ internal static class OutlinedCheck
                     for (int y = 496; y < 668; y += 40)
                         dc.DrawRectangle(highlight, null, new Rect(partial ? 320 : 0, y, partial ? 300 : 1000, 12));
                 }
-                dc.DrawRectangle(Brushes.Black, null, new Rect(1000, 0, 280, height));
+                dc.DrawRectangle(Brushes.Black, null, new Rect(1000, 0, width - 1000, height));
                 dc.DrawRectangle(Brushes.Black, null, new Rect(0, 670, width, 50));
                 Draw("More from this album", 1140, 510, 19);
                 Draw("Settings", 500, 695, 18);
                 if (expected.Length > 0)
                 {
-                    Draw("我们还能赶在下雨前到达。", 500, 570, 32);
-                    Draw(expected, 500, 614, background == "partial stripes" ? 25 : 26);
+                    Draw("我们还能赶在下雨前到达。", center, 570, 32);
+                    Draw(expected, center, 614, background == "partial stripes" ? 25 : 26);
                 }
 
                 void Draw(string value, int x, int y, int size)
