@@ -1,0 +1,304 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading.Channels;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using LineLens;
+using static StudyCheck;
+
+internal static class LearningUiCheck
+{
+    private const string Summary = """
+        [{"index":0,"kind":"短语","quote":"call it a day","meaning":"结束今天的工作，先收工"},
+         {"index":1,"kind":"词汇","quote":"reluctant","meaning":"不太情愿的"},
+         {"index":2,"kind":"句式","quote":"If only we could","meaning":"要是我们能……就好了，表达愿望"},
+         {"index":3,"kind":"短语","quote":"come in handy","meaning":"派上用场"}]
+        """;
+
+    private static void Require(bool condition, string reason)
+    {
+        if (!condition) throw new InvalidOperationException(reason);
+    }
+
+    private static void Toggle(CheckBox button) => button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+
+    public static async Task RunAsync(string? directory)
+    {
+        await using var mock = new MockTutor();
+        await mock.StartAsync();
+        var store = new SettingsStore(Path.Combine(Path.GetTempPath(), $"LineLens-{Guid.NewGuid():N}.dat"));
+        var owner = new MainWindow(store, null, mock.Address) { ShowActivated = false, ShowInTaskbar = false, Opacity = 0 };
+        var input = Channel.CreateUnbounded<string>();
+        var session = new FollowSession((_, token) => input.Reader.ReadAsync(token).AsTask());
+        var target = new VideoWindow(1, 1, "LineLens · 工作室里的对话  /  Local sample");
+        session.Start(target);
+        var model = ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address);
+        Caption? selected = null;
+        string copy = "";
+        var panel = new FollowWindow(session, line => selected = line, () => model, text => copy = text)
+            { ShowActivated = false, Topmost = false, Opacity = 0 };
+        panel.Resources.MergedDictionaries.Add(owner.Resources);
+        var learning = session.Learning;
+        async Task Frame(string text)
+        {
+            input.Writer.TryWrite(text);
+            await Until(() => session.History.Current?.Text == text, "controlled caption");
+        }
+        try
+        {
+            panel.Show();
+            await Frame("This earlier line must never leave this window.");
+            await Frame("Let's call it a day.");
+            await Inspect(panel, directory, "Local", panel.Stop, panel.OptIn, panel.StudyCurrent, panel.Expand);
+            Toggle(panel.OptIn);
+            await Inspect(panel, directory, "Consent", panel.Confirm, panel.Decline, panel.Stop);
+            Require(!learning.Enabled && panel.Destination.Text.Contains(model.Model) && mock.Batches.IsEmpty,
+                "The disclosure must identify the model before extraction");
+            Click(panel.Decline);
+            Require(!learning.Enabled && mock.Batches.IsEmpty, "Declining sent text");
+            panel.Width = panel.MinWidth;
+            panel.Height = panel.MinHeight;
+            Toggle(panel.OptIn);
+            await Inspect(panel, directory, "Consent-small", panel.Confirm, panel.Decline, panel.Stop);
+            Click(panel.Confirm);
+            Require(learning.Enabled && mock.Batches.IsEmpty, "No request before the first batch");
+            mock.Extract = (_, _) => Task.FromResult(Summary);
+            string[] lines = ["She was reluctant to leave the studio.", "If only we could finish before dinner.",
+                "The extra lamp might come in handy.", "Please turn off the light.", "Can we take this outside?",
+                "The rain has stopped.", "I thought the last train would be gone by the time we packed up all the equipment."];
+            foreach (var line in lines) await Frame(line);
+            await Until(() => !learning.Busy && learning.Review.Count == 4, "first live summary");
+            Require(mock.Batches.Count == 1 && mock.Batches.Single().Length == 8 &&
+                mock.Batches.Single()[0] == "Let's call it a day." && mock.Lines.IsEmpty && mock.Lookups.IsEmpty,
+                "Only eligible text should be sent");
+            panel.Width = panel.MinWidth;
+            panel.Height = panel.MinHeight;
+            await Inspect(panel, directory, "Live-small", panel.Stop, panel.StudyCurrent, panel.Expand, panel.ReviewButton, panel.OptIn);
+            Click(panel.ReviewButton);
+            panel.Height = panel.MinHeight;
+            await Inspect(panel, directory, "Live-review", panel.Stop, panel.StudyCurrent, panel.Expand, panel.ReviewButton);
+            Require(panel.ReviewList.Items.Count == 3 && panel.ReviewPane.ViewportHeight > 90, "Review layout");
+            Click(panel.Expand);
+            Require(panel.HistoryList.IsVisible && panel.HistoryList.Items.Count == 9, "Return to live history");
+            Click(panel.StudyCurrent);
+            Require(selected == session.History.Current && selected?.Text == lines[^1], "Current study lost its source");
+            var pending = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            mock.Extract = (_, _) => pending.Task;
+            await Frame("This last line needs a final check.");
+            Click(panel.Stop);
+            await Until(() => mock.Batches.Count == 2, "finish dispatch");
+            Require(!session.Live && panel.CancelBatch.IsVisible && panel.ReviewPane.IsVisible,
+                "Pending extraction must be visible and cancellable");
+            pending.SetResult("invalid");
+            await Until(() => learning.Error != null && !learning.Busy, "failed extraction");
+            panel.Height = panel.MinHeight;
+            await Inspect(panel, directory, "Retry-small", panel.Retry, panel.CancelBatch, panel.CopyReview, panel.Expand);
+            mock.Extract = (_, _) => Task.FromResult("[]");
+            Click(panel.Retry);
+            await Until(() => !learning.Enabled, "successful retry");
+            Require(mock.Batches.Count == 3 && learning.Error == null && learning.Review.Count == 4,
+                "Manual retry must retain earlier validated results");
+            panel.Width = 408;
+            panel.Height = 660;
+            await Inspect(panel, directory, "Summary", panel.Expand, panel.CopyReview, panel.ReviewButton);
+            Click(panel.CopyReview);
+            Require(copy.Contains("【短语】call it a day") && copy.Contains("【词汇】reluctant") &&
+                copy.Contains("【句式】If only we could") && copy.Contains(lines[2]) && !copy.Contains("earlier line"),
+                "Copied categories, original text and opt-in boundary");
+            panel.Width = panel.MinWidth;
+            panel.Height = panel.MinHeight;
+            await Inspect(panel, directory, "Summary-small", panel.CopyReview, panel.Expand, panel.ReviewButton);
+            var last = Descendants(panel.ReviewList).OfType<Button>().Last();
+            panel.ReviewPane.ScrollToEnd();
+            await panel.Dispatcher.InvokeAsync(panel.UpdateLayout, DispatcherPriority.ApplicationIdle);
+            Click(last);
+            Require(selected?.Text == lines[1] && panel.ReviewPane.VerticalOffset > 0, "Source navigation or scrolling");
+            Click(panel.Expand);
+            Require(panel.HistoryList.IsVisible && !panel.ReviewPane.IsVisible, "Return to history after stop");
+            session.Start(target);
+            panel.SetExpanded(false);
+            await Frame("A new session with no model requests.");
+            Require(!learning.Enabled && !learning.Used && panel.OptIn.IsVisible && panel.OptIn.IsChecked == false &&
+                !panel.ReviewButton.IsVisible && learning.Review.Count == 0, "New session should default off");
+            Toggle(panel.OptIn);
+            model = ModelSettings.Magpie("changed-provider", mock.Address);
+            Click(panel.Confirm);
+            Require(!learning.Enabled, "Consent carried over to another model");
+            model = ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address);
+            Toggle(panel.OptIn);
+            Click(panel.Confirm);
+            panel.Close();
+            await session.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+            Require(!learning.Enabled && !session.Live && mock.Batches.Count == 3, "Closing the panel flushed private text");
+            Console.WriteLine("PASS synthetic WPF disclosure, opt-in, grouped review, copy sink, history/source, retry, reset and close");
+            await CheckTrayAsync(owner, model, mock);
+        }
+        finally
+        {
+            if (panel.IsLoaded) panel.Close();
+            session.Learning.Disable();
+            session.Stop();
+            if (owner.Tray != null && Application.Current.Windows.Cast<Window>().Contains(owner))
+                owner.Tray.Menu.Items.OfType<MenuItem>().Last().RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            else if (owner.Tray == null) owner.Close();
+            store.Save(null);
+        }
+    }
+
+    private static async Task CheckTrayAsync(MainWindow window, ModelSettings model, MockTutor mock)
+    {
+        window.EnableTray();
+        window.Show();
+        await Until(() => window.Tray != null && window.ModelName.Text.Contains(model.Model), "test tray loaded");
+        await CheckCaptureAsync(window, model, mock);
+    }
+
+    private static async Task CheckShutdownAsync(MainWindow window, ModelSettings model, MockTutor mock, VideoWindow target)
+    {
+        var learning = window.Follow.Learning;
+        window.Follow.Start(target);
+        await Until(() => window.Follow.History.Current != null, "current before switching model");
+        learning.Enable(model, window.Follow.History.Current, DateTimeOffset.Now);
+        _ = window.Dispatcher.InvokeAsync(() =>
+        {
+            var dialog = window.OwnedWindows.OfType<SettingsWindow>().Single();
+            dialog.Opacity = 0;
+            dialog.Service.SelectedIndex = (int)Provider.Custom;
+            dialog.Address.Text = mock.Address;
+            dialog.Model.Text = "local-mock";
+            Click(dialog.Enable);
+            if (dialog.IsVisible) dialog.Close();
+        });
+        Click(window.Settings);
+        Require(!learning.Enabled && window.ModelName.Text.Contains("local-mock"), "Model change retained consent");
+        window.Follow.Stop();
+        await window.Follow.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+        Require(mock.Batches.IsEmpty, "Model change sent a queued caption");
+        foreach (bool quit in new[] { false, true })
+        {
+            mock.Batches.Clear();
+            var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            mock.Extract = async (_, token) =>
+            {
+                using var registration = token.Register(() => cancelled.TrySetResult());
+                await Task.Delay(350);
+                return Summary;
+            };
+            window.Follow.Start(target);
+            await Until(() => window.Follow.History.Current != null, "active tray fixture");
+            var time = DateTimeOffset.Now;
+            learning.Enable(model, window.Follow.History.Current, time);
+            learning.Observe(null, time.AddSeconds(16));
+            await Until(() => mock.Batches.Count == 1, "pending tray extraction");
+            if (quit) window.Tray!.Menu.Items.OfType<MenuItem>().Last().RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            else window.Close();
+            await learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+            await window.Follow.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+            await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await Task.Delay(400);
+            Require(!window.IsVisible && !window.Follow.Live && !learning.Enabled && learning.Review.Count == 0 &&
+                mock.Batches.Count == 1 && Application.Current.Windows.Cast<Window>().Contains(window) != quit,
+                "Hidden or exited window left background extraction running");
+        }
+        Console.WriteLine("PASS service change, actual tray close and hidden quit: aborted with no late result or resubmission");
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
+
+    private static async Task CheckCaptureAsync(MainWindow window, ModelSettings model, MockTutor mock)
+    {
+        mock.Batches.Clear();
+        mock.ContinueStream.TrySetResult();
+        mock.Extract = (_, _) => Task.FromResult(Summary);
+        var sample = new SampleWindow { ShowActivated = false, ShowInTaskbar = false, Left = 0, Top = 0 };
+        sample.SourceInitialized += (_, _) =>
+        {
+            var hwnd = new System.Windows.Interop.WindowInteropHelper(sample).Handle;
+            Require(SetWindowPos(hwnd, 1, 0, 0, 0, 0, 0x0213), "Could not place synthetic source behind the desktop");
+        };
+        try
+        {
+            sample.Show();
+            sample.Captions.Text = "See you tomorrow.";
+            window.OnFollowShortcut(Program.Target(sample));
+            var overlay = window.FollowPanel ?? throw new InvalidOperationException("Missing panel");
+            overlay.Opacity = 0;
+            overlay.Topmost = false;
+            await Until(() => window.Follow.History.Current?.Text == sample.Captions.Text, "live default");
+            Require(mock.Batches.IsEmpty && mock.Lines.IsEmpty && mock.Lookups.IsEmpty, "Passive capture sent captions");
+            Toggle(overlay.OptIn);
+            sample.Captions.Text = "We decided to call it a day.";
+            await Until(() => window.Follow.History.Current?.Text == sample.Captions.Text, "caption while deciding");
+            Require(mock.Batches.IsEmpty, "Clicked toggle without confirmation sent a request");
+            Click(overlay.Confirm);
+            Click(overlay.Stop);
+            await Until(() => !window.Follow.Learning.Enabled, "short session finalization");
+            Require(mock.Batches.Single().SequenceEqual([sample.Captions.Text]) &&
+                window.Follow.Learning.Review.Single().Source == sample.Captions.Text,
+                "Consent boundary or source grounding changed in the real capture flow");
+            await window.Follow.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+            overlay.Close();
+            Click(window.History);
+            var reopened = window.FollowPanel ?? throw new InvalidOperationException("Cannot reopen history");
+            reopened.Opacity = 0;
+            reopened.Topmost = false;
+            Require(reopened.HistoryList.IsVisible && !reopened.ReviewPane.IsVisible, "History button reopened review");
+            Click(reopened.ReviewButton);
+            Require(reopened.ReviewPane.IsVisible && reopened.CopyReview.IsEnabled, "Review lost after reopening");
+            reopened.Close();
+            mock.Batches.Clear();
+            Console.WriteLine("PASS owned WGC source -> OCR -> changed current at confirmation -> one opted-in caption only");
+            await CheckShutdownAsync(window, model, mock, Program.Target(sample));
+        }
+        finally { sample.Close(); }
+    }
+
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            yield return child;
+            foreach (var nested in Descendants(child)) yield return nested;
+        }
+    }
+
+    private static async Task Inspect(FollowWindow panel, string? directory, string name, params FrameworkElement[] actions)
+    {
+        await panel.Dispatcher.InvokeAsync(panel.UpdateLayout, DispatcherPriority.ApplicationIdle);
+        var root = (FrameworkElement)panel.Content;
+        Console.WriteLine($"{name}: {panel.ActualWidth}x{panel.ActualHeight}, caption={panel.CurrentLine.ActualHeight:F0}, review={panel.ReviewPane.ViewportHeight:F0}");
+        foreach (var action in actions)
+        {
+            var pos = action.TranslatePoint(new Point(), root);
+            Require(action.IsVisible && action.IsEnabled && pos.X >= -1 && pos.Y >= -1 &&
+                pos.X + action.ActualWidth <= root.ActualWidth + 1 && pos.Y + action.ActualHeight <= root.ActualHeight + 1,
+                $"{name}: clipped control {action.Name}");
+        }
+        if (directory == null) return;
+        var visual = new DrawingVisual();
+        var size = new Rect(0, 0, root.ActualWidth + 28, root.ActualHeight + 16);
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawRectangle(panel.Background, null, size);
+            var content = new VisualBrush(root)
+            {
+                ViewboxUnits = BrushMappingMode.Absolute,
+                Viewbox = size,
+                AutoLayoutContent = false
+            };
+            dc.DrawRectangle(content, null, size);
+        }
+        var image = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, PixelFormats.Pbgra32);
+        image.Render(visual);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(image));
+        using var file = File.Open(Path.Combine(directory, name + ".png"), FileMode.CreateNew);
+        png.Save(file);
+    }
+}

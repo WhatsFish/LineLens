@@ -3,13 +3,14 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="LineLens · 字幕跟看" Icon="/LineLens;component/Icon.png"
         WindowStyle="ToolWindow" ShowActivated="False" ShowInTaskbar="False" Topmost="True"
-        Width="408" Height="240" MinWidth="344" MinHeight="228"
+        Width="408" Height="278" MinWidth="344" MinHeight="266"
         Background="#F4F8F7" Foreground="#183B40" FontSize="14"
         FontFamily="Segoe UI, Microsoft YaHei UI">
     <Grid Margin="14,8">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition x:Name="LiveArea" Height="*"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition x:Name="HistoryArea" Height="0"/>
@@ -29,11 +30,42 @@
         </Border>
         <DockPanel Grid.Row="2" x:Name="Actions">
             <Button x:Name="Expand" DockPanel.Dock="Right" Click="ToggleHistory" Padding="10,6"/>
+            <Button x:Name="ReviewButton" DockPanel.Dock="Right" Click="ToggleReview" Padding="9,6" Margin="0,0,6,0"
+                    Visibility="Collapsed"/>
+            <Button x:Name="CopyReview" Content="复制小结" Click="CopySummary" Padding="10,6"
+                    HorizontalAlignment="Left" Visibility="Collapsed"/>
             <Button x:Name="StudyCurrent" Content="精读当前句" Click="StudyLatest" HorizontalAlignment="Left"
                     Background="#176B60" Foreground="White" Padding="12,6"/>
         </DockPanel>
-        <TextBlock Grid.Row="3" x:Name="Hint" Foreground="#526E72" FontSize="12" TextWrapping="Wrap" Margin="0,7,0,0"/>
-        <Grid Grid.Row="4" x:Name="HistoryPanel" Visibility="Collapsed" Margin="0,8,0,0">
+        <StackPanel Grid.Row="3" x:Name="LearningBar" Margin="0,7,0,0">
+            <DockPanel>
+                <Button x:Name="Retry" DockPanel.Dock="Right" Padding="9,4" Click="RetryExtraction"
+                        Content="重试" Margin="5,0,0,0" Visibility="Collapsed"/>
+                <Button x:Name="CancelBatch" DockPanel.Dock="Right" Padding="9,4" Click="DisableExtraction"
+                        Content="取消提取" Margin="5,0,0,0" Visibility="Collapsed"/>
+                <CheckBox x:Name="OptIn" Content="AI 学习提取" Click="ToggleExtraction" Foreground="#183B40"
+                          VerticalContentAlignment="Center" VerticalAlignment="Center" Padding="4,2" FontSize="13"/>
+                <TextBlock x:Name="LearningStatus" FontSize="12" Foreground="#526E72" VerticalAlignment="Center"
+                           TextWrapping="Wrap" Margin="6,0,0,0" AutomationProperties.LiveSetting="Polite"/>
+            </DockPanel>
+            <Border x:Name="Consent" CornerRadius="8" Background="#E0F1EB" Padding="10,8" Margin="0,6,0,0"
+                    Visibility="Collapsed">
+                <StackPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="62">
+                        <TextBlock x:Name="Destination" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="#155F58" FontSize="13"/>
+                    </ScrollViewer>
+                    <TextBlock Text="仅本次跟看。分批发送确认时的当前句和后续字幕，停止时发送剩余字幕。不会发送之前的历史、截图或窗口信息。模型可能收费。"
+                               TextWrapping="Wrap" LineHeight="19" Margin="0,4,0,6" FontSize="13"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="暂不开启" x:Name="Decline" Click="DeclineExtraction" Background="White" Padding="12,5"/>
+                        <Button Content="确认开启" x:Name="Confirm" Click="ConfirmExtraction" Foreground="White"
+                                Background="#176B60" Margin="8,0,0,0" Padding="12,5"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+        <TextBlock Grid.Row="4" x:Name="Hint" Foreground="#526E72" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"/>
+        <Grid Grid.Row="5" x:Name="HistoryPanel" Visibility="Collapsed" Margin="0,8,0,0">
             <ListBox x:Name="HistoryList" BorderThickness="0" Background="Transparent"
                      ScrollViewer.ScrollChanged="HistoryScrolled"
                      HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -53,7 +85,39 @@
                     </DataTemplate>
                 </ListBox.ItemTemplate>
             </ListBox>
-            <TextBlock x:Name="Empty" Foreground="#526E72" Text="还没有识别到英文字幕。"
+            <ScrollViewer x:Name="ReviewPane" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          Visibility="Collapsed" AutomationProperties.Name="学习小结">
+                <ItemsControl x:Name="ReviewList">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel>
+                                <TextBlock FontWeight="SemiBold" Margin="4,6" Foreground="#176B60">
+                                    <Run Text="{Binding Key, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Count, Mode=OneWay}"/>
+                                </TextBlock>
+                                <ItemsControl ItemsSource="{Binding Items}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Click="StudyPointSource" HorizontalContentAlignment="Stretch"
+                                                    Margin="0,0,0,5" Padding="11,9" Background="White"
+                                                    ToolTip="精读原句，附带最多 8 句前文">
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Point.Quote}" FontWeight="SemiBold"
+                                                               Foreground="#183B40" FontSize="16" TextWrapping="Wrap"/>
+                                                    <TextBlock Text="{Binding Point.Meaning}" TextWrapping="Wrap" Margin="0,3"
+                                                               Foreground="#176B60"/>
+                                                    <TextBlock Text="{Binding Source}" FontSize="13" Foreground="#526E72"
+                                                               LineHeight="19" TextWrapping="Wrap"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+            <TextBlock x:Name="Empty" Foreground="#526E72" TextWrapping="Wrap" TextAlignment="Center"
                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
         </Grid>
     </Grid>

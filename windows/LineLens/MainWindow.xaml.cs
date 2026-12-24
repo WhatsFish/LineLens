@@ -97,6 +97,7 @@ public partial class MainWindow : Window
         }
         catch (StudyException ex) { ShowError(ex.Message); }
         UpdateModel();
+        Follow.Learning.Changed += UpdatePrivacy;
         Follow.Changed += () =>
         {
             if (!Follow.Live && historyContext != null) CancelOperation();
@@ -166,6 +167,7 @@ public partial class MainWindow : Window
     {
         base.OnClosing(e);
         if (e.Cancel) return;
+        Follow.Learning.Disable();
         FollowPanel?.Close();
         Follow.Stop();
         CancelOperation();
@@ -263,6 +265,8 @@ public partial class MainWindow : Window
         {
             var dialog = new SettingsWindow(store, settings, models) { Owner = this };
             if (dialog.ShowDialog() != true) return;
+            Follow.Learning.Disable();
+            FollowPanel?.DismissConsent();
             discovery?.Cancel();
             models = dialog.Models;
             settings = dialog.Value;

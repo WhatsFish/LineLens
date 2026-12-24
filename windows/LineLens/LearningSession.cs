@@ -28,11 +28,11 @@ internal sealed class LearningSession
 
     public void Reset(Action? validateTarget = null)
     {
-        Disable();
         validate = validateTarget;
         results.Clear();
         submitted.Clear();
         Used = Paused = false;
+        Disable();
     }
 
     public void Enable(ModelSettings settings, Caption? current, DateTimeOffset now)
@@ -81,7 +81,7 @@ internal sealed class LearningSession
         {
             // The OCR winner can change in place without adding a new history row.
             refresh |= results.RemoveAll(item => item.Caption == current && item.Source != current.Text) != 0;
-            if (Enabled && Error == null && !finishing && submitted.GetValueOrDefault(current) != current.Text &&
+            if (Enabled && !finishing && submitted.GetValueOrDefault(current) != current.Text &&
                 (pending.Count == 0 || pending[^1].Caption != current))
                 pending.Add((current, now));
         }
@@ -135,8 +135,8 @@ internal sealed class LearningSession
                 var points = await Tutor.ExtractAsync(settings, batch.Select(row => row.Source).ToArray(), token);
                 token.ThrowIfCancellationRequested();
                 // Retain corrected rows for a later batch, never attach a stale response.
-                foreach (var row in batch)
-                    if (row.Caption.Text == row.Source) pending.RemoveAll(entry => entry.Caption == row.Caption);
+                for (int i = batch.Length - 1; i >= 0; i--)
+                    if (batch[i].Caption.Text == batch[i].Source) pending.RemoveAt(i);
                 foreach (var point in points)
                 {
                     var row = batch[point.Index];
