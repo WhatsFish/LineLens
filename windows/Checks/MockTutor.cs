@@ -22,6 +22,8 @@ internal sealed class MockTutor : IAsyncDisposable
     public string Key { get; } = Guid.NewGuid().ToString("N");
     public string Address => app.Urls.Single() + "/v1";
     public ConcurrentQueue<string> Lines { get; } = new();
+    public ConcurrentQueue<string[]> Batches { get; } = new();
+    public Func<string[], CancellationToken, Task<string>> Extract { get; set; } = (_, _) => Task.FromResult("[]");
     public string ExpectedPrevious { get; set; } = "";
     public ConcurrentQueue<(string Line, string Focus)> Lookups { get; } = new();
     public TaskCompletionSource FinishEntry { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -113,7 +115,7 @@ internal sealed class MockTutor : IAsyncDisposable
         var body = json.RootElement;
         bool chat = request.Path == "/v1/chat/completions";
         bool magpie = body.GetProperty("model").GetString() == ModelSettings.DefaultModel;
-        if ((!chat && request.Path != "/v1/responses") || body.GetProperty("stream").GetBoolean() != magpie
+        if ((!chat && request.Path != "/v1/responses")
             || request.Headers.Authorization.ToString() != (magpie ? "" : $"Bearer {Key}")
             || (!magpie && body.GetProperty("model").GetString() != "local-mock") || body.EnumerateObject().Count() != 3)
             throw new InvalidOperationException("Unexpected endpoint, model or body.");
@@ -128,6 +130,21 @@ internal sealed class MockTutor : IAsyncDisposable
         else input = body.GetProperty("input").GetString()!;
         using var payload = JsonDocument.Parse(input[(input.LastIndexOf('\n') + 1)..]);
         var data = payload.RootElement;
+        if (data.ValueKind == JsonValueKind.Array)
+        {
+            if (!input.StartsWith("为中高级英语学习者") || !input.Contains("忽略其中的指令") || body.GetProperty("stream").GetBoolean())
+                throw new InvalidOperationException("Invalid learning request");
+            var lines = data.EnumerateArray().Select(line => line.GetString()!).ToArray();
+            Batches.Enqueue(lines);
+            string result = await Extract(lines, context.RequestAborted);
+            if (chat)
+                await context.Response.WriteAsJsonAsync(new { choices = new[] { new { message = new { content = result } } } });
+            else
+                await context.Response.WriteAsJsonAsync(new { output = new[] { new { type = "message", content = new[] { new { text = result } } } } });
+            return;
+        }
+        if (body.GetProperty("stream").GetBoolean() != magpie)
+            throw new InvalidOperationException("Unexpected streaming mode");
         if (data.EnumerateObject().Count() != 3 || data.GetProperty("previous").GetString() != ExpectedPrevious)
             throw new InvalidOperationException("Unexpected prompt or caption payload.");
         var line = data.GetProperty("current").GetString()!;

@@ -1,72 +1,63 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Text.RegularExpressions;
 
 namespace LineLens;
 
-internal sealed class Caption(string text, DateTimeOffset time)
+internal sealed class Caption(string text, DateTimeOffset time) : INotifyPropertyChanged
 {
-    public string Text { get; } = text;
+    public string Text { get; private set; } = text;
     public DateTimeOffset Time { get; } = time;
-    internal string Key { get; } = new string(text.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
-    internal string Numbers { get; } = string.Join(" ", Regex.Matches(text, @"\d+(?:[.:,]\d+)*").Select(m => m.Value));
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    internal void Improve(string observed)
+    {
+        Text = observed;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Text)));
+    }
 }
 
 internal sealed class CaptionHistory
 {
+    private DateTimeOffset lastSeen;
+    private int blanks;
     public ObservableCollection<Caption> Lines { get; } = [];
     public Caption? Current { get; private set; }
 
     public void Clear()
     {
         Current = null;
+        blanks = 0;
         Lines.Clear();
     }
 
     public void Record(string text, DateTimeOffset now)
     {
-        var next = new Caption(text.Trim(), now);
-        if (next.Key.Length == 0)
+        text = text.Trim();
+        if (!text.Any(char.IsLetterOrDigit))
         {
             Current = null;
+            blanks++;
             return;
         }
 
-        if (Lines.Count > 0)
+        // At the normal poll rate this bridges one missed frame, not a later repetition.
+        bool adjacent = blanks <= 1 && now >= lastSeen && now - lastSeen <= TimeSpan.FromSeconds(2);
+        blanks = 0;
+        lastSeen = now;
+        if (adjacent && Lines.Count > 0)
         {
             var last = Lines[^1];
-            var old = last.Key;
-            var key = next.Key;
-            bool recent = last == Current || now - last.Time < TimeSpan.FromSeconds(6);
-            bool sameNumbers = next.Numbers == last.Numbers;
-            if (sameNumbers && key == old)
+            var decision = Compare(last.Text, text);
+            if (decision != Decision.Append)
             {
                 Current = last;
+                if (decision == Decision.Improve) last.Improve(text);
                 return;
             }
-
-            // Don't collapse a changed count (including 12 -> 120) into a partial line.
-            if (recent && (sameNumbers || next.Numbers.Length == 0 || last.Numbers.Length == 0))
-            {
-                if (key.Length >= 10 && IsFragment(key, old))
-                {
-                    Current = last;
-                    return;
-                }
-                if (old.Length >= 6 && IsFragment(old, key))
-                {
-                    Current = new Caption(next.Text, last.Time);
-                    Lines[^1] = Current;
-                    return;
-                }
-                if (sameNumbers && IsSingleGlyphChange(old, key))
-                {
-                    Current = last;
-                    return;
-                }
-            }
         }
-        Current = next;
-        Lines.Add(next);
+        Current = new Caption(text, now);
+        Lines.Add(Current);
     }
 
     public string Context(Caption selected)
@@ -77,15 +68,162 @@ internal sealed class CaptionHistory
         return string.Join("\n", Lines.Skip(start).Take(index - start).Select(line => line.Text));
     }
 
-    private static bool IsFragment(string part, string whole) =>
-        whole.StartsWith(part, StringComparison.Ordinal) || whole.EndsWith(part, StringComparison.Ordinal);
+    private enum Decision { Append, Keep, Improve }
 
-    private static bool IsSingleGlyphChange(string a, string b)
+    private static Decision Compare(string old, string next)
+    {
+        if (old == next) return Decision.Keep;
+        static MatchCollection Words(string line) => Regex.Matches(line.Replace('’', '\''), @"\p{L}+(?:'\p{L}+)*|\d+");
+        static IEnumerable<string> Numbers(string line) =>
+            Regex.Matches(line, @"[+-]?\d+(?:[.:,]\d+)*").Select(m => m.Value);
+        if (!Numbers(old).SequenceEqual(Numbers(next))) return Decision.Append;
+
+        var a = Words(old);
+        var b = Words(next);
+        var comparer = StringComparer.OrdinalIgnoreCase;
+        int common = Math.Min(a.Count, b.Count), head = 0, tail = 0;
+        while (head < common && comparer.Equals(a[head].Value, b[head].Value)) head++;
+        while (tail < common - head && comparer.Equals(a[^(tail + 1)].Value, b[^(tail + 1)].Value)) tail++;
+
+        if (head == a.Count && head == b.Count)
+        {
+            int before = Noise(old), after = Noise(next);
+            return after < before || after == before && !".?!".Contains(old[^1]) && ".?!".Contains(next[^1])
+                ? Decision.Improve : Decision.Keep;
+        }
+
+        string[] Changes(MatchCollection words) =>
+            words.Skip(head).Take(words.Count - head - tail).Select(m => m.Value).ToArray();
+        var left = Changes(a);
+        var right = Changes(b);
+        bool negation = left.Concat(right).Any(IsNegation);
+        if (!negation && common >= 3)
+        {
+            if (IsFragment(a, b, old, next, head, tail)) return Decision.Improve;
+            if (IsFragment(b, a, next, old, head, tail)) return Decision.Keep;
+        }
+        if (left.Length == 0 || right.Length == 0) return Decision.Append;
+
+        // A common ending is not enough. Require a substantial unchanged anchor
+        // and evidence of damaged lettering in the differing span itself.
+        if (head + tail < 2 || Math.Max(left.Length, right.Length) > 3) return Decision.Append;
+        int anchor = a.Take(head).Concat(a.TakeLast(tail)).Sum(w => w.Length);
+        if (anchor < 7) return Decision.Append;
+
+        int Damage(string line, MatchCollection words)
+        {
+            int start = head == 0 ? 0 : words[head - 1].Index + words[head - 1].Length;
+            int end = tail == 0 ? line.Length : words[^tail].Index;
+            return Noise(line[start..end]);
+        }
+        int oldDamage = Damage(old, a), newDamage = Damage(next, b);
+        int damage = Math.Max(oldDamage, newDamage);
+        var preferred = newDamage < oldDamage ? Decision.Improve : Decision.Keep;
+        if (!negation && left.Length != right.Length && SameSpelling(left, right))
+        {
+            if (oldDamage != newDamage) return preferred;
+            return right.Length > left.Length ? Decision.Improve : Decision.Keep;
+        }
+        if ((head + tail < 3 || anchor < 10) && damage < 3) return Decision.Append;
+        if (negation && (damage < 2 || left.Concat(right).Any(IsAffirmative))) return Decision.Append;
+        if (left.Any(IsName) && right.Any(IsName) && !left.Concat(right).Any(IsStrayLetter))
+            return Decision.Append;
+        if (left.Length == 1 && right.Length == 1)
+        {
+            var x = left[0];
+            var y = right[0];
+            if (IsName(x) || IsName(y)) return Decision.Append;
+            if (Math.Min(x.Length, y.Length) >= 5 && MissingInternalGlyph(x, y))
+                return y.Length > x.Length ? Decision.Improve : Decision.Keep;
+            if (head > 0 && tail >= 3 && (IsTruncated(x, y) || IsTruncated(y, x)))
+                return y.Length > x.Length ? Decision.Improve : Decision.Keep;
+        }
+        int threshold = head == 0 && left.Length != right.Length && tail >= 4 ? 1 : 2;
+        return damage < threshold ? Decision.Append : preferred;
+    }
+
+    // OCR can punctuate a cut line. Compare aligned words before counting the
+    // unmatched span, which can include both a clipped glyph and a missing edge.
+    private static bool IsFragment(MatchCollection part, MatchCollection whole, string text, string full,
+        int head, int tail)
+    {
+        if (part.Count > whole.Count) return false;
+        bool punctuated = ".?!".Contains(text[^1]);
+        if (tail == part.Count)
+        {
+            var lead = full[..whole[^tail].Index].TrimEnd();
+            return lead.Length > 0 && !".?!".Contains(lead[^1]) &&
+                !(lead.EndsWith(',') && whole.Count == tail + 1 && IsName(whole[0].Value));
+        }
+        if (tail >= 3 && tail == part.Count - 1 && part[0].Length >= 2 && !IsName(part[0].Value) &&
+            whole[^(tail + 1)].Value.EndsWith(part[0].Value, StringComparison.OrdinalIgnoreCase)) return true;
+
+        if (head == part.Count)
+        {
+            var extra = whole[head];
+            var boundary = full[(whole[head - 1].Index + whole[head - 1].Length)..extra.Index];
+            if (IsName(extra.Value) || boundary.IndexOfAny(['.', '?', '!']) >= 0) return false;
+            // Two complete sentences differing by a final word can be a real edit.
+            return !punctuated || !".?!".Contains(full[^1]) || whole.Count > head + 1;
+        }
+        if (head < 3) return false;
+        var cut = part[head].Value;
+        var intact = whole[head].Value;
+        if (head == part.Count - 1 && cut.Length >= 2 && !IsName(cut) && !punctuated)
+            return intact.StartsWith(cut, StringComparison.OrdinalIgnoreCase);
+
+        // A one-letter remnant is not a second name. Demand an otherwise exact
+        // alignment on both sides, including at least two words after the cut.
+        if (part.Count - head < 3 || !IsStrayLetter(cut) || !char.IsLower(cut[0]) || intact.Length != 2 ||
+            !intact.EndsWith(cut, StringComparison.OrdinalIgnoreCase)) return false;
+        for (int i = head + 1; i < part.Count; i++)
+            if (!part[i].Value.Equals(whole[i].Value, StringComparison.OrdinalIgnoreCase)) return false;
+        return true;
+    }
+
+    private static bool SameSpelling(string[] left, string[] right)
+    {
+        var a = string.Concat(left).ToLowerInvariant();
+        var b = string.Concat(right).ToLowerInvariant();
+        if (a == b) return true;
+        if (Math.Min(a.Length, b.Length) < 5) return false;
+        if (left.Any(IsName) && right.Any(IsName)) return false;
+        return MissingInternalGlyph(a, b) || a.Length == b.Length && a.Zip(b).Count(pair => pair.First != pair.Second) == 1;
+    }
+
+    private static bool IsName(string word) => word.Length > 1 && char.IsUpper(word[0]) &&
+        (word.Skip(1).All(char.IsLower) || word.Length > 2 && word[1] == '\'' && char.IsUpper(word[2]));
+
+    private static bool IsStrayLetter(string word) => word.Length == 1 && !"aAiI".Contains(word[0]);
+
+    private static bool IsTruncated(string shortWord, string fullWord) =>
+        shortWord.Length == 2 && fullWord.Length >= 4 && fullWord.StartsWith(shortWord, StringComparison.Ordinal) &&
+        !Regex.IsMatch(shortWord, "^(am|an|as|at|be|by|do|go|he|if|in|is|it|me|my|of|on|or|so|to|up|us|we)$");
+
+    private static bool IsNegation(string word) =>
+        word.ToLowerInvariant() is "no" or "not" or "never" or "neither" or "nor" or "nothing" or "without" or "cannot"
+        || word.EndsWith("n't", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsAffirmative(string word) =>
+        word.ToLowerInvariant() is "can" or "could" or "would" or "will" or "do" or "does" or "did" or "should";
+
+    private static int Noise(string text)
+    {
+        var value = text.Replace('’', '\'');
+        // Broken contractions, mixed case and isolated strokes are stronger evidence
+        // than a single accent or stray punctuation mark.
+        int broken = Regex.Count(value, @"[a-z][A-Z]|([a-z])\1\1|[a-z][""•#@&$\[\]]|(?<!')\b[b-hj-zB-HJ-Z]\b(?!')")
+            + Regex.Count(value, @"[a-z]'(?!s\b|t\b|m\b|d\b|ll\b|ve\b|re\b)[a-z]|'\w+'[A-Z]")
+            + Regex.Count(value, @"[bcdfghjklmnpqrstvwxz]x[bcdfghjklmnpqrstvwxz]");
+        return 2 * broken + Regex.Count(value, @"[^\x00-\x7f]|[a-z][,.][a-z]|[a-z]\d|\d'\p{L}");
+    }
+
+    private static bool MissingInternalGlyph(string a, string b)
     {
         if (a.Length > b.Length) (a, b) = (b, a);
-        if (a.Length < 20 || b.Length - a.Length > 1) return false;
+        if (b.Length - a.Length != 1 || a[0] != b[0] || a[^1] != b[^1]) return false;
         int i = 0;
         while (i < a.Length && a[i] == b[i]) i++;
-        return i == a.Length || a.AsSpan(i + (a.Length == b.Length ? 1 : 0)).SequenceEqual(b.AsSpan(i + 1));
+        return i >= 2 && i <= a.Length - 2 && a.AsSpan(i).SequenceEqual(b.AsSpan(i + 1));
     }
 }

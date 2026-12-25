@@ -25,11 +25,48 @@ public partial class MainWindow : Window
     private CancellationTokenSource? discovery;
     private string[] models = [];
     private bool configuring;
+    private bool quitting;
+    internal TrayIcon? Tray { get; private set; }
 
     [STAThread]
-    public static void Main() => new Application().Run(new MainWindow());
+    public static void Main() => new Application { ShutdownMode = ShutdownMode.OnMainWindowClose }.Run(new MainWindow());
 
-    public MainWindow() : this(SettingsStore.ForUser(), VideoWindow.Foreground, ModelSettings.MagpieAddress) { }
+    public MainWindow() : this(SettingsStore.ForUser(), VideoWindow.Foreground, ModelSettings.MagpieAddress)
+    {
+        EnableTray();
+    }
+
+    internal void EnableTray()
+    {
+        Application.Current.SessionEnding += SessionEnding;
+        Loaded += (_, _) => Tray ??= new TrayIcon((HwndSource)PresentationSource.FromVisual(this),
+            RestoreWindow, Quit, () =>
+            {
+                if (!IsVisible) RestoreWindow();
+                ShowError("无法显示托盘图标，关闭主窗口将退出 LineLens。");
+            });
+    }
+
+    private void SessionEnding(object sender, SessionEndingCancelEventArgs e) => quitting = true;
+
+    private void Quit()
+    {
+        quitting = true;
+        Close();
+    }
+
+    private void RestoreWindow()
+    {
+        if (quitting) return;
+        if (configuring)
+        {
+            OwnedWindows.OfType<SettingsWindow>().FirstOrDefault()?.Activate();
+            return;
+        }
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        if (!IsVisible) Show();
+        Activate();
+    }
 
     internal MainWindow(SettingsStore store, Func<VideoWindow?>? foreground, string? magpieAddress = null,
         Action<string>? writeNotes = null)
@@ -49,10 +86,18 @@ public partial class MainWindow : Window
         {
             settings = store.Load();
             if (settings == null && magpieAddress != null)
-                Loaded += async (_, _) => await DiscoverAsync(magpieAddress);
+            {
+                async void DiscoverOnce(object sender, RoutedEventArgs e)
+                {
+                    Loaded -= DiscoverOnce;
+                    await DiscoverAsync(magpieAddress);
+                }
+                Loaded += DiscoverOnce;
+            }
         }
         catch (StudyException ex) { ShowError(ex.Message); }
         UpdateModel();
+        Follow.Learning.Changed += UpdatePrivacy;
         Follow.Changed += () =>
         {
             if (!Follow.Live && historyContext != null) CancelOperation();
@@ -62,7 +107,7 @@ public partial class MainWindow : Window
         Deactivated += (_, _) => { if (!configuring && FollowPanel != null) FollowPanel.Topmost = true; };
         if (foreground != null) SourceInitialized += (_, _) =>
         {
-            RegisterShortcut(alternate: false);
+            RegisterShortcut(foreground, alternate: false);
             RegisterFollowShortcut();
         };
         Closed += (_, _) => sample?.Close();
@@ -94,16 +139,16 @@ public partial class MainWindow : Window
 
     internal bool UsesAlternate { get; private set; }
 
-    private void RegisterShortcut(bool alternate)
+    private void RegisterShortcut(Func<VideoWindow?> resolve, bool alternate)
     {
         try
         {
-            shortcut = new StudyShortcut((HwndSource)PresentationSource.FromVisual(this), 'L', OnShortcut, alternate);
+            BindStudyShortcut('L', alternate, resolve);
             ShowStudyShortcut(alternate);
         }
         catch (Win32Exception ex) when (!alternate && ex.NativeErrorCode == 1409)
         {
-            RegisterShortcut(alternate: true);
+            RegisterShortcut(resolve, alternate: true);
         }
         catch (Win32Exception ex) { ShowStudyShortcut(alternate, ex.NativeErrorCode); }
     }
@@ -122,24 +167,41 @@ public partial class MainWindow : Window
     {
         base.OnClosing(e);
         if (e.Cancel) return;
-        shortcut?.Dispose();
-        followShortcut?.Dispose();
+        Follow.Learning.Disable();
         FollowPanel?.Close();
         Follow.Stop();
-        discovery?.Cancel();
         CancelOperation();
+        if (!quitting && Tray?.EnsureRegistered() == true)
+        {
+            e.Cancel = true;
+            Topmost = false;
+            sample?.Close();
+            Hide();
+            return;
+        }
+        quitting = true;
+        Application.Current.SessionEnding -= SessionEnding;
+        Tray?.Dispose();
+        shortcut?.Dispose();
+        followShortcut?.Dispose();
+        discovery?.Cancel();
     }
 
-    private async void OnShortcut()
+    internal void BindStudyShortcut(char key, bool alternate, Func<VideoWindow?> resolve)
+    {
+        shortcut = new StudyShortcut((HwndSource)PresentationSource.FromVisual(this), key,
+            () => OnShortcut(resolve), alternate);
+    }
+
+    private async void OnShortcut(Func<VideoWindow?> resolve)
     {
         if (configuring) return;
-        var target = foreground?.Invoke();
+        var target = resolve();
         if (target == null)
         {
             if (operation == null)
             {
-                if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-                Activate();
+                RestoreWindow();
                 ShowError("请先切换到视频窗口再按快捷键，不能捕获桌面或本应用。");
             }
             return;
@@ -147,9 +209,8 @@ public partial class MainWindow : Window
 
         CancelOperation();
         Select(target);
-        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Topmost = true;
-        Activate();
+        RestoreWindow();
         await RunAsync(target, study: true);
     }
 
@@ -204,6 +265,8 @@ public partial class MainWindow : Window
         {
             var dialog = new SettingsWindow(store, settings, models) { Owner = this };
             if (dialog.ShowDialog() != true) return;
+            Follow.Learning.Disable();
+            FollowPanel?.DismissConsent();
             discovery?.Cancel();
             models = dialog.Models;
             settings = dialog.Value;

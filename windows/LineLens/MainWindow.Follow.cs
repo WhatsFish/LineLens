@@ -54,7 +54,7 @@ public partial class MainWindow
         }
         catch (InvalidOperationException ex)
         {
-            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            RestoreWindow();
             ShowError(ex.Message);
             return;
         }
@@ -74,11 +74,12 @@ public partial class MainWindow
     {
         if (FollowPanel == null)
         {
-            FollowPanel = new FollowWindow(Follow, StudyCaption);
+            FollowPanel = new FollowWindow(Follow, StudyCaption, () => settings, writeNotes);
             FollowPanel.Resources.MergedDictionaries.Add(Resources);
             FollowPanel.Closed += (_, _) => FollowPanel = null;
         }
-        FollowPanel.SetExpanded(expanded);
+        if (expanded) FollowPanel.ShowHistory();
+        else FollowPanel.SetExpanded(false);
         FollowPanel.Show();
     }
 
@@ -101,8 +102,7 @@ public partial class MainWindow
         Result.Text = caption.Text;
         historyContext = Follow.History.Context(caption);
         UpdatePrivacy();
-        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-        Activate();
+        RestoreWindow();
         await RunAsync(null, study: true);
     }
 
@@ -115,6 +115,11 @@ public partial class MainWindow
 
     private void UpdatePrivacy()
     {
+        if (Follow.Learning.Enabled)
+        {
+            Privacy.Text = "AI 学习提取已开启 · 跟看字幕将分批发送。点读还会附带最多 8 句前文。";
+            return;
+        }
         Privacy.Text = settings == null ? "未配置模型时只在本机识别，不会发送台词。"
             : !string.IsNullOrEmpty(historyContext)
                 ? $"精读和查词会发送本句、选词及前 {historyContext.Count(c => c == '\n') + 1} 句。编辑后不带前文。"
