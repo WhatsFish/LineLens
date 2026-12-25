@@ -18,6 +18,7 @@ public partial class FollowWindow : Window
     private bool readingHistory;
     private bool reviewing;
     private bool wasLive;
+    internal bool AllowMotion { get; set; } = true;
 
     internal FollowWindow(FollowSession session, Action<Caption> study, Func<ModelSettings?> settings, Action<string> writeNotes)
     {
@@ -79,8 +80,9 @@ public partial class FollowWindow : Window
         {
             Outgoing.Reading = CurrentLine.Reading;
             if (Outgoing.Reading == null) Outgoing.Text = "等待画面中的英文字幕";
-            Overlay.Slide(Outgoing, entering: false);
-            Overlay.Slide(CurrentLine, entering: true);
+            bool animate = AllowMotion && SystemParameters.ClientAreaAnimation;
+            Overlay.Slide(Outgoing, entering: false, animate);
+            Overlay.Slide(CurrentLine, entering: true, animate);
         }
         displayed = current;
         Indicator.Fill = ColorOf(!session.Live ? "Secondary" : current == null ? "Amber" : "Mint");
@@ -158,7 +160,11 @@ public partial class FollowWindow : Window
         bool open = HistoryPanel.Visibility == Visibility.Visible;
         double height = chrome + (open ? (session.Live ? 208 : 356) : 0);
         MinHeight = Math.Min(area.Height - 16, chrome + (open ? 168 : 0));
-        Overlay.Fit(this, width, height);
+        var frame = Overlay.Frame(this, width, height);
+        Width = frame.Width;
+        Height = frame.Height;
+        Left = frame.Left;
+        Top = frame.Top;
     }
 
     private void StopOrClose(object sender, RoutedEventArgs e)

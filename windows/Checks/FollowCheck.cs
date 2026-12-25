@@ -535,6 +535,7 @@ internal static class FollowCheck
             mock.FinishEntry.TrySetResult();
             await Until(() => main.CopyNotes.IsEnabled, "history word with context");
             Require(mock.Lookups.Single() == (chosen.Text, "reluctant"), "Wrong historical word");
+            await Until(() => card.Explanation.ViewportHeight > 175, "reading expansion after rapid lookup");
             await ShotAsync(card, directory, "Word");
             Click(card.Copy);
             Require(copied().StartsWith(chosen.Text) && copied().Contains("同根词") && card.Explanation.ViewportHeight > 175,

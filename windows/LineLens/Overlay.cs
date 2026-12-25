@@ -18,30 +18,32 @@ internal static class Overlay
             fromPixels.Transform(new Point(info.Work.Right, info.Work.Bottom)));
     }
 
-    public static void Fit(Window window, double width, double height)
+    public static Rect Frame(Window window, double width, double height)
     {
         var area = WorkArea(window);
         area.Inflate(-8, -8);
-        window.Width = Math.Min(width, area.Width);
-        window.Height = Math.Min(height, area.Height);
-        window.Left = Math.Clamp(window.Left, area.Left, Math.Max(area.Left, area.Right - window.Width));
-        window.Top = Math.Clamp(window.Top, area.Top, Math.Max(area.Top, area.Bottom - window.Height));
+        width = Math.Min(width, area.Width);
+        height = Math.Min(height, area.Height);
+        double left = Math.Clamp(window.Left, area.Left, Math.Max(area.Left, area.Right - width));
+        double top = Math.Clamp(window.Top, area.Top, Math.Max(area.Top, area.Bottom - height));
+        return new Rect(left, top, width, height);
     }
 
-    public static void Slide(UIElement element, bool entering, int milliseconds = 320)
-    {
-        var duration = TimeSpan.FromMilliseconds(milliseconds);
-        var offset = new TranslateTransform();
-        element.RenderTransform = offset;
-        element.Opacity = entering ? 1 : 0;
-        DoubleAnimation Tween(double from, double to) => new(from, to, duration)
+    public static DoubleAnimation Tween(double from, double to, int milliseconds) =>
+        new(from, to, TimeSpan.FromMilliseconds(milliseconds))
         {
             EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
             FillBehavior = FillBehavior.Stop
         };
-        bool animate = SystemParameters.ClientAreaAnimation;
-        element.BeginAnimation(UIElement.OpacityProperty, animate ? Tween(1 - element.Opacity, element.Opacity) : null);
-        if (animate) offset.BeginAnimation(TranslateTransform.YProperty, entering ? Tween(18, 0) : Tween(0, -24));
+
+    public static void Slide(UIElement element, bool entering, bool animate, int milliseconds = 320)
+    {
+        var offset = new TranslateTransform();
+        element.RenderTransform = offset;
+        element.Opacity = entering ? 1 : 0;
+        element.BeginAnimation(UIElement.OpacityProperty, animate ? Tween(1 - element.Opacity, element.Opacity, milliseconds) : null);
+        if (animate) offset.BeginAnimation(TranslateTransform.YProperty,
+            entering ? Tween(18, 0, milliseconds) : Tween(0, -24, milliseconds));
     }
 
     [StructLayout(LayoutKind.Sequential)]

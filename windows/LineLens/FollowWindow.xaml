@@ -34,9 +34,9 @@
                 <Button x:Name="LiveCard" Style="{StaticResource Row}" Padding="0" Margin="0,6"
                         Click="StudyLatest" PreviewMouseLeftButtonDown="RememberCurrent" Height="68">
                     <Grid ClipToBounds="True">
-                        <local:CaptionText x:Name="Outgoing" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                        <local:CaptionText x:Name="Outgoing" TextWrapping="Wrap" ShowEnding="True" LineStackingStrategy="BlockLineHeight"
                                    VerticalAlignment="Center" LineHeight="21" FontSize="17" Opacity="0"/>
-                        <local:CaptionText x:Name="CurrentLine" Reading="{Binding Display}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                        <local:CaptionText x:Name="CurrentLine" Reading="{Binding Display}" TextWrapping="Wrap" ShowEnding="True" LineStackingStrategy="BlockLineHeight"
                                    VerticalAlignment="Center" LineHeight="21" FontSize="17"/>
                     </Grid>
                 </Button>

@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="LineLens · 随看精读" Icon="/LineLens;component/Icon.png"
         WindowStyle="None" AllowsTransparency="True" ResizeMode="NoResize" Background="Transparent"
-        ShowInTaskbar="False" Topmost="True" Width="388" Height="168"
+        ShowInTaskbar="False" Topmost="True" Width="388" Height="180"
         FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14" Foreground="#F6FAFE">
     <Window.Resources>
         <ResourceDictionary Source="Overlay.xaml"/>
@@ -40,7 +40,7 @@
                        AutomationProperties.LiveSetting="Polite" Margin="0,0,0,7"/>
             <DockPanel Grid.Row="3" LastChildFill="False">
                 <Button DockPanel.Dock="Right" Content="收起  Esc" x:Name="Dismiss" Padding="8,5" ToolTip="返回视频"/>
-                <Button x:Name="Cancel" Content="取消" Padding="10,5" Margin="0,0,6,0" Visibility="Collapsed"/>
+                <Button x:Name="Cancel" Content="取消" Padding="10,5" Margin="0,0,6,0"/>
                 <Button x:Name="Retry" Content="重试" Padding="10,5" Margin="0,0,6,0" Visibility="Collapsed"/>
                 <Button x:Name="Back" Content="返回整句" Padding="9,5" Margin="0,0,6,0" Visibility="Collapsed"
                         ToolTip="返回已有的整句讲解，不再发请求"/>

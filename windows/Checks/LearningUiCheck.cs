@@ -150,6 +150,41 @@ internal static class LearningUiCheck
                 current == session.History.Lines[^1], "Unapproved rolling prefix escaped or approved continuation was lost");
             Console.WriteLine("PASS pre-consent overlap stayed local; fresh speaker and approved rolling updates sent exactly once");
         }
+        async Task CheckLiveTailAsync()
+        {
+            session.Start(target);
+            const string prefix = "Before the end of the afternoon we had already moved all of the equipment into the studio and found a place for the old piano";
+            const string full = prefix + " beside the window where the extra lamp might come in handy.";
+            var line = session.RecordStudy(target, prefix);
+            await Task.Delay(360);
+            var slide = panel.CurrentLine.RenderTransform;
+            session.RecordStudy(target, "the old piano beside the window");
+            session.RecordStudy(target, "beside the window where the extra lamp might come in handy.");
+            Require(line == session.History.Current && line?.Text == full &&
+                panel.CurrentLine.RenderTransform == slide, "Growing a caption restarted its animation or changed identity");
+            mock.Extract = Highlights;
+            Toggle(panel.OptIn);
+            Click(panel.Confirm);
+            await Until(() => learning.Review.Count == 1, "long sentence highlight");
+            await Inspect(panel, directory, "Rolling", panel.LiveCard);
+            var tail = panel.CurrentLine;
+            var rect = tail.ContentEnd.GetCharacterRect(LogicalDirection.Backward);
+            Require(tail.Text.StartsWith("… ") && tail.Text.EndsWith("come in handy.") &&
+                tail.Inlines.OfType<Run>().Any(r => r.Text == "come in handy" && r.FontWeight == FontWeights.Bold) &&
+                rect.Bottom <= tail.ActualHeight + 1 && tail.ActualHeight <= 65 && tail.RenderTransform == slide,
+                $"Newest words not visible: {tail.Text}, last glyph {rect}, height {tail.ActualHeight}");
+            Click(panel.LiveCard);
+            Require(selected?.Text == full && Equals(tail.ToolTip, full), "Truncation changed study source or tooltip");
+            Toggle(panel.OptIn);
+            panel.AllowMotion = false;
+            session.RecordStudy(target, "The next rehearsal begins at noon.");
+            panel.UpdateLayout();
+            Require(tail.Opacity == 1 && panel.Outgoing.Opacity == 0 && !tail.HasAnimatedProperties &&
+                tail.Text == "The next rehearsal begins at noon.", "Reduced motion did not replace the caption immediately");
+            panel.AllowMotion = true;
+            session.Stop();
+            Console.WriteLine("PASS three-line highlighted suffix, rapid growth, no repeat slide, full source and reduced motion");
+        }
         try
         {
             panel.Show();
@@ -254,6 +289,7 @@ internal static class LearningUiCheck
             await CheckBlankConsentAsync(reenable: false);
             await CheckBlankConsentAsync(reenable: true);
             await CheckRollingConsentAsync();
+            await CheckLiveTailAsync();
             Console.WriteLine("PASS blank at consent, bridged fragment, disable/re-enable and in-place correction: exact payloads");
             await CheckCancelAsync(partial: false);
             await CheckCancelAsync(partial: true);
