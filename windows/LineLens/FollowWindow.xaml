@@ -1,6 +1,7 @@
 <Window x:Class="LineLens.FollowWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:LineLens"
         Title="LineLens · 字幕跟看" Icon="/LineLens;component/Icon.png"
         WindowStyle="None" AllowsTransparency="True" ResizeMode="NoResize" Background="Transparent"
         ShowActivated="False" ShowInTaskbar="False" Topmost="True" Focusable="False"
@@ -33,9 +34,9 @@
                 <Button x:Name="LiveCard" Style="{StaticResource Row}" Padding="0" Margin="0,6"
                         Click="StudyLatest" PreviewMouseLeftButtonDown="RememberCurrent" Height="68">
                     <Grid ClipToBounds="True">
-                        <TextBlock x:Name="Outgoing" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                        <local:CaptionText x:Name="Outgoing" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
                                    VerticalAlignment="Center" LineHeight="21" FontSize="17" Opacity="0"/>
-                        <TextBlock x:Name="CurrentLine" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                        <local:CaptionText x:Name="CurrentLine" Reading="{Binding Display}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
                                    VerticalAlignment="Center" LineHeight="21" FontSize="17"/>
                     </Grid>
                 </Button>
@@ -80,7 +81,7 @@
                                 <TextBlock x:Name="Destination" FontWeight="SemiBold" TextWrapping="Wrap"
                                            Foreground="{StaticResource Mint}" FontSize="13"/>
                             </ScrollViewer>
-                            <TextBlock Text="仅本次跟看。分批发送确认时的当前句和后续字幕，停止时发送剩余字幕。不会发送之前的历史、截图或窗口信息。模型可能收费。"
+                            <TextBlock Text="仅本次跟看。确认后立即发送当前句，后续新句和修正会持续发送，可能逐句计费。停止时发完剩余队列。不会补发历史、截图或窗口信息。"
                                        TextWrapping="Wrap" LineHeight="19" Margin="0,4,0,6" FontSize="13"/>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                 <Button Content="暂不开启" x:Name="Decline" Click="DeclineExtraction"/>
@@ -129,7 +130,7 @@
                                 <DockPanel>
                                     <TextBlock DockPanel.Dock="Left" Text="{Binding Time, StringFormat={}{0:HH:mm:ss}}"
                                                Margin="0,3,10,0" FontSize="12" Foreground="{StaticResource Secondary}"/>
-                                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="15"/>
+                                    <local:CaptionText Reading="{Binding Display}" TextWrapping="Wrap" FontSize="15"/>
                                 </DockPanel>
                             </Button>
                         </DataTemplate>
@@ -141,7 +142,20 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <StackPanel>
-                                    <TextBlock FontWeight="SemiBold" Margin="3,9,3,0" Foreground="{StaticResource Mint}">
+                                    <TextBlock FontWeight="SemiBold" Margin="3,9,3,0">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{StaticResource Mint}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Key}" Value="短语">
+                                                        <Setter Property="Foreground" Value="{StaticResource Cyan}"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding Key}" Value="句式">
+                                                        <Setter Property="Foreground" Value="{StaticResource Amber}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
                                         <Run Text="{Binding Key, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Count, Mode=OneWay}"/>
                                     </TextBlock>
                                     <ItemsControl ItemsSource="{Binding Items}">
@@ -153,7 +167,7 @@
                                                         <TextBlock Text="{Binding Point.Quote}" FontWeight="SemiBold"
                                                                    FontSize="16" TextWrapping="Wrap"/>
                                                         <TextBlock Text="{Binding Point.Meaning}" TextWrapping="Wrap" Margin="0,3" FontSize="14"/>
-                                                        <TextBlock Text="{Binding Source}" FontSize="13" Foreground="{StaticResource Secondary}"
+                                                        <local:CaptionText Reading="{Binding Caption.Display}" FontSize="13" Foreground="{StaticResource Secondary}"
                                                                    LineHeight="19" TextWrapping="Wrap"/>
                                                     </StackPanel>
                                                 </Button>

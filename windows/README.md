@@ -25,11 +25,11 @@
 
 ## AI 学习提取与学习小结
 
-每次开始跟看时，**AI 学习提取默认关闭**。只想保留本地字幕时不用勾选。要提取学习重点，请先配置模型，再点跟看浮窗的「AI 学习提取」。核对弹出的模型、服务地址和费用提示，点「确认开启」后，才会把**确认时正在显示的台词和之后的字幕文字**分批发给所选服务。不会补发此前的历史，也不会发送截图、窗口标题或时间。服务可能收费。
+每次开始跟看时，**AI 学习提取默认关闭**。只想保留本地字幕时不用开启。要提取学习重点，请先配置模型，再点跟看浮窗的「AI 学习提取」。核对模型、服务地址和费用提示，点「确认开启」后，才会把**确认时正在显示的台词和之后的字幕文字**发给所选服务。不会补发此前的历史，也不会发送截图、窗口标题或时间。新句和修正可能逐句计费。
 
 确认时如果没有字幕，之后只读到旧句的片段，历史仍可能显示较完整的旧句，但不会因此发送旧句。只有再次读到整句或识别出修正后的新内容，才会将这条记录加入提取队列。
 
-通常收集到 8 句或等候约 15 秒开始提取，每批最多 12 句。跟看过程中点「重点」查看结果；正常点「停止跟看」或再按快捷键会整理剩余字幕。遇到错误不会自动重试，点「重试」才会重新提交。原窗口暂时不可用时暂停提取。
+空闲时立即发送。有提取正在进行时，新字幕排队；下一次先发最新一句，再带最多三条最早等待的字幕，不并发提取。下划线是本地或流式预标，并非最终结论。确认后的词汇、短语和句式分别用薄荷绿、青蓝和橙色粗体标出。空结果、出错和取消都会清除对应的预标。点「重点」查看结果；正常点「停止跟看」或再按快捷键会整理剩余字幕。遇到错误不会自动重试，点「重试」才会重新提交。原窗口暂时不可用时暂停提取。
 
 停止跟看后，整理中或等待重试时不显示「收起」。点「取消提取」会丢弃未完成的批次，保留已完成的重点并标明取消状态。提取完成或取消后，可以点「收起」关闭浮窗。
 
@@ -108,7 +108,7 @@ The offline checks also replay adjacent OCR readings in both orders, including d
 
 `--tray` registers a temporary notification icon and checks its presence through the Windows shell. It routes click and registered hotkey notifications directly to the test window, using Ctrl+Alt+Shift+F24 to avoid the user's shortcuts. It uses a synthetic source and loopback model mock, checks cancellation and resource cleanup, and does not send keyboard input or edit user settings.
 
-`--learning` covers grounded quotes, malformed versus empty replies, non-streaming Chat and Responses, batch limits, retries, corrections and cancellation using loopback mocks. `--learning-ui` requires an interactive desktop. It exercises the actual follow UI and an owned sample window, including consent during a caption change, history navigation, an in-memory copy target, isolated settings and tray shutdown. Pass an empty directory to save synthetic WPF client-area previews. Neither check calls an external model or changes the system clipboard.
+`--learning` covers grounded quotes, provisional and streaming hints, malformed versus empty replies, Chat and Responses, immediate dispatch, backlog ordering, retries, corrections and cancellation using loopback mocks. `--learning-ui` requires an interactive desktop. It exercises the actual follow UI and an owned sample window, including consent during a caption change, live and historical highlights, history navigation, an in-memory copy target, isolated settings and tray shutdown. Pass an empty directory to save synthetic WPF client-area previews. Neither check calls an external model or changes the system clipboard.
 
 `--follow` switches between two controlled windows and checks the minimum-size shortcut labels, edits, and scrolled history. It plays a generated muted MP4 with 16 segments at 1.2 seconds each: 13 intended lines, one partial, one blank and one control label. It pauses for five seconds, resumes at a different size, compares ordered captions, measures dispatcher and stop latency, and checks bounded context, cancellation and shutdown. It uses only its own windows and a loopback model mock. Run it by itself; an optional empty directory receives app-only screenshots. It invokes the shortcut handler directly and simulates registration results without global input. The no-argument checks also cover deduplication, changed numbers, delayed captures and rapid restarts without a desktop.
 

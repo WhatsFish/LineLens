@@ -45,7 +45,7 @@ public partial class FollowWindow
         var model = proposed;
         DismissConsent();
         if (model == null || settings() != model || !session.Live || session.Learning.Paused) return;
-        session.Learning.Enable(model, session.History.Current, DateTimeOffset.Now);
+        session.Learning.Enable(model, session.History.Current);
     }
 
     private void RetryExtraction(object sender, RoutedEventArgs e) => session.Learning.Retry();
@@ -69,8 +69,8 @@ public partial class FollowWindow
         LearningBar.Visibility = session.Live || learning.Enabled || partial ? Visibility.Visible : Visibility.Collapsed;
         LearningStatus.Foreground = ColorOf(learning.Error != null ? "Amber" : "Secondary");
         LearningStatus.Text = learning.Error ?? (partial ? "部分提取已取消，仅显示已完成的重点。"
-            : learning.Paused ? "等待视频恢复" : !learning.Enabled ? "未开启 · 仅本地跟看"
-            : !session.Live ? "正在整理剩余字幕…" : learning.Busy ? "正在分批提取…" : "已开启 · 收集后续台词");
+            : learning.Paused ? "等待视频恢复" : !learning.Enabled ? "仅本地 · 开启后可能收费"
+            : !session.Live ? "正在整理剩余字幕…" : "下划线为预标，彩色粗体为已确认");
         ReviewList.ItemsSource = review.GroupBy(item => item.Point.Kind)
             .Select(group => new { group.Key, Count = group.Count(), Items = group.ToList() }).ToList();
         UpdateLabels();

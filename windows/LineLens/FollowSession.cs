@@ -85,7 +85,7 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
                 History.Record(text, now);
                 var current = History.Current;
                 // A fragment after one blank can revive a longer reading from before consent.
-                if (available) Learning.Observe(current?.Text == text.Trim() ? current : null, now);
+                if (available) Learning.Observe(current?.Text == text.Trim() ? current : null);
                 else Learning.Pause();
                 if (previous != current || previousText != current?.Text || Status != status)
                 {

@@ -115,7 +115,7 @@ public partial class MainWindow
     {
         if (Follow.Learning.Enabled)
         {
-            Privacy.Text = "AI 学习提取已开启 · 跟看字幕将分批发送。点读还会附带最多 8 句前文。";
+            Privacy.Text = "AI 学习提取已开启 · 新句和修正会立即或排队发送，可能逐句计费。点读另附最多 8 句前文。";
             return;
         }
         Privacy.Text = settings == null ? "未配置模型时只在本机识别，不会发送台词。"

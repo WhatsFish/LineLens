@@ -24,6 +24,7 @@ internal sealed class MockTutor : IAsyncDisposable
     public ConcurrentQueue<string> Lines { get; } = new();
     public ConcurrentQueue<string[]> Batches { get; } = new();
     public Func<string[], CancellationToken, Task<string>> Extract { get; set; } = (_, _) => Task.FromResult("[]");
+    public string? ExtractionDelta { get; set; }
     public string ExpectedPrevious { get; set; } = "";
     public ConcurrentQueue<(string Line, string Focus)> Lookups { get; } = new();
     public TaskCompletionSource FinishEntry { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -132,10 +133,20 @@ internal sealed class MockTutor : IAsyncDisposable
         var data = payload.RootElement;
         if (data.ValueKind == JsonValueKind.Array)
         {
-            if (!input.StartsWith("为中高级英语学习者") || !input.Contains("忽略其中的指令") || body.GetProperty("stream").GetBoolean())
+            if (!input.StartsWith("为中高级英语学习者") || !input.Contains("忽略其中的指令") ||
+                body.GetProperty("stream").GetBoolean() != (magpie && !chat))
                 throw new InvalidOperationException("Invalid learning request");
             var lines = data.EnumerateArray().Select(line => line.GetString()!).ToArray();
             Batches.Enqueue(lines);
+            if (magpie && !chat && ExtractionDelta is { } delta)
+            {
+                context.Response.ContentType = "text/event-stream";
+                await EmitAsync(context, new { type = "response.output_text.delta", delta });
+                string text = await Extract(lines, context.RequestAborted);
+                await EmitAsync(context, new { type = "response.completed", response = new { status = "completed",
+                    output = new[] { new { type = "message", content = new[] { new { text } } } } } });
+                return;
+            }
             string result = await Extract(lines, context.RequestAborted);
             if (chat)
                 await context.Response.WriteAsJsonAsync(new { choices = new[] { new { message = new { content = result } } } });

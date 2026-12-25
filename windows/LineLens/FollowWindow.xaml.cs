@@ -77,7 +77,8 @@ public partial class FollowWindow : Window
         bool changed = displayed != current;
         if (changed && IsVisible && session.Live)
         {
-            Outgoing.Text = CurrentLine.Text;
+            Outgoing.Reading = CurrentLine.Reading;
+            if (Outgoing.Reading == null) Outgoing.Text = "等待画面中的英文字幕";
             Overlay.Slide(Outgoing, entering: false);
             Overlay.Slide(CurrentLine, entering: true);
         }
@@ -85,7 +86,8 @@ public partial class FollowWindow : Window
         Indicator.Fill = ColorOf(!session.Live ? "Secondary" : current == null ? "Amber" : "Mint");
         LiveCard.IsEnabled = current != null;
         CurrentLine.ToolTip = current?.Text;
-        CurrentLine.Text = current?.Text ?? "等待画面中的英文字幕";
+        CurrentLine.DataContext = current;
+        if (current == null) CurrentLine.Text = "等待画面中的英文字幕";
         StudyCurrent.IsEnabled = current != null;
         if (session.Live && !wasLive)
         {

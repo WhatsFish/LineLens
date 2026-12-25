@@ -8,7 +8,7 @@ internal sealed record ReviewItem(StudyPoint Point, Caption Caption, string Sour
 // Owned by the follow dispatcher. Only observed, opted-in rows enter the queue.
 internal sealed class LearningSession
 {
-    private readonly List<(Caption Caption, DateTimeOffset Queued)> pending = [];
+    private readonly List<(Caption Caption, string Source)> pending = [];
     private readonly Dictionary<Caption, string> submitted = [];
     private readonly List<ReviewItem> results = [];
     private ModelSettings? service;
@@ -36,12 +36,12 @@ internal sealed class LearningSession
         Deactivate();
     }
 
-    public void Enable(ModelSettings settings, Caption? current, DateTimeOffset now)
+    public void Enable(ModelSettings settings, Caption? current)
     {
         if (Enabled || Paused) return;
         service = settings;
         Used = true;
-        Observe(current, now);
+        Observe(current);
         Changed?.Invoke();
     }
 
@@ -56,9 +56,16 @@ internal sealed class LearningSession
         service = null;
         finishing = false;
         Error = null;
+        ClearHints();
         pending.Clear();
         CancelWorker();
         Changed?.Invoke();
+    }
+
+    private void ClearHints()
+    {
+        foreach (var (caption, _) in pending)
+            if (caption.Display.Hint != null) caption.Highlight(null);
     }
 
     private void CancelWorker()
@@ -75,12 +82,13 @@ internal sealed class LearningSession
         if (Busy)
         {
             CancelWorker();
+            ClearHints();
             Error = "提取已中断。视频恢复后可重试。";
         }
         Changed?.Invoke();
     }
 
-    public void Observe(Caption? current, DateTimeOffset now)
+    public void Observe(Caption? current)
     {
         bool refresh = Paused;
         Paused = false;
@@ -89,12 +97,15 @@ internal sealed class LearningSession
             // The OCR winner can change in place without adding a new history row.
             refresh |= results.RemoveAll(item => item.Caption == current && item.Source != current.Text) != 0;
             if (Enabled && !finishing && submitted.GetValueOrDefault(current) != current.Text &&
-                (pending.Count == 0 || pending[^1].Caption != current))
-                pending.Add((current, now));
+                !pending.Contains((current, current.Text)))
+            {
+                pending.RemoveAll(row => row.Caption == current);
+                pending.Add((current, current.Text));
+                if (Error == null) current.Highlight(StudyPoint.LocalHint(current.Text));
+            }
         }
         if (refresh) Changed?.Invoke();
-        if (pending.Count >= 8 || pending.Count > 0 && now - pending[0].Queued >= TimeSpan.FromSeconds(15))
-            Send();
+        Send();
     }
 
     public void Finish()
@@ -110,6 +121,8 @@ internal sealed class LearningSession
     {
         if (Paused || Error == null) return;
         Error = null;
+        foreach (var (caption, source) in pending)
+            if (caption.Text == source) caption.Highlight(StudyPoint.LocalHint(source));
         Send();
     }
 
@@ -137,21 +150,30 @@ internal sealed class LearningSession
             {
                 token.ThrowIfCancellationRequested();
                 validate?.Invoke();
-                var batch = pending.Take(12).Select(row => (row.Caption, Source: row.Caption.Text)).ToArray();
+                // The latest row goes first. Fill spare slots from the oldest backlog to avoid starvation.
+                pending.RemoveAll(row => row.Caption.Text != row.Source);
+                if (pending.Count == 0) break;
+                var newest = pending[^1];
+                var batch = pending.Take(Math.Min(3, pending.Count - 1)).Prepend(newest).ToArray();
                 foreach (var row in batch) submitted[row.Caption] = row.Source;
-                var points = await Tutor.ExtractAsync(settings, batch.Select(row => row.Source).ToArray(), token);
-                token.ThrowIfCancellationRequested();
-                // Retain corrected rows for a later batch, never attach a stale response.
-                for (int i = batch.Length - 1; i >= 0; i--)
-                    if (batch[i].Caption.Text == batch[i].Source) pending.RemoveAt(i);
-                foreach (var point in points)
+                var points = await Tutor.ExtractAsync(settings, batch.Select(row => row.Source).ToArray(), token, partial =>
                 {
-                    var row = batch[point.Index];
-                    if (row.Caption.Text == row.Source) results.Add(new ReviewItem(point, row.Caption, row.Source));
+                    if (worker != owner || token.IsCancellationRequested || newest.Caption.Text != newest.Source) return;
+                    var hint = StudyPoint.StreamHint(partial, newest.Source);
+                    if (hint != null && hint != newest.Caption.Display.Hint) newest.Caption.Highlight(hint);
+                });
+                token.ThrowIfCancellationRequested();
+                for (int i = 0; i < batch.Length; i++)
+                {
+                    var row = batch[i];
+                    if (!pending.Remove(row) || row.Caption.Text != row.Source) continue;
+                    var confirmed = points.Where(point => point.Index == i).ToArray();
+                    row.Caption.Highlight(null, confirmed);
+                    results.AddRange(confirmed.Select(point => new ReviewItem(point, row.Caption, row.Source)));
                 }
                 Changed?.Invoke();
             }
-            while (finishing && pending.Count > 0);
+            while (pending.Count > 0);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (TargetUnavailableException ex)
@@ -168,6 +190,7 @@ internal sealed class LearningSession
             if (worker == owner)
             {
                 worker = null;
+                if (Error != null) ClearHints();
                 if (finishing && Error == null) Disable();
                 else Changed?.Invoke();
             }

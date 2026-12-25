@@ -4,16 +4,26 @@ using System.Text.RegularExpressions;
 
 namespace LineLens;
 
+internal sealed record CaptionDisplay(string Text, string? Hint, IReadOnlyList<StudyPoint> Points);
+
 internal sealed class Caption(string text, DateTimeOffset time) : INotifyPropertyChanged
 {
     public string Text { get; private set; } = text;
+    public CaptionDisplay Display { get; private set; } = new(text, null, []);
     public DateTimeOffset Time { get; } = time;
     public event PropertyChangedEventHandler? PropertyChanged;
 
     internal void Improve(string observed)
     {
         Text = observed;
+        Highlight(null);
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Text)));
+    }
+
+    internal void Highlight(string? hint, IReadOnlyList<StudyPoint>? points = null)
+    {
+        Display = new(Text, hint, points ?? []);
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Display)));
     }
 }
 
