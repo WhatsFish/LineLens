@@ -281,7 +281,7 @@ private final class ReadingPanel: NSPanel {
                 reading.setFrameTopLeftPoint(NSPoint(x: bounds.maxX - 396, y: bounds.maxY - 24))
             }
         }
-        resizeReading(animated: false)
+        resizeReading(presenting: true)
         NSApp.activate(ignoringOtherApps: true)
         reading.makeKeyAndOrderFront(nil)
         follow.avoidOverlap(with: reading)
@@ -289,13 +289,8 @@ private final class ReadingPanel: NSPanel {
     static func readingHeight(required: CGFloat, available: CGFloat) -> CGFloat {
         min(ceil(max(260, required)), floor(available * 0.78), 760)
     }
-    func fitReading(content: CGFloat, viewport: CGFloat) {
-        guard let reading, reading.isVisible, readingReady else { return }
-        let required = reading.frame.height - viewport + content + 2
-        resizeReading(required: required, animated: false)
-    }
-    func resizeReading(required: CGFloat? = nil, animated: Bool = true) {
-        guard let reading, !animated || reading.isVisible, let screen = reading.screen ?? NSScreen.main else { return }
+    func resizeReading(required: CGFloat? = nil, presenting: Bool = false) {
+        guard let reading, presenting || reading.isVisible, let screen = reading.screen ?? NSScreen.main else { return }
         let bounds = screen.visibleFrame.insetBy(dx: 10, dy: 10)
         let height = required.map { Self.readingHeight(required: $0, available: bounds.height) }
             ?? min(bounds.height, busy ? 154 : 216)
@@ -303,7 +298,7 @@ private final class ReadingPanel: NSPanel {
         frame.origin.y = max(bounds.minY, min(frame.maxY, bounds.maxY) - height)
         frame.size.height = height
         guard frame != reading.frame else { return }
-        reading.setFrame(frame, display: true, animate: animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        reading.setFrame(frame, display: true)
         follow.avoidOverlap(with: reading)
     }
     @objc func show() {

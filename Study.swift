@@ -1,18 +1,20 @@
 import SwiftUI
 
-// Measure both sides of the scroll view. Their difference is the exact
-// amount to grow or shrink, including when the selected section changes.
-private struct ReadingMetrics: Equatable {
-    var content: CGFloat = 0
-    var viewport: CGFloat = 0
+// Measure intrinsic heights at the panel width. A window resize must never
+// feed the previous scroll viewport back into the next height calculation.
+private struct ReadingSize: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value += nextValue()
+    }
 }
 
-private struct ReadingSize: PreferenceKey {
-    static let defaultValue = ReadingMetrics()
-    static func reduce(value: inout ReadingMetrics, nextValue: () -> ReadingMetrics) {
-        let next = nextValue()
-        value.content = max(value.content, next.content)
-        value.viewport = max(value.viewport, next.viewport)
+private extension View {
+    func readingBlock() -> some View {
+        fixedSize(horizontal: false, vertical: true)
+            .background(GeometryReader { proxy in
+                Color.clear.preference(key: ReadingSize.self, value: proxy.size.height)
+            })
     }
 }
 
@@ -21,7 +23,6 @@ struct StudyView: View {
     @ObservedObject private var follow: FollowSession
     @State private var reviewing = false
     let compact: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     init(state: Controller, compact: Bool = false) {
         self.compact = compact
         self.state = state
@@ -103,7 +104,7 @@ struct StudyView: View {
                 sections.contains { pageTitle($0) == name }
             }
             let selected = pages.contains(page) ? page : (pages.first ?? "释义与用法")
-            VStack(alignment: .leading, spacing: 7) {
+            let heading = VStack(alignment: .leading, spacing: 7) {
                 let term = Text(topic.expression).font(.system(size: 20, weight: .semibold, design: .serif))
                 Text("\(term)  \(topic.meaning)").font(.system(size: 16, weight: .semibold))
                     .lineSpacing(3).textSelection(.enabled)
@@ -124,8 +125,15 @@ struct StudyView: View {
                 }
             }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             if compact {
-                readingScroll(content).id(topic.id + selected)
-            } else { content }
+                VStack(alignment: .leading, spacing: 10) {
+                    overview(card)
+                    heading
+                }.padding(.bottom, 10).readingBlock()
+                ScrollView { content.readingBlock() }.id(topic.id + selected)
+            } else {
+                heading
+                content
+            }
         }
     }
 
@@ -137,37 +145,50 @@ struct StudyView: View {
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func readingScroll<Content: View>(_ content: Content) -> some View {
-        ScrollView {
-            content.fixedSize(horizontal: false, vertical: true)
-                .background(GeometryReader { proxy in
-                    Color.clear.preference(key: ReadingSize.self, value: ReadingMetrics(content: proxy.size.height))
-                })
-        }.background(GeometryReader { proxy in
-            Color.clear.preference(key: ReadingSize.self, value: ReadingMetrics(viewport: proxy.size.height))
-        })
-    }
-
     private var readingCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 0) {
             if !state.readingReady {
                 if !state.line.isEmpty {
                     Text(state.line).font(.system(size: 17, weight: .medium, design: .serif))
                         .lineLimit(3).help(state.line).textSelection(.enabled)
-                        .transition(.offset(y: -18).combined(with: .opacity))
+                        .padding(.bottom, 10)
                 }
             } else if let card = state.card {
-                overview(card)
-                detail(card)
+                if card.topics.isEmpty {
+                    overview(card).readingBlock()
+                    Spacer(minLength: 0)
+                } else {
+                    detail(card)
+                }
             } else {
-                readingScroll(explanation.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 6))
-                    .transition(.offset(y: 12).combined(with: .opacity))
+                ScrollView {
+                    explanation.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 6).readingBlock()
+                }
             }
+            if !state.readingReady { Spacer(minLength: 0) }
+            readingFooter.padding(.top, state.readingReady ? 10 : 0).readingBlock()
+        }
+        .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(.thickMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.primary.opacity(0.1)))
+        .onPreferenceChange(ReadingSize.self) { height in
+            guard state.readingReady else { return }
+            state.resizeReading(required: height + 32)
+        }
+        .onChange(of: state.readingReady) { _, ready in
+            if !ready { state.resizeReading() }
+        }
+        .onChange(of: state.busy) { _, _ in
+            if !state.readingReady { state.resizeReading() }
+        }
+    }
+
+    private var readingFooter: some View {
+        VStack(alignment: .leading, spacing: 10) {
             if !state.notice.isEmpty {
                 Text(state.notice).foregroundStyle(.orange).lineLimit(2).help(state.notice)
             }
-            if !state.readingReady { Spacer(minLength: 0) }
-            if let activity = state.activity {
+            if let activity = state.activity, !state.readingReady {
                 StudyProgress(label: activity, waiting: false, cancel: state.cancel)
             } else {
                 Divider()
@@ -182,6 +203,13 @@ struct StudyView: View {
                     }
                     if state.line.isEmpty {
                         Button("粘贴台词") { state.openStudy() }
+                    }
+                    if let activity = state.activity {
+                        ProgressView().controlSize(.mini)
+                        Text(activity).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Button(action: state.cancel) {
+                            Image(systemName: "stop.circle.fill").font(.body)
+                        }.buttonStyle(.plain).help("停止当前任务").accessibilityLabel("停止当前任务")
                     }
                     Spacer(minLength: 0)
                     Menu {
@@ -201,24 +229,11 @@ struct StudyView: View {
                     } label: { Image(systemName: "ellipsis.circle").font(.title3) }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("查词、原句、笔记与前文")
                     Button("收起  Esc") { state.dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(.plain).foregroundStyle(.secondary)
-                }.controlSize(.small)
+                }.controlSize(.small).frame(height: 22)
             }
         }
-        .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(.thickMaterial, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.primary.opacity(0.1)))
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: state.readingReady)
-        .onPreferenceChange(ReadingSize.self) { size in
-            guard size.content > 0 else { return }
-            Task { @MainActor in state.fitReading(content: size.content, viewport: size.viewport) }
-        }
-        .onChange(of: state.readingReady) { _, ready in
-            if !ready { state.resizeReading() }
-        }
-        .onChange(of: state.busy) { _, _ in
-            if !state.readingReady { state.resizeReading() }
-        }
     }
+
     private func copyNotes() {
         NSPasteboard.general.clearContents()
         let notes: String
