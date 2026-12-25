@@ -5,10 +5,10 @@
 1. **只试本机识别**：点「本地取句」→「打开示例」，再点「本地取句」→「识别字幕」，应读出 **We decided to call it a day.**。也可用「本地取句」→「选择视频窗口」选定播放器或浏览器。即使已配置模型，「识别字幕」也不会发送文字。
 2. **启用精读**：已有设置会继续使用。首次启动会在后台查找本机 Magpie。「英文台词」右侧显示当前模型，点模型名、「连接模型」或页头「设置」均可打开模型设置。若连接失败，请启动 Magpie，刷新列表、选择或手填模型，再点「保存并启用」。粘贴或修正英文台词，也可点「试一句」填入示例；点「精读整句」或按 **Ctrl+Enter** 才会提交。
 3. **从视频取句**：让视频窗口位于前台，暂停在英文字幕处，按主页「看视频时」显示的组合键。默认 **Ctrl+Alt+L**，冲突时自动改用 **Shift+Ctrl+Alt+L**，均被占用时仍可手动选窗。模型就绪后，热键会自动发送本次识别出的原句；**正在跟看同一窗口时，会使用拼合后的当前句和最多 8 句前文**。没有可用设置时只识别。热键不会捕获 LineLens 自己的窗口，内置示例请用第 1 步。
-4. **切换重点**：先看译文，再选词汇、短语、搭配或句式。最多四项，只有一项时直接显示讲解。首次只详解第一项，不预取。**点开尚未加载的重点会另发请求，可能计费。** 例如「试一句」里的 *lukewarm* 是温度，*a few ounces of* 是数量，*I am asking you to* 是请求。模型给出的重点和释义可能有误，也可能只返回普通文字。
+4. **切换重点**：先看译文，再选词汇、短语、搭配或句式。最多四项，只有一项时直接显示讲解。首次只详解第一项，其他重点点开再加载。例如「试一句」里的 *lukewarm* 是温度，*a few ounces of* 是数量，*I am asking you to* 是请求。实际重点随模型和上下文而变化。
 5. **指定查词**：主页点「指定查词」，浮窗点「…」→「指定查词」，或按 **Ctrl+D**，用方向键和 Enter 选词。列表按首次出现顺序去重，略过常见虚词。打开菜单不发送。选定新词才会发送原句、选词和已关联的前文。点「返回整句」恢复查词前的重点，不重复发送。
 6. **复制笔记**：讲解完成后，点「复制笔记」或按 **Ctrl+Shift+C** 复制原句、可用的译文和所选卡片的全部分区，不混入其他重点。也可选中译文、词头或正文后用 **Ctrl+C** 单独复制。
-7. **取消或重试**：点「取消」停止等待。点「重试」或「重试精读」会重新提交刚才失败或取消的操作，可能收费。按 **Esc** 先收起打开的菜单；菜单关闭时，Esc 会取消等待、关闭精读浮窗并尝试返回视频。已发出的文字无法撤回，服务可能仍计费。
+7. **取消或重试**：点「取消」停止等待。点「重试」或「重试精读」重新提交刚才失败或取消的操作。按 **Esc** 先收起打开的菜单；菜单关闭时，Esc 会取消等待、关闭精读浮窗并尝试返回视频。
 
 视频热键和跟看点读都会打开独立的随看精读卡。拖动标题可移动，翻译或词义出现时按内容展开。点「…」→「查看原句与完整精读」回到主页，不会重复提交。词汇按实际内容显示「释义与用法」「词形与词源」「辨析与例句」；其他表达侧重结构、变体和例句。用 Tab 和 Enter 选重点或分页，长内容可用滚轮或 Page Up / Page Down。主页整页滚动，浮窗优先固定译文和选项，空间很小时整张卡片在操作栏之间滚动。
 
@@ -34,23 +34,25 @@
 
 ## AI 学习提取与学习小结
 
-每次开始跟看时，**AI 学习提取默认关闭**。只想保留本地字幕时不用开启。要提取学习重点，请先配置模型，再点跟看浮窗的「AI 学习提取」。核对模型、服务地址和费用提示，点「确认开启」后，才会把**确认时正在显示的台词和之后的字幕文字**发给所选服务。不会补发此前的历史，也不会发送截图、窗口标题或时间。新句和修正可能逐句计费。
+每次开始跟看时，**AI 学习提取默认关闭**。配置好模型后，在跟看浮窗点一下「AI 学习提取」，就从当前句开始提取，之后的新句和修正也会交给所选服务，不补发历史。再点一下立即停止提取，本地跟看继续。仅连接或保存模型不会自动开启。
 
-确认时如果没有字幕，之后只读到旧句的片段，历史仍可能显示较完整的旧句，但不会因此发送旧句。只有再次读到整句或识别出修正后的新内容，才会将这条记录加入提取队列。
+开启时如果没有字幕，之后只读到旧句的片段，历史仍可能显示较完整的旧句，但不会因此发送旧句。只有再次读到整句或识别出修正后的新内容，才会将这条记录加入提取队列。
 
 连续滚动的字幕会根据相邻画面的重叠、标点、说话人标记和时间间隔拼合。同屏多句反复出现时，尽量在原位置保留较清晰的读数，不因细小变化反复换句。授权前的旧句若只在新画面中露出结尾，即使接上了新内容也不会自动发送拼合结果。手动点读和精读热键是独立操作，会按上面的规则发送所选句及前文。
 
 空闲时立即发送。有提取正在进行时，新字幕排队；下一次先发最新一句，再带最多三条最早等待的字幕，不并发提取。下划线是本地或流式预标，并非最终结论。确认后的词汇、短语和句式分别用薄荷绿、青蓝和橙色粗体标出。空结果、出错和取消都会清除对应的预标。点「重点」查看结果；正常点「停止跟看」或再按快捷键会整理剩余字幕。遇到错误不会自动重试，点「重试」才会重新提交。原窗口暂时不可用时暂停提取。
 
-「未匹配到原句」表示模型返回的表达无法在对应字幕中定位，不会当作已确认重点。未匹配或提取失败时，浮窗显示待处理句数，悬停可看原因。提取暂停，本地跟看继续。点「重试」会先重新提交仍有效的失败批次，再处理排队的字幕，可能收费。只有标点、连字符等变化时不会自动重复提交，仍能匹配原句的重点会保留。
+「未匹配到原句」表示模型返回的表达无法在对应字幕中定位，不会当作已确认重点。未匹配或提取失败时，浮窗显示待处理句数，悬停可看原因。提取暂停，本地跟看继续。点「重试」会先重新提交仍有效的失败批次，再处理排队的字幕。只有标点、连字符等变化时不会自动重复提交，仍能匹配原句的重点会保留。
 
 停止跟看后，整理中或等待重试时不显示「收起」。点「取消提取」会丢弃未完成的批次并保留已有重点。浮窗会区分主动取消和来源中断；正常完成不显示取消提示。提取完成或取消后，可以点「收起」关闭浮窗。
 
 点「学习小结」可查看按词汇、短语和句式分类的重点、释义和原句。每批最多 4 项，每句最多 2 项；只保留能在对应字幕中找到的表达，跨批次去重。点任意卡片可以精读原句（这会另发精读请求和最多 8 句前文），点「历史」返回字幕列表。停止后点「复制小结」复制分组笔记，开始下一次跟看前请保存想保留的内容。
 
-取消勾选、关闭浮窗、将主窗口收进托盘、保存模型设置或退出时会取消尚未完成的提取，不会自动发送剩余队列。已发送的内容无法撤回。切换服务后需要重新确认，已提取的小结仍可在本次历史中查看。
+关闭开关或浮窗、将主窗口收进托盘、保存模型设置或退出时会取消尚未完成的提取，不会自动发送剩余队列。切换服务后需手动重新开启，已提取的小结仍可在本次历史中查看。
 
 ## 模型与隐私
+
+精读、首次加载其他重点、查词、学习提取和手动重试可能按服务商规则计费。取消操作不能撤回已经发出的请求。
 
 **Magpie**：没有保存配置时，启动仅匿名请求 `http://127.0.0.1:3425/v1/models`，不使用代理、其他工具的凭据或重定向。优先选 `copilot/gpt-4.1`，若未列出则从返回列表中排除常见非文本模型，优先其他 `copilot/gpt-` 模型。自动选择只在本次运行有效，不覆盖已保存的选择。离线时仍可识别。需要鉴权时，在「模型设置」选择 Magpie、输入 API Key 并刷新；也可以手填模型。Magpie 只允许回环地址，默认使用流式 Responses，兼容 JSON 回答，也可选 Chat Completions。
 
@@ -131,7 +133,7 @@ The offline checks replay adjacent OCR readings in both orders, including damage
 
 `--tray` registers a temporary notification icon and checks its presence through the Windows shell. It routes click and registered hotkey notifications directly to the test window, using Ctrl+Alt+Shift+F24 to avoid the user's shortcuts. `--tray-local` instead invokes the handler directly without registering any global shortcut. Both use a synthetic source and loopback mock, check cancellation and cleanup, and do not send keyboard input or edit user settings.
 
-`--learning` covers grounded quotes, provisional and streaming hints, malformed versus empty replies, Chat and Responses, immediate dispatch, backlog ordering, retries, corrections and cancellation using loopback mocks. `--learning-ui` requires an interactive desktop. It exercises the actual follow UI and an owned sample window, including consent during a caption change, live and historical highlights, history navigation, an in-memory copy target, isolated settings and tray shutdown. Pass an empty directory to save synthetic WPF client-area previews. Neither check calls an external model or changes the system clipboard.
+`--learning` covers grounded quotes, provisional and streaming hints, malformed versus empty replies, Chat and Responses, immediate dispatch, backlog ordering, retries, corrections and cancellation using loopback mocks. `--learning-ui` requires an interactive desktop. It exercises the actual follow UI and an owned sample window, including single-click activation on the current caption, immediate cancellation, blank frames, no replay on re-enable, live and historical highlights, history navigation, an in-memory copy target, isolated settings and tray shutdown. Pass an empty directory to save synthetic WPF client-area previews. Neither check calls an external model or changes the system clipboard.
 
 `--density` renders the WPF panel using synthetic history and a loopback service. It measures the actual tab text at 376 and 356 DIP, including a stopped session with 17 points / 113 rows, an unmatched reply, cancellation and a completed 125-point / 1,234-row session. Pass an existing empty directory for app-only PNGs.
 
