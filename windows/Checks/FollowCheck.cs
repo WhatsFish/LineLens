@@ -310,7 +310,7 @@ internal static class FollowCheck
             await ShotAsync(main, directory, "Shortcut-conflict");
             CheckMinimumControls(main);
             Require(main.ShortcutError.IsVisible && main.FollowHint.IsVisible, "Shortcut conflict not visible");
-            Click(panel.Expand);
+            Require(panel.HistoryList.IsVisible && panel.HistoryList.Items.Count == 0, "Expected open history without current");
             panel.Width = panel.MinWidth;
             panel.Height = panel.MinHeight;
             var lines = main.Follow.History.Lines;
@@ -338,8 +338,8 @@ internal static class FollowCheck
             mock.ExpectedPrevious = "";
             var scroll = Child<ScrollViewer>(panel.HistoryList) ?? throw new InvalidOperationException("Missing history scroll");
             scroll.ScrollToTop();
-            await Until(() => panel.HistoryList.Items.Count == lines.Count, "return to latest history");
-            Require(panel.HistoryList.Items[0] == lines[^1], "New lines did not appear at the top");
+            await Until(() => panel.HistoryList.Items.Count == lines.Count - 1, "return to latest history");
+            Require(panel.HistoryList.Items[0] == lines[^2], "New lines did not appear at the top");
             Console.WriteLine($"PASS A -> B while minimized; edited sentence intact; scrolled history drift={drift:F1} DIP, exact row and context");
             main.OnFollowShortcut(null);
             await main.Follow.Completion.WaitAsync(TimeSpan.FromSeconds(2));
@@ -426,6 +426,7 @@ internal static class FollowCheck
             window.Height = 670;
             Console.WriteLine("PASS paused video remained current for 5 s; resuming at a new window size");
             await ShotAsync(panel, directory, "Follow-live");
+            Click(panel.Expand);
             panel.Width = panel.MinWidth;
             panel.Height = panel.MinHeight;
             await Until(() => lines.Count >= 4, "early history");

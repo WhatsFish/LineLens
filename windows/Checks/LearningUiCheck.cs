@@ -41,7 +41,6 @@ internal static class LearningUiCheck
         string copy = "";
         var panel = new FollowWindow(session, line => selected = line, () => model, text => copy = text)
             { ShowActivated = false, Topmost = false, Opacity = 0 };
-        panel.Resources.MergedDictionaries.Add(owner.Resources);
         var learning = session.Learning;
         async Task Frame(string text, string? expected = null)
         {
@@ -120,9 +119,17 @@ internal static class LearningUiCheck
         try
         {
             panel.Show();
-            await Frame("This earlier line must never leave this window.");
+            await Frame("The studio lights are still on.");
             await Frame("Let's call it a day.");
+            Require(!panel.IsActive && panel.HistoryList.IsVisible && panel.HistoryList.Items.Count == 1 &&
+                panel.HistoryList.Items[0] == session.History.Lines[0], "Default live history duplicates current or steals focus");
+            Click(panel.LiveCard);
+            Require(selected == session.History.Current, "Live caption is not directly readable");
+            await Task.Delay(350);
             await Inspect(panel, directory, "Local", panel.Stop, panel.OptIn, panel.StudyCurrent, panel.Expand);
+            double openHeight = panel.Height;
+            Click(panel.Expand);
+            Require(panel.Height < openHeight && !panel.HistoryList.IsVisible, "History did not collapse");
             Toggle(panel.OptIn);
             await Inspect(panel, directory, "Consent", panel.Confirm, panel.Decline, panel.Stop);
             Require(!learning.Enabled && panel.Destination.Text.Contains(model.Model) && mock.Batches.IsEmpty,
@@ -152,7 +159,7 @@ internal static class LearningUiCheck
             await Inspect(panel, directory, "Live-review", panel.Stop, panel.StudyCurrent, panel.Expand, panel.ReviewButton);
             Require(panel.ReviewList.Items.Count == 3 && panel.ReviewPane.ViewportHeight > 90, "Review layout");
             Click(panel.Expand);
-            Require(panel.HistoryList.IsVisible && panel.HistoryList.Items.Count == 9, "Return to live history");
+            Require(panel.HistoryList.IsVisible && panel.HistoryList.Items.Count == 8, "Return to live history");
             Click(panel.StudyCurrent);
             Require(selected == session.History.Current && selected?.Text == lines[^1], "Current study lost its source");
             var pending = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -178,7 +185,7 @@ internal static class LearningUiCheck
             await Inspect(panel, directory, "Summary", panel.Expand, panel.CopyReview, panel.ReviewButton);
             Click(panel.CopyReview);
             Require(copy.Contains("【短语】call it a day") && copy.Contains("【词汇】reluctant") &&
-                copy.Contains("【句式】If only we could") && copy.Contains(lines[2]) && !copy.Contains("earlier line"),
+                copy.Contains("【句式】If only we could") && copy.Contains(lines[2]) && !copy.Contains("studio lights"),
                 "Copied categories, original text and opt-in boundary");
             panel.Width = panel.MinWidth;
             panel.Height = panel.MinHeight;
@@ -354,6 +361,7 @@ internal static class LearningUiCheck
 
     private static async Task Inspect(FollowWindow panel, string? directory, string name, params FrameworkElement[] actions)
     {
+        if (directory != null) await Task.Delay(350);
         await panel.Dispatcher.InvokeAsync(panel.UpdateLayout, DispatcherPriority.ApplicationIdle);
         var root = (FrameworkElement)panel.Content;
         Console.WriteLine($"{name}: {panel.ActualWidth}x{panel.ActualHeight}, caption={panel.CurrentLine.ActualHeight:F0}, review={panel.ReviewPane.ViewportHeight:F0}");
@@ -366,7 +374,7 @@ internal static class LearningUiCheck
         }
         if (directory == null) return;
         var visual = new DrawingVisual();
-        var size = new Rect(0, 0, root.ActualWidth + 28, root.ActualHeight + 16);
+        var size = new Rect(0, 0, root.ActualWidth, root.ActualHeight);
         using (var dc = visual.RenderOpen())
         {
             dc.DrawRectangle(panel.Background, null, size);

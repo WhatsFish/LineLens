@@ -2,123 +2,172 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="LineLens · 字幕跟看" Icon="/LineLens;component/Icon.png"
-        WindowStyle="ToolWindow" ShowActivated="False" ShowInTaskbar="False" Topmost="True"
-        Width="408" Height="278" MinWidth="344" MinHeight="266"
-        Background="#F4F8F7" Foreground="#183B40" FontSize="14"
+        WindowStyle="None" AllowsTransparency="True" ResizeMode="NoResize" Background="Transparent"
+        ShowActivated="False" ShowInTaskbar="False" Topmost="True" Focusable="False"
+        Width="376" Height="424" FontSize="14" Foreground="#F6FAFE"
         FontFamily="Segoe UI, Microsoft YaHei UI">
-    <Grid Margin="14,8">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition x:Name="LiveArea" Height="*"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition x:Name="HistoryArea" Height="0"/>
-        </Grid.RowDefinitions>
-        <DockPanel>
-            <Button DockPanel.Dock="Right" x:Name="Stop" Content="停止跟看" Click="StopOrClose" Padding="10,6"
-                    Background="#FCECE8" Foreground="#933D2F" Margin="10,0,0,0"/>
-            <StackPanel VerticalAlignment="Center">
-                <TextBlock x:Name="Status" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"
-                           Foreground="#176B60" AutomationProperties.LiveSetting="Polite"/>
-                <TextBlock x:Name="SourceLabel" TextTrimming="CharacterEllipsis" Foreground="#526E72" FontSize="12"/>
-            </StackPanel>
-        </DockPanel>
-        <Border Grid.Row="1" x:Name="LiveCard" CornerRadius="8" Background="White" Padding="10,4" Margin="0,6">
-            <TextBlock x:Name="CurrentLine" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
-                       VerticalAlignment="Center" LineHeight="20" FontSize="16" FontWeight="SemiBold"/>
-        </Border>
-        <DockPanel Grid.Row="2" x:Name="Actions">
-            <Button x:Name="Expand" DockPanel.Dock="Right" Click="ToggleHistory" Padding="10,6"/>
-            <Button x:Name="ReviewButton" DockPanel.Dock="Right" Click="ToggleReview" Padding="9,6" Margin="0,0,6,0"
-                    Visibility="Collapsed"/>
-            <Button x:Name="CopyReview" Content="复制小结" Click="CopySummary" Padding="10,6"
-                    HorizontalAlignment="Left" Visibility="Collapsed"/>
-            <Button x:Name="StudyCurrent" Content="精读当前句" Click="StudyLatest" HorizontalAlignment="Left"
-                    Background="#176B60" Foreground="White" Padding="12,6"/>
-        </DockPanel>
-        <StackPanel Grid.Row="3" x:Name="LearningBar" Margin="0,7,0,0">
-            <DockPanel>
-                <Button x:Name="Retry" DockPanel.Dock="Right" Padding="9,4" Click="RetryExtraction"
-                        Content="重试" Margin="5,0,0,0" Visibility="Collapsed"/>
-                <Button x:Name="CancelBatch" DockPanel.Dock="Right" Padding="9,4" Click="DisableExtraction"
-                        Content="取消提取" Margin="5,0,0,0" Visibility="Collapsed"/>
-                <CheckBox x:Name="OptIn" Content="AI 学习提取" Click="ToggleExtraction" Foreground="#183B40"
-                          VerticalContentAlignment="Center" VerticalAlignment="Center" Padding="4,2" FontSize="13"/>
-                <TextBlock x:Name="LearningStatus" FontSize="12" Foreground="#526E72" VerticalAlignment="Center"
-                           TextWrapping="Wrap" Margin="6,0,0,0" AutomationProperties.LiveSetting="Polite"/>
-            </DockPanel>
-            <Border x:Name="Consent" CornerRadius="8" Background="#E0F1EB" Padding="10,8" Margin="0,6,0,0"
-                    Visibility="Collapsed">
-                <StackPanel>
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="62">
-                        <TextBlock x:Name="Destination" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="#155F58" FontSize="13"/>
-                    </ScrollViewer>
-                    <TextBlock Text="仅本次跟看。分批发送确认时的当前句和后续字幕，停止时发送剩余字幕。不会发送之前的历史、截图或窗口信息。模型可能收费。"
-                               TextWrapping="Wrap" LineHeight="19" Margin="0,4,0,6" FontSize="13"/>
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                        <Button Content="暂不开启" x:Name="Decline" Click="DeclineExtraction" Background="White" Padding="12,5"/>
-                        <Button Content="确认开启" x:Name="Confirm" Click="ConfirmExtraction" Foreground="White"
-                                Background="#176B60" Margin="8,0,0,0" Padding="12,5"/>
-                    </StackPanel>
-                </StackPanel>
-            </Border>
-        </StackPanel>
-        <TextBlock Grid.Row="4" x:Name="Hint" Foreground="#526E72" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"/>
-        <Grid Grid.Row="5" x:Name="HistoryPanel" Visibility="Collapsed" Margin="0,8,0,0">
-            <ListBox x:Name="HistoryList" BorderThickness="0" Background="Transparent"
-                     ScrollViewer.ScrollChanged="HistoryScrolled"
-                     HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                     VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.VirtualizationMode="Recycling"
-                     AutomationProperties.Name="字幕历史，点击精读">
-                <ListBox.ItemTemplate>
-                    <DataTemplate>
-                        <Button Padding="8,8" Background="White" HorizontalContentAlignment="Stretch"
-                                PreviewMouseLeftButtonDown="RememberRow" Click="StudyPrevious"
-                                ToolTip="精读此句，附带最多 8 句前文">
-                            <DockPanel>
-                                <TextBlock DockPanel.Dock="Left" Text="{Binding Time, StringFormat={}{0:HH:mm:ss}}"
-                                           Margin="0,2,10,0" FontSize="12" Foreground="#526E72"/>
-                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="15" Foreground="#183B40"/>
-                            </DockPanel>
-                        </Button>
-                    </DataTemplate>
-                </ListBox.ItemTemplate>
-            </ListBox>
-            <ScrollViewer x:Name="ReviewPane" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                          Visibility="Collapsed" AutomationProperties.Name="学习小结">
-                <ItemsControl x:Name="ReviewList">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <StackPanel>
-                                <TextBlock FontWeight="SemiBold" Margin="4,6" Foreground="#176B60">
-                                    <Run Text="{Binding Key, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Count, Mode=OneWay}"/>
-                                </TextBlock>
-                                <ItemsControl ItemsSource="{Binding Items}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Button Click="StudyPointSource" HorizontalContentAlignment="Stretch"
-                                                    Margin="0,0,0,5" Padding="11,9" Background="White"
-                                                    ToolTip="精读原句，附带最多 8 句前文">
-                                                <StackPanel>
-                                                    <TextBlock Text="{Binding Point.Quote}" FontWeight="SemiBold"
-                                                               Foreground="#183B40" FontSize="16" TextWrapping="Wrap"/>
-                                                    <TextBlock Text="{Binding Point.Meaning}" TextWrapping="Wrap" Margin="0,3"
-                                                               Foreground="#176B60"/>
-                                                    <TextBlock Text="{Binding Source}" FontSize="13" Foreground="#526E72"
-                                                               LineHeight="19" TextWrapping="Wrap"/>
-                                                </StackPanel>
-                                            </Button>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
+    <Window.Resources>
+        <ResourceDictionary Source="Overlay.xaml"/>
+    </Window.Resources>
+    <Border Style="{StaticResource Surface}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+            <StackPanel x:Name="Controls">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" x:Name="Dismiss" Click="ClosePanel" Content="×"
+                            FontSize="16" Padding="7,1" Background="Transparent" Margin="3,0,0,0"
+                            ToolTip="停止跟看并取消未完成的提取" AutomationProperties.Name="关闭跟看"/>
+                    <Button DockPanel.Dock="Right" x:Name="Stop" Content="停止跟看" Click="StopOrClose"
+                            Padding="10,4" Foreground="#FFD0BB" Margin="8,0,0,0"/>
+                    <DockPanel MouseLeftButtonDown="MovePanel" Background="Transparent" Cursor="SizeAll">
+                        <Ellipse x:Name="Indicator" Width="8" Height="8" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="Status" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"
+                                   VerticalAlignment="Center" MaxWidth="154" AutomationProperties.LiveSetting="Polite"/>
+                        <TextBlock x:Name="SourceLabel" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                   Margin="8,0,0,0" Foreground="{StaticResource Secondary}" FontSize="12"/>
+                    </DockPanel>
+                </DockPanel>
+                <Button x:Name="LiveCard" Style="{StaticResource Row}" Padding="0" Margin="0,6"
+                        Click="StudyLatest" PreviewMouseLeftButtonDown="RememberCurrent" Height="68">
+                    <Grid ClipToBounds="True">
+                        <TextBlock x:Name="Outgoing" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center" LineHeight="21" FontSize="17" Opacity="0"/>
+                        <TextBlock x:Name="CurrentLine" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center" LineHeight="21" FontSize="17"/>
+                    </Grid>
+                </Button>
+                <StackPanel x:Name="LearningBar" Margin="0,0,0,8">
+                    <DockPanel>
+                        <Button x:Name="Retry" DockPanel.Dock="Right" Padding="9,4" Click="RetryExtraction"
+                                Content="重试" Margin="5,0,0,0" Visibility="Collapsed"/>
+                        <Button x:Name="CancelBatch" DockPanel.Dock="Right" Padding="9,4" Click="DisableExtraction"
+                                Content="取消提取" Margin="5,0,0,0" Visibility="Collapsed"/>
+                        <CheckBox x:Name="OptIn" Content="AI 学习提取" Click="ToggleExtraction"
+                                  Foreground="{StaticResource Ink}" VerticalContentAlignment="Center"
+                                  VerticalAlignment="Center" Cursor="Hand" FontSize="13">
+                            <CheckBox.Template>
+                                <ControlTemplate TargetType="CheckBox">
+                                    <StackPanel Orientation="Horizontal" Background="Transparent">
+                                        <Border x:Name="Track" Width="29" Height="17" CornerRadius="9" Background="#576474">
+                                            <Ellipse x:Name="Dot" Margin="2" Width="13" Height="13" HorizontalAlignment="Left" Fill="White"/>
+                                        </Border>
+                                        <ContentPresenter VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                    </StackPanel>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsChecked" Value="True">
+                                            <Setter TargetName="Track" Property="Background" Value="{StaticResource Mint}"/>
+                                            <Setter TargetName="Dot" Property="HorizontalAlignment" Value="Right"/>
+                                            <Setter TargetName="Dot" Property="Fill" Value="#102F2B"/>
+                                        </Trigger>
+                                        <Trigger Property="IsEnabled" Value="False">
+                                            <Setter Property="Opacity" Value="0.55"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </CheckBox.Template>
+                        </CheckBox>
+                        <TextBlock x:Name="LearningStatus" FontSize="12" VerticalAlignment="Center"
+                                   TextWrapping="Wrap" TextAlignment="Right" Margin="6,0,0,0"
+                                   AutomationProperties.LiveSetting="Polite"/>
+                    </DockPanel>
+                    <Border x:Name="Consent" CornerRadius="10" Background="#14FFFFFF" Padding="10,8"
+                            Margin="0,6,0,0" Visibility="Collapsed">
+                        <StackPanel>
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="62">
+                                <TextBlock x:Name="Destination" FontWeight="SemiBold" TextWrapping="Wrap"
+                                           Foreground="{StaticResource Mint}" FontSize="13"/>
+                            </ScrollViewer>
+                            <TextBlock Text="仅本次跟看。分批发送确认时的当前句和后续字幕，停止时发送剩余字幕。不会发送之前的历史、截图或窗口信息。模型可能收费。"
+                                       TextWrapping="Wrap" LineHeight="19" Margin="0,4,0,6" FontSize="13"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button Content="暂不开启" x:Name="Decline" Click="DeclineExtraction"/>
+                                <Button Content="确认开启" x:Name="Confirm" Click="ConfirmExtraction"
+                                        Style="{StaticResource Primary}" Margin="8,0,0,0"/>
                             </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <DockPanel x:Name="Actions">
+                    <Button x:Name="Expand" DockPanel.Dock="Right" Click="ToggleHistory" Padding="9,6"/>
+                    <Button x:Name="ReviewButton" DockPanel.Dock="Right" Click="ToggleReview" Padding="9,6"
+                            Margin="0,0,6,0" Visibility="Collapsed"/>
+                    <Button x:Name="CopyReview" Content="复制小结" Click="CopySummary" HorizontalAlignment="Left"
+                            Style="{StaticResource Primary}" Visibility="Collapsed"/>
+                    <Button x:Name="StudyCurrent" Content="精读当前句" Click="StudyLatest"
+                            PreviewMouseLeftButtonDown="RememberCurrent" HorizontalAlignment="Left"
+                            Style="{StaticResource Primary}"/>
+                </DockPanel>
+                <TextBlock x:Name="Hint" Foreground="{StaticResource Secondary}" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"/>
+            </StackPanel>
+            <Grid Grid.Row="1" x:Name="HistoryPanel" Margin="0,9,0,0">
+                <Border BorderThickness="0,1,0,0" BorderBrush="{StaticResource Rule}"/>
+                <ListBox x:Name="HistoryList" BorderThickness="0" Background="Transparent"
+                         ScrollViewer.ScrollChanged="HistoryScrolled" HorizontalContentAlignment="Stretch"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Pixel"
+                         VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="字幕历史，点击精读">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Focusable" Value="False"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1">
+                                            <ContentPresenter/>
+                                        </Border>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Button Style="{StaticResource Row}" PreviewMouseLeftButtonDown="RememberRow" Click="StudyPrevious"
+                                    ToolTip="精读此句，附带最多 8 句前文">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Left" Text="{Binding Time, StringFormat={}{0:HH:mm:ss}}"
+                                               Margin="0,3,10,0" FontSize="12" Foreground="{StaticResource Secondary}"/>
+                                    <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="15"/>
+                                </DockPanel>
+                            </Button>
                         </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </ScrollViewer>
-            <TextBlock x:Name="Empty" Foreground="#526E72" TextWrapping="Wrap" TextAlignment="Center"
-                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <ScrollViewer x:Name="ReviewPane" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                              Visibility="Collapsed" AutomationProperties.Name="学习小结">
+                    <ItemsControl x:Name="ReviewList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+                                    <TextBlock FontWeight="SemiBold" Margin="3,9,3,0" Foreground="{StaticResource Mint}">
+                                        <Run Text="{Binding Key, Mode=OneWay}"/><Run Text=" · "/><Run Text="{Binding Count, Mode=OneWay}"/>
+                                    </TextBlock>
+                                    <ItemsControl ItemsSource="{Binding Items}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Click="StudyPointSource" Style="{StaticResource Row}"
+                                                        ToolTip="精读原句，附带最多 8 句前文">
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding Point.Quote}" FontWeight="SemiBold"
+                                                                   FontSize="16" TextWrapping="Wrap"/>
+                                                        <TextBlock Text="{Binding Point.Meaning}" TextWrapping="Wrap" Margin="0,3" FontSize="14"/>
+                                                        <TextBlock Text="{Binding Source}" FontSize="13" Foreground="{StaticResource Secondary}"
+                                                                   LineHeight="19" TextWrapping="Wrap"/>
+                                                    </StackPanel>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+                <TextBlock x:Name="Empty" Foreground="{StaticResource Secondary}" TextWrapping="Wrap" TextAlignment="Center"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Grid>
         </Grid>
-    </Grid>
+    </Border>
 </Window>

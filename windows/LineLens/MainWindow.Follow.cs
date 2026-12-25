@@ -62,24 +62,22 @@ public partial class MainWindow
         SetSource(target);
         bool returnFocus = IsActive;
         Follow.Start(target);
-        ShowPanel(expanded: false);
+        ShowPanel();
         Topmost = false;
         WindowState = WindowState.Minimized;
         if (returnFocus) target.Activate();
     }
 
-    private void ShowHistory(object sender, RoutedEventArgs e) => ShowPanel(expanded: true);
+    private void ShowHistory(object sender, RoutedEventArgs e) => ShowPanel();
 
-    private void ShowPanel(bool expanded)
+    private void ShowPanel()
     {
         if (FollowPanel == null)
         {
             FollowPanel = new FollowWindow(Follow, StudyCaption, () => settings, writeNotes);
-            FollowPanel.Resources.MergedDictionaries.Add(Resources);
             FollowPanel.Closed += (_, _) => FollowPanel = null;
         }
-        if (expanded) FollowPanel.ShowHistory();
-        else FollowPanel.SetExpanded(false);
+        FollowPanel.ShowHistory();
         FollowPanel.Show();
     }
 
