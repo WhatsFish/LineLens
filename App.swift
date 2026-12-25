@@ -75,6 +75,7 @@ private final class ReadingPanel: NSPanel {
     private var panel: NSPanel!
     private var reading: ReadingPanel!
     @Published private(set) var card: LearningCard?
+    var explain = Tutor.explain
     private var sentenceCard: LearningCard?
     private var cachedAnswers: [String: String] = [:]
     private var activeTopic: LearningCard.Topic?
@@ -489,6 +490,23 @@ private final class ReadingPanel: NSPanel {
         activity = focus.isEmpty ? "正在分析台词…" : "正在查词…"
         operation = Task { await analyze(focus: focus) }
     }
+
+    private func request(focus: String = "", topic: LearningCard.Topic? = nil) async throws -> String {
+        let result = try await explain(line, studyContext, service, focus, topic, progress)
+        try Task.checkCancellation()
+        display(result, streaming: false)
+        return result
+    }
+
+    private func loadDetail(_ topic: LearningCard.Topic) async throws {
+        let lookup = topic.meaning.isEmpty
+        let result = try await request(focus: lookup ? topic.expression : "", topic: lookup ? nil : topic)
+        guard card?.hasExplanation(for: topic) == true else {
+            throw Issue("模型未给出「\(topic.expression)」的详细用法，请重试。")
+        }
+        cachedAnswers[topic.id] = result
+    }
+
     private func analyze(focus: String = "", topic: LearningCard.Topic? = nil) async {
         guard !Task.isCancelled else { return }
         if onboarding { settings = true; show(); activity = nil; return }
@@ -505,19 +523,24 @@ private final class ReadingPanel: NSPanel {
             studyContext = preceding.suffix(8).map(\.text).joined(separator: "\n")
         }
         do {
-            let lookup = topic?.meaning.isEmpty == true
-            let target = lookup ? topic?.expression ?? focus : focus
-            let result = try await Tutor.explain(line, context: studyContext, service: service, focus: target, topic: lookup ? nil : topic, event: progress)
-            try Task.checkCancellation()
-            display(result, streaming: false)
             if let topic {
-                guard card?.sections.isEmpty == false else { throw Issue("讲解未匹配该重点，请重新点选。") }
-                cachedAnswers[topic.id] = result
-            } else if !wordMode {
-                sentenceAnswer = result
-                sentenceCard = card
-            } else {
+                try await loadDetail(topic)
+            } else if wordMode {
+                let result = try await request(focus: focus)
                 cachedWords[focus] = result
+            } else {
+                let result = try await request()
+                sentenceCard = card
+                if let card, let first = card.topics.first, !card.hasExplanation(for: first) {
+                    // Keep the overview and use the same cache and retry path as a manual topic selection.
+                    activeTopic = first
+                    activity = "正在补充「\(first.expression)」的用法…"
+                    progress("补充首项详解", nil)
+                    try await loadDetail(first)
+                } else {
+                    sentenceAnswer = result
+                    needsRetry = card == nil
+                }
             }
             progress("结果就绪", nil)
         } catch {
