@@ -155,15 +155,24 @@ internal static class CardUiCheck
             Page(compact, 1);
             Click(panel.Full);
             Require(main.Reading == null && Answer(main).Contains("派生词") && mock.Requests.Count == 10, "Lost page on full view");
-            var report = new SettingsWindow(store, null, timings: main.Timings);
+            var report = new SettingsWindow(store, null, timings: main.Timings) { Owner = main };
             report.Show();
+            await report.Dispatcher.InvokeAsync(report.UpdateLayout, DispatcherPriority.ApplicationIdle);
+            var settingsHeight = report.ActualHeight;
             Click(report.Diagnostics);
+            await report.Dispatcher.InvokeAsync(report.UpdateLayout, DispatcherPriority.ApplicationIdle);
             var entries = report.Entries.Text;
             Require(main.Timings.Entries.Count == 10 && report.Report.IsVisible && report.Build.Text.Contains("构建") &&
                 new[] { "首译", "首个重点", "首段详解", "切换重点", "缓存复用", "已取消", "截图精读" }.All(entries.Contains) &&
                 !new[] { "coffee", "lukewarm", mock.Address, mock.Key, "派生词" }.Any(entries.Contains),
                 "Missing or sensitive timing fields");
             if (directory != null) await Program.ScreenshotAsync(report, Path.Combine(directory, "Timing.png"));
+            Require(report.ActualHeight <= settingsHeight + 1 && report.SettingsScroll.ScrollableHeight < 1 &&
+                report.Report.ScrollableHeight > 0, "Diagnostics expanded past settings or introduced nested scrolling");
+            report.Report.ScrollToEnd();
+            await Until(() => report.Report.VerticalOffset >= report.Report.ScrollableHeight - 1, "last timing reachable");
+            Click(report.Diagnostics);
+            Require(report.Configuration.IsVisible, "Cannot return to settings");
             report.Close();
             Console.WriteLine("PASS owned sample OCR, shared panel and home state, overflow, Esc and cached return");
             await CheckLongHome(main, mock, directory);

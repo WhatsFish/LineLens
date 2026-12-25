@@ -52,6 +52,11 @@ public partial class SettingsWindow : Window
     private void ToggleDiagnostics(object sender, RoutedEventArgs e)
     {
         bool show = Report.Visibility != Visibility.Visible;
+        if (show)
+        {
+            Report.MaxHeight = Math.Max(0, Configuration.ActualHeight - SettingsScroll.ScrollableHeight);
+            Report.ScrollToTop();
+        }
         Configuration.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
         Report.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         SectionTitle.Text = show ? "性能诊断" : "模型服务";
