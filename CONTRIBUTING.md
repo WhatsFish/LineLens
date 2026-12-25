@@ -2,6 +2,8 @@
 
 macOS 客户端位于仓库根目录，Windows 客户端位于 `windows/`。提交时请说明涉及的平台、用户会看到的变化、复现步骤和验证结果。
 
+两端共同维护[项目记忆](PROJECT_MEMORY.md)。如果改动改变了产品取舍、跨端行为或可复用的排障经验，请在同一个 PR 更新相应段落。AI 开发会话从根目录的 [AGENTS.md](AGENTS.md) 开始。
+
 ## Windows 本地检查
 
 请参阅 [Windows 环境准备](windows/README.md#在另一台开发机上准备)、[复现检查](windows/README.md#复现检查) 和 [Windows 打包说明](windows/packaging/README.md)。

@@ -62,6 +62,8 @@ OpenAI 使用 `https://api.openai.com/v1` 的 Responses 接口；DeepSeek 使用
 
 ## 在另一台开发机上准备
 
+Windows 开发会话请先读仓库根目录的 [AGENTS.md](../AGENTS.md) 和[项目记忆](../PROJECT_MEMORY.md)。Windows 端也可以直接在自己的 PR 中维护共享记忆，补充平台差异、实测案例和对另一端有帮助的经验。
+
 Windows 11 22H2 或更新版本、x64、可用的交互式桌面、英语（美国）OCR，建议同时安装简体中文 OCR。已有 .NET 10 SDK 可直接启动。若没有，在 PowerShell 中按以下步骤将微软原版 SDK 安装到当前用户目录；不修改系统 PATH、执行策略或证书。
 
 ```powershell

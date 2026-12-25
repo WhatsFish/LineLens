@@ -6,3 +6,4 @@
 *.mobileprovision
 *.xcuserstate
 .build/
+/.linelens-local/
