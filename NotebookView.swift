@@ -49,13 +49,14 @@ private extension View {
 
 struct NotebookView: View {
     @ObservedObject var book: Notebook
+    @ObservedObject var sync: MaiMemoSync
     @State private var query = ""
     @State private var kind = "全部"
     @State private var detail: NotebookEntry?
     @State private var selecting = false
     @State private var selection = Set<UUID>()
     @State private var deleting = false
-    @State private var exporting = false
+    @State private var showConnection = false
     @State private var feedback = ""
 
     private var results: [NotebookEntry] {
@@ -116,19 +117,27 @@ struct NotebookView: View {
                     Button("全选") { selection = Set(results.map(\.id)) }
                     Button("删除 \(scope.count)", role: .destructive) { deleting = true }.disabled(scope.isEmpty)
                 } else {
-                    let count = book.data.terms(scope, newOnly: true).count
-                    Text("\(count) 个待导入词条").foregroundStyle(.secondary)
+                    Text(sync.busy ? "正在同步墨墨…" : sync.message.isEmpty ? "已收藏 \(book.entries.count) 项" : sync.message)
+                        .font(.callout).foregroundStyle(.secondary).lineLimit(2).help(sync.message)
                 }
                 Spacer()
-                Button { exporting = true } label: {
-                    Label("导入墨墨…", systemImage: "square.and.arrow.up")
-                }.buttonStyle(.borderedProminent).disabled(!scope.contains(where: \.eligible))
+                Button { showConnection = true } label: {
+                    Label(sync.connected ? "墨墨背单词" : "连接墨墨", systemImage: sync.connected ? "arrow.triangle.2.circlepath" : "link")
+                }.buttonStyle(.borderedProminent)
             }
         }.padding(18)
             .onChange(of: query) { selection.removeAll() }
             .onChange(of: kind) { selection.removeAll() }
             .sheet(item: $detail) { item in EntryDetail(book: book, item: item) }
-            .sheet(isPresented: $exporting) { MaiMemoSheet(book: book, items: scope) }
+            .sheet(isPresented: $showConnection) {
+                VStack(alignment: .leading, spacing: 16) {
+                    MaiMemoSettings(sync: sync)
+                    HStack {
+                        Spacer()
+                        Button("完成") { showConnection = false }.keyboardShortcut(.cancelAction)
+                    }
+                }.padding(20).frame(width: 424)
+            }
             .alert("删除所选的 \(scope.count) 条收藏？", isPresented: $deleting) {
                 Button("取消", role: .cancel) {}
                 Button("删除", role: .destructive) {
@@ -154,8 +163,14 @@ struct NotebookView: View {
                         Text(item.expression).font(.system(size: 17, weight: .semibold, design: .serif))
                         Text(item.meaning).foregroundStyle(.secondary).lineLimit(1)
                         Spacer()
-                        if item.eligible && book.data.imported.contains(item.term) {
-                            Image(systemName: "checkmark.circle").help("已标记导入墨墨").foregroundStyle(.secondary)
+                        if item.eligible && sync.connected {
+                            if book.data.imported.contains(item.term) {
+                                Image(systemName: "checkmark.circle").help("已在墨墨学习计划").foregroundStyle(.tint)
+                            } else if sync.unmatched.contains(item.term) {
+                                Image(systemName: "internaldrive").help("墨墨未匹配，已保存在本地").foregroundStyle(.secondary)
+                            } else {
+                                Image(systemName: "clock").help("待同步至墨墨").foregroundStyle(.secondary)
+                            }
                         }
                         Text(item.kind).font(.caption.bold()).foregroundStyle(.tint)
                     }
@@ -231,10 +246,6 @@ private struct EntryDetail: View {
             if !editing {
                 HStack {
                     Button("删除收藏", role: .destructive) { deleting = true }
-                    Spacer()
-                    if item.eligible && book.data.imported.contains(item.term) {
-                        Button("重新列为待导入") { book.perform { try book.mark([item.term], imported: false) } }
-                    }
                 }
             }
         }.padding(20).frame(width: 420, height: 460)
@@ -260,61 +271,48 @@ private struct EntryDetail: View {
     }
 }
 
-private struct MaiMemoSheet: View {
-    @ObservedObject var book: Notebook
-    let items: [NotebookEntry]
-    @Environment(\.dismiss) private var dismiss
-    @State private var newOnly = true
-    @State private var excluded = Set<String>()
-    @State private var sent: [String] = []
-    @State private var feedback = ""
+struct MaiMemoSettings: View {
+    @ObservedObject var sync: MaiMemoSync
+    @State private var token = ""
+    @State private var automatic = true
+
     var body: some View {
-        let terms = book.data.terms(items, newOnly: newOnly)
-        let selected = terms.filter { !excluded.contains($0) }
-        let text = selected.joined(separator: "\n")
-        VStack(alignment: .leading, spacing: 13) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("墨墨云词本").font(.title2.bold())
+                Text("墨墨背单词").font(.headline)
                 Spacer()
-                Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
-            }
-            Text("复制后粘贴到墨墨的云词本，核对匹配结果。取消勾选未匹配的词，再标记已导入。句式和语境保留在本机。")
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Picker("范围", selection: $newOnly) {
-                Text("待导入").tag(true)
-                Text("全部词条").tag(false)
-            }.pickerStyle(.segmented).labelsHidden()
-            if terms.isEmpty {
-                ContentUnavailableView("已全部标记导入", systemImage: "checkmark.circle")
-            } else {
-                List(terms, id: \.self) { word in
-                    Toggle(word, isOn: Binding(get: { !excluded.contains(word) }, set: { checked in
-                        if checked { excluded.remove(word) } else { excluded.insert(word) }
-                    }))
+                if sync.connected {
+                    Label("已连接", systemImage: "checkmark.circle.fill").foregroundStyle(.tint)
+                } else {
+                    Link("获取个人令牌 ↗", destination: URL(string: "https://open.maimemo.com/open/api/v1/tokens/openapi")!)
                 }
             }
-            if !feedback.isEmpty { Text(feedback).foregroundStyle(.secondary) }
-            HStack {
-                Button("保存 TXT…") {
-                    book.perform {
-                        if try saveFile("LineLens-MaiMemo.txt", content: Data(text.utf8)) {
-                            sent = selected
-                            feedback = "已保存词表。导入墨墨后请确认。"
-                        }
-                    }
-                }.disabled(selected.isEmpty)
-                Button("复制 \(selected.count) 个词条") {
-                    NSPasteboard.general.clearContents()
-                    if NSPasteboard.general.setString(text, forType: .string) {
-                        sent = selected
-                        feedback = "已复制。请到墨墨云词本粘贴。"
-                    } else { feedback = "复制失败，请重试。" }
-                }.buttonStyle(.borderedProminent).disabled(selected.isEmpty)
-                Spacer()
-                Button("标记已导入") {
-                    if book.perform({ try book.mark(selected, imported: true) }) { dismiss() }
-                }.disabled(selected.isEmpty || !Set(selected).isSubset(of: sent))
+            if !sync.connected {
+                SecureField("粘贴墨墨开放 API 令牌", text: $token).disabled(sync.busy)
+                Text("请在墨墨 App 开启自动同步。令牌保存在这台 Mac 的钥匙串。")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-        }.padding(20).frame(width: 430, height: 460).notebookError(book)
+            Toggle("自动同步收藏到墨墨学习计划", isOn: sync.connected ? Binding(get: { sync.automatic }, set: sync.setAutomatic) : $automatic)
+                .toggleStyle(.switch).controlSize(.small).disabled(!sync.connected && sync.busy)
+            Text("同步会查重并添加已有和新收藏的词汇、短语及搭配，仅发送表达。取消收藏仅影响本机。墨墨学习接口处于公测期。")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                if sync.connected {
+                    Button("立即同步") { sync.syncNow() }.disabled(sync.busy)
+                    Button("断开连接") { sync.disconnect() }
+                } else {
+                    Button("验证并连接") {
+                        Task {
+                            await sync.connect(token, automatically: automatic)
+                            if sync.connected { token = "" }
+                        }
+                    }.disabled(token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || sync.busy)
+                }
+                if sync.busy { ProgressView().controlSize(.small) }
+            }
+            if !sync.message.isEmpty {
+                Text(sync.message).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }

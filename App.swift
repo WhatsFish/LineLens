@@ -38,6 +38,7 @@ private final class ReadingPanel: NSPanel {
     }
     let follow = FollowSession()
     lazy var notebook = Notebook()
+    lazy var maiMemo = MaiMemoSync(book: notebook)
     @Published var showingNotebook = false
     var currentEntry: NotebookEntry? {
         guard let card, let topic = displayedTopic, !topic.meaning.isEmpty else { return nil }
@@ -193,6 +194,7 @@ private final class ReadingPanel: NSPanel {
         #if !LINELENS_TOOLS
         _ = updates
         #endif
+        _ = maiMemo
         installMenu()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let menu = NSMenu()

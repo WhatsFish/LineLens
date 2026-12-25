@@ -191,6 +191,7 @@ import Foundation
 
         try await checkMissingDetail()
         try checkNotebook()
+        try await checkMaiMemo()
 
         let audit = "One thing I know about Germans is they love a good audit."
         precondition(LearningCard.objectHint(in: audit) == "audit")
@@ -301,7 +302,7 @@ import Foundation
         pattern.expression = "We consult on"
         try book.save(pattern)
         precondition(book.data.terms(book.entries, newOnly: true) == ["consult on", "lukewarm"])
-        try book.mark(["Lukewarm"], imported: true)
+        try book.markSynced(["Lukewarm"])
         let reopened = Notebook(url: url)
         precondition(reopened.entries.count == 4 && reopened.data.terms(reopened.entries, newOnly: true) == ["consult on"])
         precondition(reopened.entries.filter { $0.matches("冷淡") }.count == 1)
@@ -323,5 +324,67 @@ import Foundation
         } catch is Issue {}
         precondition(reopened.entries.first { $0.id == phrase.id }?.note == "edited")
         print("PASS notebook persistence, context deduplication, partial export, restore and stale writes")
+    }
+}
+
+private final class MemoProtocol: URLProtocol {
+    static var replies: [(String, Int, String)] = []
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let url = request.url else { preconditionFailure() }
+        let (path, code, text) = Self.replies.removeFirst()
+        precondition(url.absoluteString == "https://open.maimemo.com/open/api/v1/memo/" + path)
+        precondition(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-only")
+        precondition(request.httpMethod == "POST")
+        let response = HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(text.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+extension Checks {
+    @MainActor static func checkMaiMemo() async throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let book = Notebook(url: folder.appending(path: "sync.sqlite"))
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MemoProtocol.self]
+        var credential = ""
+        let sync = MaiMemoSync(book: book, defaults: defaults, session: URLSession(configuration: config),
+                               readToken: { credential }, storeToken: { credential = $0 })
+        let records = "study/query_study_records"
+        MemoProtocol.replies = [
+            (records, 401, "{}"),
+            (records, 200, #"{"success":true,"data":{"count":3}}"#),
+            ("vocabulary/query", 200, #"{"voc":[{"id":"1","spelling":"audit"},{"id":"2","spelling":"coffee"},{"id":"3","spelling":"trial"}]}"#),
+            (records, 200, #"{"records":[{"voc_id":"1"}]}"#),
+            ("study/add_words", 200, #"{"data":{"added_count":1}}"#),
+            (records, 200, #"{"records":[{"voc_id":"2"}]}"#)
+        ]
+        await sync.connect("test-only", automatically: true)
+        precondition(!sync.connected && credential.isEmpty)
+        await sync.connect("test-only", automatically: true)
+        precondition(sync.connected && sync.automatic && credential == "test-only")
+        for word in ["audit", "coffee", "trial", "unknown term", "example pattern"] {
+            try book.save(NotebookEntry(kind: word == "example pattern" ? "句式" : "词汇", expression: word,
+                                        meaning: "词义", sentence: "Private text.", translation: "", sections: []))
+        }
+        let deadline = ContinuousClock.now + .seconds(6)
+        while book.data.imported.count < 2 && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        precondition(MemoProtocol.replies.isEmpty && book.data.imported == ["audit", "coffee"])
+        precondition(sync.unmatched == ["unknown term"])
+        let backup = try book.backup()
+        precondition(!String(decoding: backup, as: UTF8.self).contains("test-only"))
+        sync.disconnect()
+        precondition(!sync.connected && credential.isEmpty && book.data.imported.isEmpty && book.entries.count == 5)
+        print("PASS MaiMemo token verification, automatic batching, existing terms, partial writes and disconnect")
     }
 }

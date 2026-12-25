@@ -285,7 +285,7 @@ struct StudyView: View {
             }.padding(.horizontal, 20).padding(.vertical, 10)
             Divider()
             if state.showingNotebook {
-                NotebookView(book: state.notebook)
+                NotebookView(book: state.notebook, sync: state.maiMemo)
             } else {
                 studyBody
             }

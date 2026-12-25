@@ -153,12 +153,11 @@ struct NotebookData: Codable, Equatable {
     func remove(_ ids: Set<UUID>) throws {
         try change { $0.entries.removeAll { ids.contains($0.id) } }
     }
-    func mark(_ terms: [String], imported: Bool) throws {
-        let keys = terms.map { $0.lowercased() }
-        try change {
-            if imported { $0.imported.formUnion(keys) }
-            else { $0.imported.subtract(keys) }
-        }
+    func clearSyncState() throws {
+        try change { $0.imported.removeAll() }
+    }
+    func markSynced(_ terms: [String]) throws {
+        try change { $0.imported.formUnion(terms.map { $0.lowercased() }) }
     }
     func complete(_ item: NotebookEntry) {
         guard var saved = entries.first(where: { $0.pending && $0.key == item.key }) else { return }
@@ -168,7 +167,9 @@ struct NotebookData: Codable, Equatable {
         saved.pending = false
         perform { try save(saved) }
     }
-    func backup() throws -> Data { try encoder.encode(data) }
+    func backup() throws -> Data {
+        try encoder.encode(NotebookData(entries: entries))
+    }
     func restore(_ bytes: Data) throws -> Int {
         let backup = try decoder.decode(NotebookData.self, from: bytes)
         guard backup.version == 1 else { throw Issue("无法识别这个备份版本。") }
@@ -178,7 +179,6 @@ struct NotebookData: Codable, Equatable {
         try change {
             $0.entries.append(contentsOf: additions)
             $0.entries.sort { $0.created > $1.created }
-            $0.imported.formUnion(backup.imported)
         }
         return additions.count
     }
