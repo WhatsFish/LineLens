@@ -185,9 +185,9 @@ public partial class FollowWindow : Window
         SetExpanded(expand);
     }
 
-    internal void ShowHistory()
+    internal void ShowHistory(bool review)
     {
-        reviewing = false;
+        reviewing = review;
         SetExpanded(true);
     }
 

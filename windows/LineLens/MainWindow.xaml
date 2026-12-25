@@ -3,137 +3,223 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="LineLens · 台词精读" Icon="/LineLens;component/Icon.png"
         Width="580" Height="750" MinWidth="492" MinHeight="610"
-        PreviewKeyDown="HandleKey"
-        WindowStartupLocation="CenterScreen" Background="#F4F8F7"
-        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14" Foreground="#183B40">
+        PreviewKeyDown="HandleKey" WindowStartupLocation="CenterScreen"
+        Background="White" Foreground="#252626" UseLayoutRounding="True"
+        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14">
     <Window.Resources>
+        <SolidColorBrush x:Key="Accent" Color="#066E69"/>
+        <SolidColorBrush x:Key="Secondary" Color="#61696B"/>
+        <SolidColorBrush x:Key="Divider" Color="#E2E5E5"/>
+        <FontFamily x:Key="Serif">Georgia, Cambria, Microsoft YaHei UI</FontFamily>
         <Style TargetType="Button">
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Foreground" Value="#19665D"/>
-            <Setter Property="Background" Value="#E0F1EB"/>
-            <Setter Property="Padding" Value="15,8"/>
+            <Setter Property="Foreground" Value="#252626"/>
+            <Setter Property="Background" Value="#EFEFEF"/>
+            <Setter Property="Padding" Value="12,5"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Body" CornerRadius="8" Background="{TemplateBinding Background}" BorderThickness="1"
-                                Padding="{TemplateBinding Padding}">
+                        <Border x:Name="Body" CornerRadius="6" Background="{TemplateBinding Background}"
+                                BorderThickness="1" Padding="{TemplateBinding Padding}">
                             <ContentPresenter VerticalAlignment="Center"
                                               HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Body" Property="BorderBrush" Value="#338B7B"/>
-                            </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Body" Property="Opacity" Value="0.84"/>
+                                <Setter TargetName="Body" Property="BorderBrush" Value="#94BEB9"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Body" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Body" Property="Opacity" Value="0.7"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Body" Property="Opacity" Value="0.5"/>
+                                <Setter TargetName="Body" Property="Opacity" Value="0.48"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="Link" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+            <Setter Property="Padding" Value="3,3"/>
+        </Style>
+        <Style x:Key="Chevron" TargetType="Path">
+            <Setter Property="Data" Value="M0,0 L5,5 L10,0"/>
+            <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+            <Setter Property="StrokeThickness" Value="1.4"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="9,0,0,0"/>
+        </Style>
+        <Style x:Key="Keycap" TargetType="Border">
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Background" Value="#F1F2F2"/>
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="TextElement.FontFamily" Value="Consolas, Microsoft YaHei UI"/>
+            <Setter Property="TextElement.FontSize" Value="15"/>
+        </Style>
     </Window.Resources>
-    <Grid Margin="20,14">
+    <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <DockPanel>
-            <Image Source="/LineLens;component/Icon.png" Height="48" Width="48" Margin="-4,0,9,0"/>
-            <Button DockPanel.Dock="Right" VerticalAlignment="Center" Click="Configure" x:Name="Settings"
-                    Margin="8,0,0,0" Content="模型设置"/>
-            <Button DockPanel.Dock="Right" VerticalAlignment="Center" Click="ShowSample" x:Name="Sample"
-                    Content="打开示例"/>
-            <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="LineLens" FontWeight="SemiBold" FontSize="22"/>
-                <WrapPanel TextBlock.FontSize="12" TextBlock.Foreground="#526E72">
-                    <TextBlock x:Name="ShortcutLabel" Text="台词精读" Margin="0,0,8,0"/>
-                    <TextBlock x:Name="ShortcutError" Foreground="Firebrick" Visibility="Collapsed" Margin="0,0,8,0"/>
-                    <TextBlock x:Name="FollowHint"/>
-                </WrapPanel>
-            </StackPanel>
-        </DockPanel>
-        <StackPanel Grid.Row="1" Margin="0,10,0,8">
+        <Border BorderThickness="0,0,0,1" BorderBrush="{StaticResource Divider}" Padding="20,11">
             <DockPanel>
-                <Button x:Name="History" DockPanel.Dock="Right" Content="历史" Click="ShowHistory"
-                        Margin="6,0,0,0" Padding="10,8" Visibility="Collapsed" ToolTip="查看上次跟看的字幕"/>
-                <Button x:Name="FollowToggle" DockPanel.Dock="Right" Content="跟看视频" Click="ToggleFollow"
-                        Padding="10,8" Margin="6,0,0,0" IsEnabled="False" ToolTipService.ShowOnDisabled="True"
-                        ToolTip="选择窗口后开始本地跟看，开始新一轮会清空上次历史。"/>
-                <Button x:Name="Capture" DockPanel.Dock="Right" Content="识别字幕" IsEnabled="False"
-                        Click="ReadCaption" Padding="10,8" Margin="6,0,0,0" ToolTip="仅在本机识别，不发送台词"/>
-                <Button x:Name="SourceButton" Click="ChooseSource" Padding="12,8" Background="White"
-                        HorizontalContentAlignment="Stretch"
-                        AutomationProperties.Name="选择视频窗口">
-                    <DockPanel>
-                        <TextBlock DockPanel.Dock="Right" Text="⌄" Margin="6,0,0,0"/>
-                        <TextBlock x:Name="SourceLabel" Text="选择视频窗口" TextTrimming="CharacterEllipsis"/>
-                    </DockPanel>
-                </Button>
+                <Image Source="/LineLens;component/Icon.png" Height="42" Width="42" Margin="0,0,7,0"/>
+                <TextBlock Text="LineLens" FontWeight="Bold" FontSize="22" VerticalAlignment="Center"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button x:Name="History" Click="ShowHistory" Margin="0,0,8,0" Visibility="Collapsed"/>
+                    <Button x:Name="FollowToggle" Click="ToggleFollow" Content="跟看视频"/>
+                    <Button x:Name="Settings" Click="Configure" Margin="8,0,0,0" AutomationProperties.Name="设置">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
+                                       Text="&#xE713;" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                            <TextBlock Text="设置"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
             </DockPanel>
-        </StackPanel>
-        <Border Grid.Row="2" Padding="16,10" Background="White" CornerRadius="12"
-                BorderThickness="1" BorderBrush="#DCE7E5">
-            <StackPanel>
+        </Border>
+        <ScrollViewer x:Name="Page" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      Focusable="False">
+            <StackPanel Margin="20,16,20,10">
                 <DockPanel>
-                    <TextBlock Text="英文台词  ·  可粘贴或修正" Foreground="#19665D" FontWeight="SemiBold"/>
-                    <TextBlock Text="Ctrl+D 查词  ·  Ctrl+Enter 精读" TextAlignment="Right" FontSize="12"
-                               Foreground="#526E72" VerticalAlignment="Center"/>
+                    <TextBlock Text="英文台词" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <Button x:Name="ModelButton" Style="{StaticResource Link}" Click="Configure"
+                            HorizontalAlignment="Right" Margin="12,0,0,0" AutomationProperties.Name="模型设置">
+                        <DockPanel>
+                            <Path DockPanel.Dock="Right" Style="{StaticResource Chevron}"/>
+                            <TextBlock x:Name="ModelName" TextTrimming="CharacterEllipsis" FontSize="15"/>
+                        </DockPanel>
+                    </Button>
                 </DockPanel>
-                <TextBox x:Name="Result" TextWrapping="Wrap" BorderThickness="0" AcceptsReturn="True"
-                         VerticalScrollBarVisibility="Auto" MinLines="1" MaxLines="3" TextChanged="LineChanged"
-                         FontSize="21" FontWeight="SemiBold" Foreground="#183B40" Margin="-2,6,0,9"
-                         AutomationProperties.Name="英文台词"/>
-                <DockPanel>
-                    <Button DockPanel.Dock="Right" x:Name="Study" Content="AI 精读" Click="Submit"
-                            ToolTip="精读整句  Ctrl+Enter" AutomationProperties.AcceleratorKey="Ctrl+Enter"
-                            Margin="8,0,0,0" Foreground="White" Background="#176B60" IsEnabled="False"/>
-                    <Button DockPanel.Dock="Right" x:Name="Lookup" Content="指定查词  ▾" Click="ChooseWord"
-                            AutomationProperties.Name="指定查词" AutomationProperties.AcceleratorKey="Ctrl+D"
-                            ToolTip="选择原句中的单词，查看它在这里的意思  Ctrl+D"
-                            IsEnabled="False" Padding="11,8" Margin="8,0,0,0"/>
-                    <Button DockPanel.Dock="Right" x:Name="Stop" Content="取消" Click="Cancel"
-                            Margin="12,0,0,0" Visibility="Collapsed"/>
-                    <TextBlock x:Name="Status" Foreground="#526E72" FontSize="13" VerticalAlignment="Center"
-                               TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
-                               Text="暂停视频后取句，或直接输入台词。"/>
+                <Border Background="#E9F4F3" CornerRadius="12" Padding="12" MinHeight="70" Margin="0,13,0,0" BorderThickness="1">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Style.Triggers>
+                                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                    <Setter Property="BorderBrush" Value="#83B8B4"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <Grid>
+                        <TextBox x:Name="Result" Background="Transparent" BorderThickness="0" Padding="0"
+                                 TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
+                                 MinLines="2" MaxLines="5" TextChanged="LineChanged"
+                                 FontFamily="{StaticResource Serif}" FontSize="19" FontWeight="SemiBold"
+                                 Foreground="#171818" AutomationProperties.Name="英文台词"/>
+                        <TextBlock x:Name="Placeholder" IsHitTestVisible="False" Margin="2,1,0,0" TextWrapping="Wrap"
+                                   FontSize="16" Foreground="{StaticResource Secondary}" Text="粘贴英文台词，或从视频中取句"/>
+                    </Grid>
+                </Border>
+                <DockPanel x:Name="ContextActions" Visibility="Collapsed" Margin="0,12,0,0">
+                    <Button x:Name="Previous" Click="ChoosePrevious" Content="回看前文" Padding="10,4"
+                            ToolTip="选定台词后将发送该句和它之前最多 8 句，可能收费"/>
+                    <Button x:Name="Earlier" Click="StudyPrevious" Content="上一句" Margin="8,0,0,0" Padding="10,4"
+                            ToolTip="精读上一句，会发送该句和它之前最多 8 句，可能收费"/>
+                    <TextBlock x:Name="ContextCount" TextAlignment="Right" VerticalAlignment="Center"
+                               Foreground="{StaticResource Secondary}" FontSize="13"/>
+                </DockPanel>
+                <DockPanel x:Name="Actions" Margin="0,15,0,0">
+                    <Button x:Name="SourceButton" DockPanel.Dock="Right" Click="OpenLocal" Style="{StaticResource Link}"
+                            ToolTip="选择窗口、打开示例或识别字幕。仅在本机处理，不发送台词。"
+                            AutomationProperties.Name="本地取句">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="本地取句"/>
+                            <Path Style="{StaticResource Chevron}"/>
+                        </StackPanel>
+                        <Button.ContextMenu>
+                            <ContextMenu Placement="Bottom" Closed="CloseLocal">
+                                <MenuItem x:Name="Capture" Click="ReadCaption" IsEnabled="False" Visibility="Collapsed"
+                                          ToolTip="只识别当前画面的英文字幕，不发送台词">
+                                    <MenuItem.Header>
+                                        <StackPanel>
+                                            <TextBlock Text="识别字幕"/>
+                                            <TextBlock x:Name="SourceLabel" MaxWidth="320" TextTrimming="CharacterEllipsis"
+                                                       Foreground="{StaticResource Secondary}" FontSize="12"/>
+                                        </StackPanel>
+                                    </MenuItem.Header>
+                                </MenuItem>
+                                <MenuItem x:Name="ChooseWindow" Header="选择视频窗口" SubmenuOpened="ChooseSource"/>
+                                <MenuItem x:Name="Sample" Click="ShowSample" Header="打开示例"/>
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
+                    <Button x:Name="TryLine" DockPanel.Dock="Right" Click="FillExample" Content="试一句"
+                            ToolTip="填入一句示例台词，不会自动发送" Style="{StaticResource Link}" Margin="0,0,13,0"/>
+                    <WrapPanel>
+                        <Button x:Name="Retry" Click="RetryWord" Content="重试查词" Margin="0,0,8,0" Visibility="Collapsed"/>
+                        <Button x:Name="Back" Click="GoBack" Content="返回整句" Margin="0,0,8,0"
+                                Visibility="Collapsed" ToolTip="返回刚才的讲解，不重复发送"/>
+                        <Button x:Name="Study" Content="精读整句" Click="Submit" Margin="0,0,8,0"
+                                ToolTip="精读整句  Ctrl+Enter" AutomationProperties.AcceleratorKey="Ctrl+Enter"
+                                Foreground="White" Background="{StaticResource Accent}" IsEnabled="False"/>
+                        <Button x:Name="Lookup" Click="ChooseWord" AutomationProperties.Name="指定查词"
+                                AutomationProperties.AcceleratorKey="Ctrl+D" ToolTip="选择单词后再查词  Ctrl+D"
+                                Visibility="Collapsed" IsEnabled="False">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="指定查词"/>
+                                <Path Style="{StaticResource Chevron}"/>
+                            </StackPanel>
+                        </Button>
+                    </WrapPanel>
+                </DockPanel>
+                <DockPanel x:Name="Feedback" Visibility="Collapsed" Margin="0,9,0,0">
+                    <Button DockPanel.Dock="Right" x:Name="Stop" Content="取消" Click="Cancel" Margin="12,0,0,0"
+                            ToolTip="停止等待。已发送的文字无法撤回，可能仍会收费。" Visibility="Collapsed"/>
+                    <TextBlock x:Name="Status" Foreground="{StaticResource Secondary}" VerticalAlignment="Center"
+                               TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                 </DockPanel>
                 <ProgressBar x:Name="Progress" Margin="0,10,0,0" Height="3" Visibility="Collapsed"
-                             Foreground="#176B60" IsIndeterminate="True"/>
-            </StackPanel>
-        </Border>
-        <Border Grid.Row="3" Padding="16,9,16,10" Background="White" CornerRadius="12" Margin="0,8,0,0"
-                BorderThickness="1" BorderBrush="#DCE7E5">
-            <DockPanel>
-                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                    <Button x:Name="CopyNotes" DockPanel.Dock="Right" Content="复制笔记" Click="Copy"
-                            Margin="12,0,0,0" Padding="10,5" IsEnabled="False"
-                            AutomationProperties.AcceleratorKey="Ctrl+Shift+C" ToolTip="复制原句和完整讲解  Ctrl+Shift+C"/>
-                    <TextBlock x:Name="AnswerTitle" Text="中文精读" FontWeight="SemiBold" Foreground="#19665D"
-                               VerticalAlignment="Center"/>
-                    <TextBlock x:Name="ModelName" Foreground="#526E72" FontSize="12" TextTrimming="CharacterEllipsis"
-                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
-                               VerticalAlignment="Center" TextAlignment="Right" Margin="10,0,0,0"/>
-                </DockPanel>
-                <TextBlock DockPanel.Dock="Top" x:Name="ConnectionError" TextWrapping="Wrap" Foreground="Firebrick"
-                           Margin="0,0,0,8" Visibility="Collapsed" FontSize="13"/>
+                             Foreground="{StaticResource Accent}" IsIndeterminate="True"/>
+                <TextBlock x:Name="ConnectionError" TextWrapping="Wrap" Foreground="#A24224"
+                           Margin="0,10,0,0" Visibility="Collapsed" FontSize="13"/>
+                <TextBlock x:Name="Privacy" Foreground="{StaticResource Secondary}" TextWrapping="Wrap"
+                           Margin="0,10,0,0" LineHeight="18" FontSize="12"/>
+                <Border Height="1" Background="{StaticResource Divider}" Margin="0,15,0,15"/>
+                <StackPanel x:Name="Guide">
+                    <TextBlock Text="看视频时" FontSize="15" FontWeight="SemiBold"/>
+                    <DockPanel Margin="0,16,0,0">
+                        <TextBlock Text="暂停后精读英文字幕" VerticalAlignment="Center"/>
+                        <Border x:Name="StudyKey" DockPanel.Dock="Right" Style="{StaticResource Keycap}">
+                            <TextBlock x:Name="ShortcutLabel"/>
+                        </Border>
+                        <TextBlock x:Name="ShortcutError" Visibility="Collapsed" Foreground="#A24224"
+                                   TextWrapping="Wrap" TextAlignment="Right" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <DockPanel Margin="0,16,0,0">
+                        <TextBlock Text="跟看当前窗口或停止" VerticalAlignment="Center"/>
+                        <Border x:Name="FollowKey" DockPanel.Dock="Right" Style="{StaticResource Keycap}">
+                            <TextBlock x:Name="FollowHint"/>
+                        </Border>
+                        <TextBlock x:Name="FollowError" Visibility="Collapsed" Foreground="#A24224"
+                                   TextWrapping="Wrap" TextAlignment="Right" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <TextBlock x:Name="GuideText"
+                               TextWrapping="Wrap" LineHeight="23" Foreground="{StaticResource Secondary}" Margin="0,16,0,0"/>
+                </StackPanel>
                 <RichTextBox x:Name="Answer" IsReadOnly="True" BorderThickness="0" IsDocumentEnabled="False"
-                             VerticalScrollBarVisibility="Auto" Foreground="#183B40" Background="Transparent"
-                             FontSize="16" AutomationProperties.Name="精读与词条">
-                    <FlowDocument PagePadding="0" LineHeight="25"/>
+                             VerticalScrollBarVisibility="Disabled" Background="Transparent" Margin="-2,0,0,0"
+                             FontSize="15" AutomationProperties.Name="精读与词条" Visibility="Collapsed">
+                    <FlowDocument PagePadding="0" LineHeight="24"/>
                 </RichTextBox>
+            </StackPanel>
+        </ScrollViewer>
+        <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Divider}" Padding="15,13">
+            <DockPanel>
+                <Button Content="返回视频   Esc" Click="Dismiss" AutomationProperties.AcceleratorKey="Esc"/>
+                <Button x:Name="CopyNotes" DockPanel.Dock="Right" Content="复制笔记" Click="Copy"
+                        Visibility="Collapsed" IsEnabled="False" AutomationProperties.AcceleratorKey="Ctrl+Shift+C"
+                        ToolTip="复制原句和完整讲解  Ctrl+Shift+C"/>
+                <TextBlock x:Name="CopyStatus" TextAlignment="Right" VerticalAlignment="Center" Margin="10,0"
+                           FontSize="13" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
             </DockPanel>
         </Border>
-        <DockPanel Grid.Row="4" Margin="0,9,0,0">
-            <Button DockPanel.Dock="Right" Content="返回视频  Esc" Click="Dismiss" Margin="10,0,0,0" Padding="12,8"/>
-            <TextBlock x:Name="Privacy" Foreground="#526E72" TextWrapping="Wrap" VerticalAlignment="Center"
-                       LineHeight="19" FontSize="12"/>
-        </DockPanel>
     </Grid>
 </Window>

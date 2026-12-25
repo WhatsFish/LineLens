@@ -28,7 +28,7 @@ public partial class MainWindow
             card.Lookup.Click += ChooseWord;
             card.Back.Click += (_, _) => RestoreSentence();
             card.Retry.Click += async (_, _) => await RunAsync(null, study: true, focus: activeWord);
-            card.Previous.Click += (_, _) => OpenPrevious(card);
+            card.Previous.Click += ChoosePrevious;
             card.Closed += (_, _) =>
             {
                 if (Reading != card) return;
@@ -53,10 +53,17 @@ public partial class MainWindow
             Lookup.IsEnabled, CopyNotes.IsEnabled, activeWord.Length > 0 && sentenceAnswer.Length > 0,
             historySelection != null && !string.IsNullOrEmpty(historyContext), activeWord.Length > 0);
 
-    private void OpenPrevious(ReadingWindow card)
+    private void StudyPrevious(object sender, RoutedEventArgs e)
+    {
+        if (historySelection != null && Follow.History.Preceding(historySelection).LastOrDefault() is { } caption)
+            StudyCaption(caption, inEditor: true);
+    }
+
+    private void ChoosePrevious(object sender, RoutedEventArgs e)
     {
         if (historySelection == null) return;
-        var menu = new ContextMenu { PlacementTarget = card.Previous, Placement = PlacementMode.Bottom };
+        var anchor = (Button)sender;
+        var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
         foreach (var caption in Follow.History.Preceding(historySelection).Reverse())
         {
             var item = new MenuItem
@@ -64,13 +71,15 @@ public partial class MainWindow
                 Header = new TextBlock { Text = caption.Text, MaxWidth = 420, TextTrimming = TextTrimming.CharacterEllipsis },
                 ToolTip = caption.Text
             };
-            item.Click += (_, _) => StudyCaption(caption);
+            item.Click += (_, _) => StudyCaption(caption, inEditor: anchor == Previous);
             menu.Items.Add(item);
         }
-        card.Previous.ContextMenu = menu;
-        menu.Closed += (_, _) => card.Previous.ContextMenu = null;
+        anchor.ContextMenu = menu;
+        menu.Closed += (_, _) => anchor.ContextMenu = null;
         menu.IsOpen = true;
     }
+
+    private void GoBack(object sender, RoutedEventArgs e) => RestoreSentence();
 
     private void RestoreSentence()
     {
@@ -79,7 +88,7 @@ public partial class MainWindow
         CancelOperation();
         ClearAnswer();
         CompleteAnswer(answer, word: false);
-        Notice("已返回整句 · 未重新发送");
+        Notice("已返回整句 · 未重新发送", showOnHome: false);
     }
 
     private void CompleteAnswer(string answer, bool word)
@@ -87,6 +96,6 @@ public partial class MainWindow
         if (!word) sentenceAnswer = answer;
         DisplayAnswer(answer, word);
         notes = $"{Result.Text.Trim()}\n\n{answer}";
-        CopyNotes.IsEnabled = true;
+        UpdateActions();
     }
 }

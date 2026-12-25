@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using LineLens;
@@ -380,13 +381,15 @@ internal static class FollowCheck
         mock.ContinueStream.TrySetResult();
         var folder = Directory.CreateTempSubdirectory("LineLens-Follow-");
         string copied = "";
+        var sources = new List<VideoWindow>();
         var main = new MainWindow(new SettingsStore(Path.Combine(folder.FullName, "settings.dat")), null, mock.Address,
-            value => copied = value);
+            value => copied = value, () => sources);
         try
         {
             main.Show();
             await Until(() => main.ModelName.Text.Contains(ModelSettings.DefaultModel), "mock discovery");
-            await CheckSourceSwitchAsync(main, mock, directory);
+            await CheckPickerAsync(main, mock, sources, directory);
+            await CheckSourceSwitchAsync(main, mock, sources, directory);
             await CheckPlaybackAsync(main, mock, folder.FullName, directory, () => copied);
             await CheckLifecycleAsync(main, mock);
         }
@@ -398,7 +401,95 @@ internal static class FollowCheck
         }
     }
 
-    private static async Task CheckSourceSwitchAsync(MainWindow main, MockTutor mock, string? directory)
+    internal static void PickWindow(MainWindow main, VideoWindow target)
+    {
+        if (main.Reading != null) Click(main.Reading.Full);
+        main.WindowState = WindowState.Normal;
+        Click(main.FollowToggle);
+        var menu = main.FollowToggle.ContextMenu;
+        Require(!main.Follow.Live && menu is { IsOpen: true }, "Follow must wait for an explicit window choice");
+        Click(menu.Items.OfType<MenuItem>().Single(item => Equals(item.ToolTip, target.ToString())));
+        menu.IsOpen = false;
+    }
+
+    private static async Task CheckPickerAsync(MainWindow main, MockTutor mock, List<VideoWindow> sources, string? directory)
+    {
+        var sample = new SampleWindow();
+        sample.Show();
+        sources.Add(Program.Target(sample));
+        main.ShowStudyShortcut(alternate: true);
+        main.ShowFollowShortcut();
+        Click(main.FollowToggle);
+        var picker = main.FollowToggle.ContextMenu;
+        Require(picker is { IsOpen: true } && !main.Follow.Live, "No-source follow did not offer a picker");
+        main.HandleShortcut(Key.Escape, ModifierKeys.None);
+        Require(!picker.IsOpen && !main.Follow.Live && main.WindowState == WindowState.Normal, "Dismissed picker started capture");
+        await Until(() => main.FollowToggle.ContextMenu == null, "close source menu");
+        PickWindow(main, sources.Single());
+        await Until(() => main.Follow.History.Current != null, "direct follow picker");
+        var panel = main.FollowPanel!;
+        main.WindowState = WindowState.Normal;
+        await ShotAsync(main, directory, "Active");
+        Click(main.FollowToggle);
+        Require(main.Follow.Live && main.FollowPanel == panel && main.WindowState == WindowState.Minimized,
+            "Active follow action started or stopped a session instead of showing it");
+        Click(panel.Stop);
+        await main.Follow.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+        panel.Close();
+        main.WindowState = WindowState.Normal;
+        await ShotAsync(main, directory, "History");
+        Require(main.History.IsVisible && Equals(main.History.Content, "历史") && !main.Follow.Live,
+            "Local history not available after stopping");
+        Click(main.SourceButton);
+        main.ChooseWindow.IsSubmenuOpen = true;
+        await Until(() => main.ChooseWindow.Items.OfType<MenuItem>().Any(i => i.IsEnabled), "local source menu");
+        Click(main.ChooseWindow.Items.OfType<MenuItem>().Single());
+        main.SourceButton.ContextMenu.IsOpen = false;
+        Require(!main.Follow.Live && mock.Lines.IsEmpty && mock.Lookups.IsEmpty && mock.Batches.IsEmpty,
+            "Window selection contacted a model or silently restarted follow");
+        var original = sources.Single();
+        var saved = main.Follow.History.Lines.Single();
+        Click(main.FollowToggle);
+        picker = main.FollowToggle.ContextMenu;
+        Require(!main.Follow.Live && picker.Items.OfType<MenuItem>().Single().InputGestureText.Length > 0,
+            "Previously selected window was started implicitly or not marked");
+        main.HandleShortcut(Key.Escape, ModifierKeys.None);
+        Require(!main.Follow.Live && main.Follow.History.Lines.Single() == saved && main.Follow.Target == original &&
+            main.SourceLabel.Text == original.Title, "Cancelled selection changed the source or lost history");
+        await Until(() => main.FollowToggle.ContextMenu == null, "cancel remembered source");
+        Click(main.FollowToggle);
+        picker = main.FollowToggle.ContextMenu;
+        sample.Title = "LineLens · Another episode";
+        Click(picker.Items.OfType<MenuItem>().Single());
+        picker.IsOpen = false;
+        Require(!main.Follow.Live && main.Status.Text.Contains("重新选择") && main.Follow.History.Lines.Single() == saved,
+            "Source changed while picking but stale capture started or cleared history");
+        sources[0] = Program.Target(sample);
+        var other = new SampleWindow { Title = "LineLens · Another player" };
+        other.Captions.Text = "The last bus is here.";
+        other.Show();
+        sources.Add(Program.Target(other));
+        Click(main.FollowToggle);
+        picker = main.FollowToggle.ContextMenu;
+        var choices = picker.Items.OfType<MenuItem>().ToArray();
+        Require(choices.Length == 2 && choices.All(i => i.InputGestureText.Length == 0) &&
+            choices.All(i => !Equals(i.ToolTip, original.ToString())), "Fresh picker reused the previous window title");
+        Click(choices.Single(i => Equals(i.ToolTip, sources[1].ToString())));
+        picker.IsOpen = false;
+        await Until(() => main.Follow.History.Current?.Text == other.Captions.Text, "explicitly switched follow source");
+        Require(main.Follow.Target == sources[1] && main.SourceLabel.Text == other.Title &&
+            !main.Follow.History.Lines.Contains(saved) && mock.Lines.IsEmpty && mock.Lookups.IsEmpty && mock.Batches.IsEmpty,
+            "New selection started the wrong source or sent captions");
+        main.FollowPanel!.Close();
+        await main.Follow.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+        main.WindowState = WindowState.Normal;
+        other.Close();
+        sample.Close();
+        sources.Clear();
+        Console.WriteLine("PASS fresh picker, cancellation with history, stale title rejection and explicit source switch");
+    }
+
+    private static async Task CheckSourceSwitchAsync(MainWindow main, MockTutor mock, List<VideoWindow> sources, string? directory)
     {
         Click(main.Sample);
         var sourceA = Application.Current.Windows.OfType<SampleWindow>().Single();
@@ -412,6 +503,7 @@ internal static class FollowCheck
         {
             sourceB.Show();
             var target = Program.Target(sourceB);
+            sources.Add(target);
             const string edit = "Keep my unfinished correction here, even if I switch which video window I follow.";
             main.Result.Text = edit;
             main.Width = main.MinWidth;
@@ -425,14 +517,15 @@ internal static class FollowCheck
             main.ShowStudyShortcut(alternate: true);
             main.ShowFollowShortcut();
             await ShotAsync(main, directory, "Shortcut-active");
-            Require(main.SourceLabel.Text == target.Title && Equals(main.SourceButton.ToolTip, target.ToString()) &&
+            Require(main.SourceLabel.Text == target.Title && Equals(main.Capture.ToolTip, target.ToString()) &&
                 main.Result.Text == edit && main.Capture.IsEnabled, "Shortcut did not synchronize the selected window");
             CheckMinimumControls(main);
             main.ShowStudyShortcut(alternate: true, error: 1409);
             main.ShowFollowShortcut(error: 1409);
             await ShotAsync(main, directory, "Shortcut-conflict");
             CheckMinimumControls(main);
-            Require(main.ShortcutError.IsVisible && main.FollowHint.IsVisible, "Shortcut conflict not visible");
+            Require(main.ShortcutError.IsVisible && main.FollowError.IsVisible && !main.StudyKey.IsVisible &&
+                !main.FollowKey.IsVisible && !main.Placeholder.Text.Contains("Ctrl"), "Shortcut conflict not visible");
             Require(panel.HistoryList.IsVisible && panel.HistoryList.Items.Count == 0, "Expected open history without current");
             panel.Width = panel.MinWidth;
             panel.Height = panel.MinHeight;
@@ -488,7 +581,7 @@ internal static class FollowCheck
             Console.WriteLine("PASS same-target shortcut keeps rolling identity and eight prior lines; other window has none");
             main.OnFollowShortcut(null);
             await main.Follow.Completion.WaitAsync(TimeSpan.FromSeconds(2));
-            Click(main.FollowToggle);
+            PickWindow(main, target);
             await Until(() => main.Follow.History.Current != null, "UI restart after shortcut");
             Require(main.Follow.Target == target && main.WindowState == WindowState.Minimized &&
                 main.Result.Text.Length == 0, "Restart followed an earlier source or retained context");
@@ -504,6 +597,7 @@ internal static class FollowCheck
             await main.Follow.Completion.WaitAsync(TimeSpan.FromSeconds(2));
             sourceA.Close();
             sourceB.Close();
+            sources.Clear();
             main.WindowState = WindowState.Normal;
             main.Width = size.Width;
             main.Height = size.Height;
@@ -514,9 +608,12 @@ internal static class FollowCheck
 
     private static void CheckMinimumControls(MainWindow main)
     {
-        Console.WriteLine($"Minimum size: reading height={main.Answer.ViewportHeight:F0}, source width={main.SourceLabel.ActualWidth:F0}");
-        Require(main.Study.IsEnabled && main.FollowToggle.IsEnabled && main.Answer.ViewportHeight >= 170 &&
-            main.SourceLabel.ActualWidth >= 80 && main.Status.ActualHeight >= 14, "Small-window content clipped");
+        Require(main.Study.IsEnabled && main.FollowToggle.IsEnabled && main.Guide.IsVisible && !main.History.IsVisible &&
+            main.Page.ScrollableWidth == 0 && main.Page.ScrollableHeight == 0, "Small-window guide clipped");
+        Click(main.SourceButton);
+        main.SourceButton.ContextMenu.UpdateLayout();
+        Require(main.Capture.IsVisible && main.SourceLabel.ActualWidth is >= 80 and <= 320, "Source title clipped");
+        main.SourceButton.ContextMenu.IsOpen = false;
     }
 
     private static async Task CheckPlaybackAsync(MainWindow main, MockTutor mock, string folder, string? directory, Func<string> copied)
@@ -606,7 +703,7 @@ internal static class FollowCheck
                 "Previous menu included later captions or omitted the nearest one");
             previous.IsOpen = false;
             WordCheck.Choose(main, "reluctant");
-            await Until(() => Answer(main).Contains("reluctant  不太情愿的"), "inline word gloss");
+            await Until(() => Answer(main).ReplaceLineEndings("\n").Contains("reluctant\n不太情愿的"), "word gloss");
             Require(card.Explanation.IsVisible && card.Cancel.IsVisible && card.Back.IsVisible && !card.Copy.IsVisible,
                 "Word preview lost return or exposed unfinished notes");
             mock.FinishEntry.TrySetResult();
@@ -631,7 +728,19 @@ internal static class FollowCheck
             main.Width = main.MinWidth;
             main.Height = main.MinHeight;
             await ShotAsync(main, directory, "Follow-reading-small");
-            Require(main.Answer.ViewportHeight >= 175 && main.Result.Text == chosen.Text, "Small reading window clipped");
+            Require(main.Page.ViewportHeight - main.Answer.TranslatePoint(new Point(), main.Page).Y >= 175 &&
+                main.Result.Text == chosen.Text && main.Previous.IsVisible && main.Earlier.IsVisible,
+                "Small reading window clipped");
+            Click(main.Previous);
+            Require(main.Previous.ContextMenu.Items.Count == 8, "Home lost previous captions");
+            main.HandleShortcut(Key.Escape, ModifierKeys.None);
+            Require(main.Previous.ContextMenu is not { IsOpen: true } && main.IsActive && mock.Lines.Count == 1,
+                "Dismissing previous captions submitted a study or closed home");
+            mock.ExpectedPrevious = string.Join("\n", expected.Take(7));
+            Click(main.Earlier);
+            await Until(() => main.CopyNotes.IsEnabled, "previous sentence on home");
+            Require(main.Reading == null && mock.Lines.Count == 2 && mock.Lines.Last() == expected[7],
+                "Home previous action opened an overlay or used the wrong caption");
             clock.Restart();
             main.OnFollowShortcut(null);
             await follow.Completion.WaitAsync(TimeSpan.FromSeconds(2));
@@ -697,7 +806,7 @@ internal static class FollowCheck
         Click(main.Study);
         await Until(() => main.CopyNotes.IsEnabled, "unrelated capture clears context");
         int requests = mock.Lines.Count;
-        Click(main.FollowToggle);
+        PickWindow(main, Program.Target(sample));
         await Until(() => lines.Count == 1 && lines[0].Text == "We decided to call it a day.", "fresh session");
         var title = sample.Title;
         sample.Title = "Changed test page";
@@ -723,7 +832,7 @@ internal static class FollowCheck
         sample = Application.Current.Windows.OfType<SampleWindow>().Single();
         sample.Captions.Text = "Delayed.";
         await Task.Delay(300);
-        Click(main.FollowToggle);
+        PickWindow(main, Program.Target(sample));
         await Until(() => session.History.Current?.Text == "Delayed.", "restart");
         Click(main.FollowPanel!.StudyCurrent);
         await Until(() => Answer(main).Contains("正在模拟"), "pending history study");
@@ -731,7 +840,7 @@ internal static class FollowCheck
         await mock.Aborted.Task.WaitAsync(TimeSpan.FromSeconds(3));
         Require(!session.Live && !main.CopyNotes.IsEnabled, "Stop did not cancel pending history study");
         sample.Captions.Text = "Back at the station.";
-        Click(main.FollowToggle);
+        PickWindow(main, Program.Target(sample));
         await Until(() => session.History.Current?.Text == "Back at the station.", "restart during cancellation");
         await Task.Delay(800);
         Require(main.Result.Text.Length == 0 && string.IsNullOrWhiteSpace(Answer(main)) &&
@@ -739,11 +848,11 @@ internal static class FollowCheck
         main.FollowPanel!.Close();
         await session.Completion.WaitAsync(TimeSpan.FromSeconds(2));
         Require(!session.Live && main.FollowPanel == null, "Capture survived closing the overlay");
-        Click(main.FollowToggle);
+        PickWindow(main, Program.Target(sample));
         await Until(() => session.History.Current != null, "start from UI");
         Click(main.FollowPanel!.Stop);
         Require(!session.Live, "Stop button failed");
-        Click(main.FollowToggle);
+        PickWindow(main, Program.Target(sample));
         main.Close();
         await session.Completion.WaitAsync(TimeSpan.FromSeconds(2));
         Require(!session.Live && main.FollowPanel == null && mock.Lines.Count == requests + 1, "Background capture after app close");

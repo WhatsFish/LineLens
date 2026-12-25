@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Input;
 using LineLens;
 
 internal static class StudyCheck
@@ -56,7 +57,7 @@ internal static class StudyCheck
         finally { main.Close(); }
     }
 
-    public static async Task CheckMagpieAsync()
+    public static async Task CheckMagpieAsync(string? directory)
     {
         await using var mock = new MockTutor();
         await mock.StartAsync();
@@ -69,15 +70,67 @@ internal static class StudyCheck
             main.Show();
             await Until(() => main.ModelName.Text.Contains(ModelSettings.DefaultModel), "automatic model");
             Require(mock.CatalogRequests == 1 && !File.Exists(path), "Auto discovery must not change settings.");
+            main.ShowStudyShortcut(alternate: true);
+            main.ShowFollowShortcut();
+            Require(main.Guide.IsVisible && main.Placeholder.Text.Contains("Shift+Ctrl+Alt+L") &&
+                main.StudyKey.IsVisible && main.FollowKey.IsVisible && main.TryLine.IsVisible &&
+                !main.Study.IsEnabled && !main.Lookup.IsVisible && !main.CopyNotes.IsVisible &&
+                !main.History.IsVisible && main.FollowToggle.IsEnabled, "Unexpected empty home actions");
+            async Task InspectHome(string name)
+            {
+                var initial = main.RenderSize;
+                double width = main.Width, height = main.Height;
+                foreach (bool compact in new[] { false, true })
+                {
+                    if (compact)
+                    {
+                        main.Width = main.MinWidth;
+                        main.Height = main.MinHeight;
+                    }
+                    await main.Dispatcher.InvokeAsync(main.UpdateLayout, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    Require(main.Page.ScrollableWidth == 0 && main.Result.ActualHeight >= 40 &&
+                        main.FollowToggle.ActualWidth >= 65 && main.Settings.ActualWidth >= 65 &&
+                        main.Settings.TranslatePoint(new Point(main.Settings.ActualWidth, 0), main).X < main.ActualWidth &&
+                        (!main.Guide.IsVisible || main.Page.ScrollableHeight == 0), $"Clipped home: {name} {main.Width}");
+                    if (directory != null)
+                        await Program.ScreenshotAsync(main, Path.Combine(directory, name + (compact ? "-small.png" : ".png")));
+                }
+                main.Width = width;
+                main.Height = height;
+                await Until(() => main.RenderSize == initial, "restore after resize");
+            }
+            await InspectHome("Home");
+            Click(main.TryLine);
+            Require(main.Study.IsEnabled && main.Lookup.IsVisible && !main.TryLine.IsVisible &&
+                !main.Placeholder.IsVisible && mock.Lines.IsEmpty, "Example must fill the editor without sending");
+            await InspectHome("Input");
+            Click(main.SourceButton);
+            Require(main.SourceButton.ContextMenu.IsOpen && !main.Capture.IsVisible && main.Sample.IsEnabled,
+                "Local menu must not offer capture without a source");
+            main.HandleShortcut(Key.Escape, ModifierKeys.None);
+            Require(main.WindowState == WindowState.Normal && !main.SourceButton.ContextMenu.IsOpen, "Local menu Esc");
             Click(main.Sample);
             await Task.Delay(400);
             await main.ReadCaptionAsync();
             Require(mock.Lines.IsEmpty && main.Result.Text == "We decided to call it a day.", "Local OCR isolation");
             Click(main.Study);
             await Until(() => Answer(main).Contains("正在模拟"), "first stream delta");
+            Require(main.Stop.IsVisible && main.Result.IsReadOnly && !main.Actions.IsVisible &&
+                !main.CopyNotes.IsVisible && !main.ModelButton.IsEnabled && !main.Settings.IsEnabled &&
+                !main.Guide.IsVisible, "Busy home exposes duplicate actions");
+            await InspectHome("Busy");
             mock.ContinueStream.TrySetResult();
             await Until(() => main.Status.Text.StartsWith("精读完成"), "stream completion");
-            Require(Answer(main).Contains("短语｜call it a day") && !Answer(main).Contains("正在模拟"), "Final answer replacement");
+            await InspectHome("Sentence");
+            Require(HasPhrase(main) && !Answer(main).Contains("正在模拟") && !main.Study.IsVisible &&
+                main.CopyNotes.IsVisible && main.Lookup.IsVisible, "Final answer replacement");
+            main.HandleShortcut(Key.Enter, ModifierKeys.Control);
+            Require(main.CopyNotes.IsVisible && mock.Lines.Count == 1, "Hidden action resubmitted a completed study");
+            WordCheck.Choose(main, "call");
+            await Until(() => main.Back.IsVisible && main.CopyNotes.IsVisible, "home word with saved sentence");
+            Click(main.Back);
+            Require(HasPhrase(main) && mock.Lines.Count == 1 && mock.Lookups.Count == 1 && !main.Back.IsVisible,
+                "Returning to a sentence must not send another request");
             Submit(main, "Delayed.");
             await Until(() => Answer(main).Contains("正在模拟"), "in-flight stream");
             Click(main.Stop);
@@ -90,8 +143,10 @@ internal static class StudyCheck
             {
                 Submit(main, line);
                 await Until(() => main.Status.Text.Contains(error), line);
-                Require(!Answer(main).Contains("正在模拟"), "Stale stream preview");
+                Require(!Answer(main).Contains("正在模拟") && main.Feedback.IsVisible && main.Study.IsVisible &&
+                    !main.CopyNotes.IsVisible && main.Guide.IsVisible, "Stale stream preview");
             }
+            await InspectHome("Failure");
             Console.WriteLine("PASS Magpie discovery -> local capture -> Responses SSE delta and completion; cancel, JSON, failure and truncation");
 
             var dialog = new SettingsWindow(store, ModelSettings.Magpie(address: mock.Address + "/gated"));
@@ -130,6 +185,21 @@ internal static class StudyCheck
             Require(existing.ModelName.Text.Contains("local-mock") && store.Load()?.Key == mock.Key
                 && mock.CatalogRequests == before, "Existing provider or key changed by discovery");
             existing.Close();
+            string longModel = "local-" + new string('m', 150);
+            store.Save(ModelSettings.Magpie(longModel, mock.Address));
+            var narrow = new MainWindow(store, null, mock.Address);
+            narrow.Width = narrow.MinWidth;
+            narrow.Height = narrow.MinHeight;
+            narrow.ShowStudyShortcut(alternate: false);
+            narrow.ShowFollowShortcut();
+            narrow.Show();
+            await narrow.Dispatcher.InvokeAsync(narrow.UpdateLayout, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            Require(narrow.ModelButton.ToolTip.ToString()!.Contains(longModel) &&
+                narrow.ModelName.ActualWidth > 100 && narrow.ModelName.ActualWidth < narrow.Page.ViewportWidth - 100 &&
+                narrow.Placeholder.Text.Contains("Ctrl+Alt+L") && !narrow.Placeholder.Text.Contains("Shift") &&
+                narrow.Page.ScrollableWidth == 0 && narrow.Page.ScrollableHeight == 0, "Long model squeezed the guide");
+            if (directory != null) await Program.ScreenshotAsync(narrow, Path.Combine(directory, "Narrow.png"));
+            narrow.Close();
             Console.WriteLine("PASS model list refresh, optional key, choose/manual, fallback, empty, 401, no redirect, saved service precedence");
         }
         finally
@@ -197,7 +267,7 @@ internal static class StudyCheck
 
             await HotkeyAsync(target!, alternate);
             await Until(() => main.Status.Text.StartsWith("精读完成"), "hotkey study");
-            Require(mock.Lines.SequenceEqual(["We decided to call it a day."]) && Answer(main).Contains("短语｜call it a day"),
+            Require(mock.Lines.SequenceEqual(["We decided to call it a day."]) && HasPhrase(main),
                 "Hotkey did not send exactly the OCR caption and render its study.");
             Require(VideoWindow.Foreground() == null, "The app must not target itself.");
             Press(Program.Target(main.Reading!).Handle, 0x1B);
@@ -241,7 +311,7 @@ internal static class StudyCheck
             await Until(() => Answer(main).Contains("正在模拟"), "hotkey stream");
             mock.ContinueStream.TrySetResult();
             await Until(() => main.Status.Text.StartsWith("精读完成"), "Magpie final");
-            Require(Answer(main).Contains("短语｜call it a day") && mock.Lines.Last() == "We decided to call it a day.",
+            Require(HasPhrase(main) && mock.Lines.Last() == "We decided to call it a day.",
                 "Automatic Magpie hotkey request");
             if (screenshot != null) await Program.ScreenshotAsync(main.Reading!, screenshot);
             Console.WriteLine("PASS hotkey release/reacquire -> default Magpie -> OCR -> streamed study (mock)");
@@ -261,6 +331,9 @@ internal static class StudyCheck
     internal static string Answer(MainWindow main) =>
         new TextRange(main.Answer.Document.ContentStart, main.Answer.Document.ContentEnd).Text;
 
+    internal static bool HasPhrase(MainWindow main) =>
+        Answer(main).ReplaceLineEndings("\n").Contains("短语\ncall it a day");
+
     private static void Configure(MainWindow main, MockTutor mock)
     {
         main.Dispatcher.InvokeAsync(() =>
@@ -277,6 +350,8 @@ internal static class StudyCheck
     }
 
     internal static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    internal static void Click(MenuItem item) => item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
 
     private static void Submit(MainWindow main, string text)
     {

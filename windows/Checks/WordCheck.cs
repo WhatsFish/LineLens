@@ -143,20 +143,30 @@ internal static class WordCheck
     private static async Task CheckReadingPaneAsync(MainWindow main, string? directory, string name)
     {
         await main.Dispatcher.InvokeAsync(main.UpdateLayout, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-        Console.WriteLine($"{name}: {main.ActualWidth}x{main.ActualHeight}, reading viewport {main.Answer.ViewportWidth:F0}x{main.Answer.ViewportHeight:F0}, content height {main.Answer.ExtentHeight:F0}");
+        var page = main.Page;
+        double readingHeight = page.ViewportHeight - main.Answer.TranslatePoint(new Point(), page).Y;
+        Console.WriteLine($"{name}: {main.ActualWidth}x{main.ActualHeight}, reading height {readingHeight:F0}, page height {page.ExtentHeight:F0}");
         if (directory != null) await Program.ScreenshotAsync(main, Path.Combine(directory, name + ".png"));
-        Require(main.Answer.ViewportHeight >= 175 && main.Answer.ExtentWidth <= main.Answer.ViewportWidth + 2,
+        Require(readingHeight >= 175 && page.ScrollableWidth == 0 && main.Answer.ExtentWidth <= main.Answer.ViewportWidth + 2,
             "Reading pane clipped or too short");
-        foreach (var button in new[] { main.Lookup, main.Study, main.CopyNotes, main.Capture })
+        foreach (var button in new[] { main.Lookup, main.Study, main.CopyNotes, main.SourceButton })
         {
             var pos = button.TranslatePoint(new Point(), main);
             Require(button.IsVisible && button.IsEnabled && pos.X >= 0 && pos.X + button.ActualWidth <= main.ActualWidth,
                 $"Control clipped: {button.Name}");
         }
-        main.Answer.ScrollToEnd();
+        page.ScrollToBottom();
         await main.Dispatcher.InvokeAsync(main.UpdateLayout, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-        Require(main.Answer.VerticalOffset + main.Answer.ViewportHeight >= main.Answer.ExtentHeight - 2, "Last section unreachable");
-        main.Answer.ScrollToHome();
+        Require(main.Answer.TranslatePoint(new Point(0, main.Answer.ActualHeight), page).Y <= page.ViewportHeight + 2 &&
+            main.Answer.ExtentHeight <= main.Answer.ViewportHeight + 2, "Last section unreachable");
+        if (page.ScrollableHeight > 0)
+        {
+            var host = (UIElement)main.Answer.Template.FindName("PART_ContentHost", main.Answer);
+            host.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, 120) { RoutedEvent = Mouse.MouseWheelEvent });
+            await main.Dispatcher.InvokeAsync(main.UpdateLayout, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            Require(page.VerticalOffset < page.ScrollableHeight, "The answer swallowed the page scroll");
+        }
+        page.ScrollToTop();
     }
 
     private static void Require(bool condition, string reason)

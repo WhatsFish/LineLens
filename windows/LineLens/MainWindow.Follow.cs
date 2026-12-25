@@ -1,6 +1,9 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
+using System.Windows.Media;
 
 namespace LineLens;
 
@@ -24,13 +27,11 @@ public partial class MainWindow
 
     internal void ShowFollowShortcut(int error = 0)
     {
-        FollowHint.Text = error switch
-        {
-            0 => "Ctrl+Alt+K 跟看",
-            1409 => "Ctrl+Alt+K 占用，请用跟看按钮",
-            _ => $"跟看热键不可用（{error}），请用按钮"
-        };
-        FollowHint.Foreground = error == 0 ? ShortcutLabel.Foreground : ShortcutError.Foreground;
+        FollowKey.Visibility = error == 0 ? Visibility.Visible : Visibility.Collapsed;
+        FollowError.Visibility = error == 0 ? Visibility.Collapsed : Visibility.Visible;
+        FollowHint.Text = "Ctrl+Alt+K";
+        if (error != 0)
+            FollowError.Text = error == 1409 ? "快捷键已占用，请用跟看按钮" : $"快捷键不可用（{error}）";
     }
 
     internal void OnFollowShortcut(VideoWindow? foregroundWindow)
@@ -41,8 +42,24 @@ public partial class MainWindow
 
     private void ToggleFollow(object sender, RoutedEventArgs e)
     {
-        if (Follow.Live) Follow.Stop();
-        else StartFollow(selected);
+        if (Follow.Live)
+        {
+            ShowPanel();
+            WindowState = WindowState.Minimized;
+        }
+        else ShowFollowPicker();
+    }
+
+    private void ShowFollowPicker()
+    {
+        var menu = new ContextMenu { PlacementTarget = FollowToggle, Placement = PlacementMode.Bottom };
+        PopulateWindows(menu.Items, StartFollow);
+        FollowToggle.ContextMenu = menu;
+        menu.Closed += (_, _) =>
+        {
+            if (FollowToggle.ContextMenu == menu) FollowToggle.ContextMenu = null;
+        };
+        menu.IsOpen = true;
     }
 
     private void StartFollow(VideoWindow? target)
@@ -69,37 +86,42 @@ public partial class MainWindow
         if (returnFocus) target.Activate();
     }
 
-    private void ShowHistory(object sender, RoutedEventArgs e) => ShowPanel();
+    private void ShowHistory(object sender, RoutedEventArgs e) => ShowPanel(review: Follow.Learning.Used);
 
-    private void ShowPanel()
+    private void ShowPanel(bool review = false)
     {
         if (FollowPanel == null)
         {
             FollowPanel = new FollowWindow(Follow, StudyCaption, () => settings, writeNotes);
             FollowPanel.Closed += (_, _) => FollowPanel = null;
         }
-        FollowPanel.ShowHistory();
+        FollowPanel.ShowHistory(review);
         FollowPanel.Show();
     }
 
     private void UpdateFollowControls()
     {
-        FollowToggle.IsEnabled = Follow.Live || (selected != null && operation == null);
-        FollowToggle.Content = Follow.Live ? "停止跟看" : "跟看视频";
-        FollowToggle.ToolTip = Follow.Live ? "停止本地识别，保留本次历史" : "选择窗口开始本地跟看，开始新一轮会清空上次历史。";
-        History.ToolTip = Follow.Live ? "展开跟看历史" : "查看上次跟看的字幕";
-        History.Visibility = Follow.History.Lines.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        History.Content = $"历史 {Follow.History.Lines.Count}";
+        FollowToggle.IsEnabled = operation == null;
+        FollowToggle.Content = Follow.Live ? "● 跟看中" : "跟看视频";
+        FollowToggle.Foreground = Follow.Live ? (Brush)FindResource("Accent") : Foreground;
+        FollowToggle.ToolTip = Follow.Live ? "显示跟看浮窗，可在浮窗中停止跟看" : "选择窗口开始本地跟看。开始新一轮会清空上次历史和小结。";
+        History.Visibility = !Follow.Live && Follow.History.Lines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        History.Content = Follow.Learning.Used ? "学习小结" : "历史";
+        GuideText.Text = Follow.Live ? "点「跟看中」返回浮窗，可点读字幕或停止跟看。"
+            : History.Visibility == Visibility.Visible ? "点「跟看视频」选择窗口。选定后会开始新一轮，清空上次历史和小结。"
+            : "点「跟看视频」选择窗口，点字幕即可精读。开启「AI 学习提取」后，停止跟看即可回顾本次重点。";
     }
 
-    private async void StudyCaption(Caption caption)
+    private void StudyCaption(Caption caption) => StudyCaption(caption, inEditor: false);
+
+    private async void StudyCaption(Caption caption, bool inEditor)
     {
         if (configuring || Follow.Target == null) return;
         if (!Follow.History.Lines.Contains(caption)) return;
         CancelOperation();
         Select(Follow.Target);
         SelectCaption(caption);
-        PresentReading(Follow.Target);
+        if (!inEditor) PresentReading(Follow.Target);
         await RunAsync(null, study: true);
     }
 
@@ -121,15 +143,18 @@ public partial class MainWindow
 
     private void UpdatePrivacy()
     {
+        int count = string.IsNullOrEmpty(historyContext) ? 0 : historyContext.Count(c => c == '\n') + 1;
+        ContextActions.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ContextCount.Text = $"已结合前 {count} 句";
         if (Follow.Learning.Enabled)
         {
-            Privacy.Text = "AI 学习提取已开启 · 新句和修正会立即或排队发送，可能逐句计费。点读另附最多 8 句前文。";
+            Privacy.Text = Follow.Live ? "AI 学习提取已开启，新句和修正会发送，可能逐句计费。点读另附最多 8 句前文。"
+                : "正在整理学习小结，待处理的台词可能继续发送并计费。";
             return;
         }
-        Privacy.Text = settings == null ? "未配置模型时只在本机识别，不会发送台词。"
-            : !string.IsNullOrEmpty(historyContext)
-                ? $"精读和查词会发送本句、选词及前 {historyContext.Count(c => c == '\n') + 1} 句。编辑后不带前文。"
-                : Follow.Live ? "跟看同一窗口时，精读热键会附带最多 8 句前文。截图不上传。"
-                : "仅发送原句和选词，截图不上传。模型可能收费。";
+        Privacy.Text = settings == null ? "未连接模型时仅在本机识别，不发送台词。"
+            : count > 0 ? "精读和查词会发送原句、选词和前文，可能收费。编辑后不带前文。"
+            : Follow.Live ? "在跟看窗口按精读快捷键会发送本句和最多 8 句前文，可能收费。截图不上传。"
+            : "精读和查词会发送原句和选词，可能收费。截图不上传。";
     }
 }

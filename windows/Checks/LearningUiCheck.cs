@@ -545,13 +545,24 @@ internal static class LearningUiCheck
                 "Consent boundary or source grounding changed in the real capture flow");
             await window.Follow.Completion.WaitAsync(TimeSpan.FromSeconds(3));
             overlay.Close();
+            window.Width = window.MinWidth;
+            window.Height = window.MinHeight;
+            window.Result.Text = "Keep my edit.";
+            window.Close();
+            Click(window.Tray!.Menu.Items.OfType<MenuItem>().First());
+            await Until(() => window.IsVisible && window.WindowState == WindowState.Normal, "restore home from tray");
+            window.UpdateLayout();
+            Require(window.Result.Text == "Keep my edit." && mock.Lines.IsEmpty && window.History.IsVisible &&
+                window.Settings.TranslatePoint(new Point(window.Settings.ActualWidth, 0), window).X < window.ActualWidth,
+                "Restoring summary changed the editor or clipped settings at minimum size");
             Click(window.History);
             var reopened = window.FollowPanel ?? throw new InvalidOperationException("Cannot reopen history");
             reopened.Opacity = 0;
             reopened.Topmost = false;
-            Require(reopened.HistoryList.IsVisible && !reopened.ReviewPane.IsVisible, "History button reopened review");
-            Click(reopened.ReviewButton);
-            Require(reopened.ReviewPane.IsVisible && reopened.CopyReview.IsEnabled, "Review lost after reopening");
+            Require(Equals(window.History.Content, "学习小结") && reopened.ReviewPane.IsVisible &&
+                reopened.CopyReview.IsEnabled, "Summary button did not reopen review");
+            Click(reopened.Expand);
+            Require(reopened.HistoryList.IsVisible && !reopened.ReviewPane.IsVisible, "History lost after reopening");
             reopened.Close();
             mock.Batches.Clear();
             Console.WriteLine("PASS owned WGC source -> OCR -> changed current at confirmation -> one opted-in caption only");

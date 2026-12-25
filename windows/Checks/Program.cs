@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Interop;
 using LineLens;
 using Windows.Graphics.Imaging;
@@ -28,9 +27,9 @@ internal static class Program
         if (args.Length == 0) return 0;
         if (args is not (["--live"] or ["--live", _] or ["--video"] or ["--browser", "chrome" or "edge"]
             or ["--study"] or ["--study", _] or ["--image" or "--image-prefix", _, _] or ["--magpie"] or ["--discover"]
-            or ["--words" or "--follow" or "--learning-ui" or "--density"] or ["--words" or "--follow" or "--learning-ui" or "--density", _] or ["--tray"]))
+            or ["--words" or "--follow" or "--learning-ui" or "--density"] or ["--magpie" or "--words" or "--follow" or "--learning-ui" or "--density", _] or ["--tray"]))
         {
-            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --image-prefix file.png prefix | --magpie | --discover | --words [screenshot directory] | --follow [screenshot directory] | --tray | --learning | --learning-ui [screenshot directory] | --density [screenshot directory]]");
+            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --image-prefix file.png prefix | --magpie [screenshot directory] | --discover | --words [screenshot directory] | --follow [screenshot directory] | --tray | --learning | --learning-ui [screenshot directory] | --density [screenshot directory]]");
             return 2;
         }
 
@@ -44,7 +43,7 @@ internal static class Program
                 "--browser" => BrowserCheck.PlayAsync(args[1]),
                 "--study" => StudyCheck.RunAsync(args.ElementAtOrDefault(1)),
                 "--image" or "--image-prefix" => CheckImageAsync(args[1], args[2], args[0] == "--image-prefix"),
-                "--magpie" => StudyCheck.CheckMagpieAsync(),
+                "--magpie" => StudyCheck.CheckMagpieAsync(args.ElementAtOrDefault(1)),
                 "--words" => WordCheck.RunAsync(args.ElementAtOrDefault(1)),
                 "--follow" => FollowCheck.RunAsync(args.ElementAtOrDefault(1)),
                 "--tray" => TrayCheck.RunAsync(),
@@ -171,7 +170,7 @@ internal static class Program
         var main = new MainWindow(store, null);
         main.Show();
         if (main.Capture.IsEnabled) throw new InvalidOperationException("No window should be preselected.");
-        main.Sample.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        StudyCheck.Click(main.Sample);
         await Task.Delay(450);
         await main.ReadCaptionAsync();
         Console.WriteLine($"UI: {main.Result.Text} ({main.Status.Text})");

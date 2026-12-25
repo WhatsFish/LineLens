@@ -39,8 +39,9 @@ internal static class TrayCheck
         await mock.StartAsync();
         mock.RevealTranslation = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var store = new SettingsStore(Path.Combine(Path.GetTempPath(), $"LineLens-{Guid.NewGuid():N}.dat"));
-        var main = new MainWindow(store, null, mock.Address) { Title = "LineLens · 托盘测试", ShowActivated = false };
         var video = new SampleWindow { ShowInTaskbar = false, ShowActivated = true };
+        var main = new MainWindow(store, null, mock.Address, availableWindows: () => [Program.Target(video)])
+            { Title = "LineLens · 托盘测试", ShowActivated = false };
         main.EnableTray();
         try
         {
@@ -130,7 +131,7 @@ internal static class TrayCheck
                 "Reduced motion left an animation active or went off-screen");
             Console.WriteLine($"PASS WPF height: {height:F0} -> {intermediate:F0} -> {card.ActualHeight:F0} DIP; rapid reversal, reduced motion and work area");
             Require(card.IsActive && mock.Lines.Single() == "We decided to call it a day." &&
-                Answer(main).Contains("短语｜call it a day"), "Restored study did not activate");
+                HasPhrase(main), "Restored study did not activate");
             var answer = Answer(main);
             Require(VideoWindow.Describe(source.Handle) == source && video.IsVisible, "Owned video no longer available");
             if (ownsForeground)
@@ -152,7 +153,7 @@ internal static class TrayCheck
             main.HandleShortcut(System.Windows.Input.Key.Escape, System.Windows.Input.ModifierKeys.None);
             Require(main.IsVisible && main.WindowState == WindowState.Minimized, "Esc should minimize, not hide");
             menu[0].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            Click(main.FollowToggle);
+            FollowCheck.PickWindow(main, source);
             await Until(() => main.Follow.History.Current != null, "local follow");
             Hide();
             await main.Follow.Completion.WaitAsync(TimeSpan.FromSeconds(3));

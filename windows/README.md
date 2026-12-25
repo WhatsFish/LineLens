@@ -2,14 +2,14 @@
 
 双击 **`windows\run.cmd`**。脚本会启动 .NET 构建并等待应用退出，首次还原 Windows SDK 引用需要联网。
 
-1. **只试本机识别**：点「打开示例」→「识别字幕」，应读出 **We decided to call it a day.**。也可在下拉框选择播放器或浏览器窗口后点「识别字幕」。即使已经配置模型，这个按钮也不会发送文字。
-2. **启用精读**：已有设置会继续使用。首次启动会在后台查找本机 Magpie。看到「Magpie · 模型 ID」即可使用；若连接失败，请启动 Magpie，在「模型设置」中刷新列表、选择或手填模型，再点「保存并启用」。也可直接粘贴或修正英文台词，点「AI 精读」提交。
-3. **从视频取句**：让视频窗口位于前台，暂停在英文字幕处，按窗口上方显示的组合键。默认 **Ctrl+Alt+L**，冲突时自动改用 **Shift+Ctrl+Alt+L**，均被占用时仍可手动选窗。模型就绪后，热键会自动发送本次识别出的原句；**正在跟看同一窗口时，会使用拼合后的当前句和最多 8 句前文**。没有可用设置时只识别。热键不会捕获 LineLens 自己的窗口，内置示例请用第 1 步。
-4. **指定查词**：在浮窗按 **Ctrl+D** 或点「指定查词」，用方向键和 Enter 选词。打开菜单不会发请求，选定后才会发送当前原句、所选单词和已关联的前文。列表按首次出现顺序去重，略过常见虚词。修正原句后，列表会随之更新。按 **Ctrl+Enter** 可重新精读整句。
+1. **只试本机识别**：点「本地取句」→「打开示例」，再点「本地取句」→「识别字幕」，应读出 **We decided to call it a day.**。也可用「本地取句」→「选择视频窗口」选定播放器或浏览器。即使已配置模型，「识别字幕」也不会发送文字。
+2. **启用精读**：已有设置会继续使用。首次启动会在后台查找本机 Magpie。「英文台词」右侧显示当前模型，点模型名、「连接模型」或页头「设置」均可打开模型设置。若连接失败，请启动 Magpie，刷新列表、选择或手填模型，再点「保存并启用」。粘贴或修正英文台词，也可点「试一句」填入示例；点「精读整句」或按 **Ctrl+Enter** 才会提交。
+3. **从视频取句**：让视频窗口位于前台，暂停在英文字幕处，按主页「看视频时」显示的组合键。默认 **Ctrl+Alt+L**，冲突时自动改用 **Shift+Ctrl+Alt+L**，均被占用时仍可手动选窗。模型就绪后，热键会自动发送本次识别出的原句；**正在跟看同一窗口时，会使用拼合后的当前句和最多 8 句前文**。没有可用设置时只识别。热键不会捕获 LineLens 自己的窗口，内置示例请用第 1 步。
+4. **指定查词**：在主页或浮窗按 **Ctrl+D** 或点「指定查词」，用方向键和 Enter 选词。打开菜单不会发请求，选定后才会发送当前原句、所选单词和已关联的前文。列表按首次出现顺序去重，略过常见虚词。修正原句后，列表会随之更新。已有整句讲解时，点「返回整句」直接恢复，不会再次发送。
 5. **复制笔记**：讲解完成后，点「复制笔记」或按 **Ctrl+Shift+C** 复制原句和整份词条或讲解，包括滚动区域里的内容。编辑原句后需重新精读或查词。
 6. 浮窗中点「取消」可终止等待，按 **Esc** 可先收起选词菜单；菜单关闭时，Esc 会取消操作、最小化浮窗并尝试返回视频。已发出的文字无法撤回，服务可能仍计费。
 
-视频热键和跟看点读都会打开独立的随看精读卡。拖动标题可移动，翻译或词义出现时卡片会展开。整句精读完成后再查词，点「返回整句」即可恢复原讲解，不会再次发送。「前文」可另选之前的台词精读，选定后会发起新请求。点「完整精读」可切回编辑窗口查看原句、修正或设置模型，不会重复提交。
+视频热键和跟看点读都会打开独立的随看精读卡。拖动标题可移动，翻译或词义出现时卡片会展开。点「完整精读」可切回编辑窗口查看原句、修正或设置模型，不会重复提交。从浮窗的「前文」或主页的「回看前文」选定另一句，或直接点「上一句」，会发起新的精读请求。
 
 ## 系统托盘
 
@@ -19,13 +19,13 @@
 
 ## 跟看视频
 
-选定播放器后点「跟看视频」，或在前台视频窗口按 **Ctrl+Alt+K**。如果热键被占用，请用按钮。主窗口会最小化，浮窗在本地持续识别同一窗口。快捷键选中的窗口也会用于后续手动识别和重新跟看，已手动编辑的台词会保留。切换应用不会切换来源。原窗口隐藏、最小化或标题改变时暂停，恢复后继续；窗口关闭时停止。
+每次点「跟看视频」都会列出当前可选窗口，包括已打开的内置示例。上次选择仍有效时会有标记。选定后才开始新一轮，取消选窗不会更换来源或清空历史。也可以在前台视频窗口按 **Ctrl+Alt+K** 直接跟看。主窗口会最小化，浮窗在本地持续识别同一窗口。快捷键选中的窗口也会用于后续手动识别，已手动编辑的台词会保留。切换应用不会切换来源。原窗口隐藏、最小化或标题改变时暂停，恢复后继续；窗口关闭时停止。
 
 跟看浮窗置顶，拖动顶部可移动。历史默认展开，按「历史」收起或展开。当前句单独显示，换句后才加入历史，新句在上。向下翻看旧句时列表保持原位，滚回顶部即可看到新句。点击当前句、「精读当前句」或任意历史行才会精读。**从跟看浮窗点读时会附带该句之前最多 8 句台词**，对这句继续查词也使用同一段前文，绝不包含后来的句子。修改原句、重新取句或更换来源后不再带前文。
 
 滚动长句在浮窗中优先显示最新的三行，悬停可看完整原句，点读也使用完整原句。换句才会滑动，续句和高亮更新不会重播动画。关闭 Windows 的动画效果后，字幕和精读卡会直接切换。
 
-再按 **Ctrl+Alt+K** 或点「停止跟看」结束。关闭跟看浮窗也会停止识别。可从主窗口重新打开历史；字幕和小结只保存在内存，开始新一轮或退出应用时清空。
+点主页「跟看中」可回到浮窗。再按 **Ctrl+Alt+K** 或点浮窗「停止跟看」结束。关闭跟看浮窗也会停止识别。停止后，主页有字幕时显示「历史」，用过 AI 学习提取时改为「学习小结」。字幕和小结只保存在内存，开始新一轮或退出应用时清空。
 
 ## AI 学习提取与学习小结
 
@@ -111,7 +111,7 @@ The offline checks replay adjacent OCR readings in both orders, including damage
 
 `--live` also checks outlined bilingual captions on a bright background, a playlist, and an empty frame. For a local fixture, use `--image <path> "<expected text>"` for an exact match or `--image-prefix <path> "<expected opening>"` for a split-line regression. These checks compare text in memory and print only the outcome and lengths. Never commit private fixtures.
 
-`--magpie` 使用回环模拟服务检查自动发现、列表选择、密钥隔离、失败恢复、SSE 正文和完成事件、取消、截断及 JSON 回退。要单独验证本机已运行的 Magpie，可用 `--discover`，它只对上述固定本机地址获取模型列表，不生成内容。
+`--magpie` uses a loopback mock to exercise discovery, model selection, credential isolation, cancellation, SSE, truncation and JSON fallback. Pass an existing empty directory for WPF captures of the empty home, input, streaming, result, error and minimum-width long-model states. Shortcut labels are simulated; no global keys are registered. `--discover` is separate: it fetches the real local Magpie catalog without generating content.
 
 `--words` exercises the WPF sample, editing, contextual lookup menu, streamed and non-streamed mock responses, invalid entries, cancellation, copying, scrolling, and returning to the sample with Esc. It uses an in-memory copy target, not the system clipboard. Pass an existing empty directory to save app-only screenshots at the default and minimum window sizes. Run this check separately on an interactive desktop.
 
@@ -121,7 +121,7 @@ The offline checks replay adjacent OCR readings in both orders, including damage
 
 `--density` renders the WPF panel using synthetic history and a loopback service. It measures the actual tab text at 376 and 356 DIP, including a stopped session with 17 points / 113 rows, an unmatched reply, cancellation and a completed 125-point / 1,234-row session. Pass an existing empty directory for app-only PNGs.
 
-`--follow` switches between two controlled windows and checks the minimum-size shortcut labels, edits, and scrolled history. It plays a generated muted MP4 with 16 segments at 1.2 seconds each: 13 intended lines, one partial, one blank and one control label. It pauses for five seconds, resumes at a different size, compares ordered captions, measures dispatcher and stop latency, and checks bounded context, cancellation and shutdown. It uses only its own windows and a loopback model mock. Run it by itself; an optional empty directory receives app-only screenshots. It invokes the shortcut handler directly and simulates registration results without global input. The no-argument checks also cover deduplication, changed numbers, delayed captures and rapid restarts without a desktop.
+`--follow` checks picker cancellation, stale sources, explicit switching, the built-in sample, minimum-size shortcut labels, edits, and scrolled history. It plays a generated muted MP4 with 16 segments at 1.2 seconds each: 13 intended lines, one partial, one blank and one control label. It pauses for five seconds, resumes at a different size, compares ordered captions, measures dispatcher and stop latency, and checks bounded context, cancellation and shutdown. It uses only its own windows and a loopback model mock. Run it by itself; an optional empty directory receives app-only screenshots. It invokes the shortcut handler directly and simulates registration results without global input. The no-argument checks also cover deduplication, changed numbers, delayed captures and rapid restarts without a desktop.
 
 `--study` 请先退出运行中的 LineLens，单独运行检查，期间不要切换窗口或按键。检查使用独立测试窗口、临时 DPAPI 文件、随机测试值和只监听回环地址的本地模拟服务，不读取实际配置。它在确认测试窗口获得前台后模拟取句按键和 Esc；可追加一个不存在的 PNG 路径保存模拟精读结果。
 
