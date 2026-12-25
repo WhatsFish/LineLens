@@ -5,6 +5,8 @@ internal sealed record ReviewItem(StudyPoint Point, Caption Caption, string Sour
     public string Note => $"【{Point.Kind}】{Point.Quote} · {Point.Meaning}\n{Source}";
 }
 
+internal enum ExtractionEnd { None, Completed, Cancelled, Interrupted }
+
 // Owned by the follow dispatcher. Only observed, opted-in rows enter the queue.
 internal sealed class LearningSession
 {
@@ -15,13 +17,17 @@ internal sealed class LearningSession
     private CancellationTokenSource? worker;
     private Action? validate;
     private readonly HashSet<Caption> approved = [];
+    private (Caption Caption, string Source)[] retryBatch = [];
     private bool finishing;
 
     public bool Enabled => service != null;
     public bool Paused { get; private set; }
     public bool Busy => worker != null;
     public bool Used { get; private set; }
-    public bool Incomplete { get; private set; }
+    public ExtractionEnd End { get; private set; }
+    public int PendingCount => pending.Count;
+    public int DiscardedCount { get; private set; }
+    public bool Unmatched { get; private set; }
     public string? Error { get; private set; }
     public Task Completion { get; private set; } = Task.CompletedTask;
     public event Action? Changed;
@@ -33,7 +39,9 @@ internal sealed class LearningSession
         validate = validateTarget;
         results.Clear();
         submitted.Clear();
-        Used = Paused = Incomplete = false;
+        Used = Paused = false;
+        End = ExtractionEnd.None;
+        DiscardedCount = 0;
         Deactivate();
     }
 
@@ -42,13 +50,18 @@ internal sealed class LearningSession
         if (Enabled || Paused) return;
         service = settings;
         Used = true;
+        End = ExtractionEnd.None;
+        DiscardedCount = 0;
         Observe(current);
         Changed?.Invoke();
     }
 
-    public void Disable()
+    public void Disable(bool interrupted = false)
     {
-        Incomplete |= pending.Count > 0;
+        if (!Enabled) return;
+        DiscardedCount = pending.Count;
+        End = pending.Count == 0 ? ExtractionEnd.Completed :
+            interrupted ? ExtractionEnd.Interrupted : ExtractionEnd.Cancelled;
         Deactivate();
     }
 
@@ -57,6 +70,8 @@ internal sealed class LearningSession
         service = null;
         approved.Clear();
         finishing = false;
+        retryBatch = [];
+        Unmatched = false;
         Error = null;
         ClearHints();
         pending.Clear();
@@ -120,6 +135,7 @@ internal sealed class LearningSession
                     pending.RemoveAll(row => row.Caption == current);
                     pending.Add((current, current.Text));
                     if (Error == null) current.Highlight(StudyPoint.LocalHint(current.Text));
+                    else refresh = true;
                 }
             }
         }
@@ -130,7 +146,7 @@ internal sealed class LearningSession
     public void Finish()
     {
         if (!Enabled) return;
-        if (Paused) { Disable(); return; }
+        if (Paused) { Disable(interrupted: true); return; }
         finishing = true;
         Send();
         Changed?.Invoke();
@@ -140,6 +156,7 @@ internal sealed class LearningSession
     {
         if (Paused || Error == null) return;
         Error = null;
+        Unmatched = false;
         foreach (var (caption, source) in pending)
             if (caption.Text == source) caption.Highlight(StudyPoint.LocalHint(source));
         Send();
@@ -172,8 +189,11 @@ internal sealed class LearningSession
                 // The latest row goes first. Fill spare slots from the oldest backlog to avoid starvation.
                 pending.RemoveAll(row => row.Caption.Text != row.Source);
                 if (pending.Count == 0) break;
-                var newest = pending[^1];
-                var batch = pending.Take(Math.Min(3, pending.Count - 1)).Prepend(newest).ToArray();
+                var batch = retryBatch.Where(pending.Contains).ToArray();
+                if (batch.Length == 0)
+                    batch = pending.Take(Math.Min(3, pending.Count - 1)).Prepend(pending[^1]).ToArray();
+                retryBatch = batch;
+                var newest = batch[0];
                 foreach (var row in batch) submitted[row.Caption] = row.Source;
                 var points = await Tutor.ExtractAsync(settings, batch.Select(row => row.Source).ToArray(), token, partial =>
                 {
@@ -182,6 +202,7 @@ internal sealed class LearningSession
                     if (hint != null && hint != newest.Caption.Display.Hint) newest.Caption.Highlight(hint);
                 });
                 token.ThrowIfCancellationRequested();
+                retryBatch = [];
                 for (int i = 0; i < batch.Length; i++)
                 {
                     var row = batch[i];
@@ -201,7 +222,11 @@ internal sealed class LearningSession
         }
         catch (Exception ex) when (ex is StudyException or OperationCanceledException)
         {
-            if (worker == owner) Error = ex is StudyException ? ex.Message : "提取超时，请重试。";
+            if (worker == owner)
+            {
+                Unmatched = ex is UnmatchedQuoteException;
+                Error = ex is StudyException ? ex.Message : "提取超时，请重试。";
+            }
         }
         finally
         {

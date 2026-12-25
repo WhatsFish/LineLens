@@ -7,7 +7,7 @@ namespace LineLens;
 // These numeric IDs are persisted in the encrypted settings file.
 internal enum Provider { OpenAI = 0, DeepSeek = 1, Custom = 2, Magpie = 3 }
 
-internal sealed class StudyException(string message) : Exception(message) { }
+internal class StudyException(string message) : Exception(message) { }
 
 internal sealed class ModelSettings
 {

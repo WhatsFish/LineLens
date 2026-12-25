@@ -4,6 +4,8 @@ using System.Text.RegularExpressions;
 
 namespace LineLens;
 
+internal sealed class UnmatchedQuoteException() : StudyException("模型返回的表达与原句不符，未添加重点。");
+
 internal sealed record StudyPoint(int Index, string Kind, string Quote, string Meaning)
 {
     public string Key { get; } = Regex.Replace(Quote.ToLowerInvariant(), @"[^\p{L}\p{N}]+", " ").Trim();
@@ -70,6 +72,7 @@ internal sealed record StudyPoint(int Index, string Kind, string Quote, string M
             var rows = document.RootElement;
             if (rows.ValueKind != JsonValueKind.Array) throw new JsonException();
             var points = new List<StudyPoint>();
+            bool unmatched = false;
             foreach (var row in rows.EnumerateArray())
             {
                 if (row.ValueKind != JsonValueKind.Object ||
@@ -87,14 +90,21 @@ internal sealed record StudyPoint(int Index, string Kind, string Quote, string M
 
                 // Keep the source's spelling. Do not accept a substring inside a different word.
                 var match = Match(captions[index], quote);
-                if (!match.Success) continue;
+                if (!match.Success)
+                {
+                    unmatched = true;
+                    continue;
+                }
                 var point = new StudyPoint(index, kind, match.Value, meaning);
                 if (points.Any(p => p.Key == point.Key)) continue;
                 points.Add(point);
                 if (points.Count == 4) break;
             }
             if (rows.GetArrayLength() > 0 && points.Count == 0)
-                throw new StudyException("提取结果未匹配到原句，请重试。");
+            {
+                if (unmatched) throw new UnmatchedQuoteException();
+                throw new StudyException("提取结果格式不正确，未添加重点。");
+            }
             return points;
         }
         catch (JsonException) { throw new StudyException("提取格式异常，请重试。"); }

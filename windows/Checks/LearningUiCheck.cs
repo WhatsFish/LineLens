@@ -176,7 +176,7 @@ internal static class LearningUiCheck
             Require(!learning.Enabled && panel.Stop.IsVisible && !panel.CancelBatch.IsVisible && !panel.Retry.IsVisible &&
                 mock.Batches.Count == (partial ? 2 : 1), "Canceled batch closed the panel or sent more text");
             if (partial)
-                Require(panel.LearningStatus.IsVisible && panel.LearningStatus.Text.Contains("部分") &&
+                Require(panel.LearningStatus.IsVisible && panel.LearningStatus.Text.Contains("已取消 1 句") &&
                     learning.Review.Count == 1 && panel.CopyReview.IsVisible, "Canceled summary lost its completed portion");
             else
                 Require(panel.Empty.IsVisible && panel.Empty.Text.Contains("已取消") && learning.Review.Count == 0,

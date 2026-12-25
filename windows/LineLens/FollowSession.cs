@@ -36,7 +36,7 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
         History.Record("", DateTimeOffset.Now);
         Status = reason ?? "已停止跟看";
         if (reason == null) Learning.Finish();
-        else Learning.Disable();
+        else Learning.Disable(interrupted: true);
         Changed?.Invoke();
     }
 

@@ -176,6 +176,26 @@ internal static class LearningCheck
             mock.Batches.First().SequenceEqual(mock.Batches.Last()) && history.Current!.Display.Hint == null,
             "Manual retry lost pending text or retained an empty result hint");
 
+        learning.Reset();
+        mock.Batches.Clear();
+        mock.Extract = (_, _) => Task.FromResult("""[{"quote":"unrelated","index":0,"kind":"词汇","meaning":"无关的"}]""");
+        learning.Enable(model, history.Current);
+        await learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+        Require(learning.Unmatched && learning.Error != null && learning.Review.Count == 0 &&
+            history.Current!.Display.Hint == null, "Unmatched quote was confirmed or treated as an empty success");
+        Frame("The museum opens after lunch.");
+        learning.Finish();
+        Require(learning.PendingCount == 2 && !learning.Busy && mock.Batches.Count == 1 && learning.Enabled,
+            "A failed batch was forgotten or resent at stop");
+        mock.Extract = (lines, _) => Task.FromResult(lines[0] == history.Current!.Text ? "[]" : Reply);
+        learning.Retry();
+        await learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+        Require(learning.End == ExtractionEnd.Completed && !learning.Unmatched && learning.Error == null &&
+            learning.Review.Count == 1 && mock.Batches.Count == 3 &&
+            mock.Batches.ElementAt(1).SequenceEqual(mock.Batches.First()) && mock.Batches.Last().Single() == history.Current!.Text,
+            "Manual retry did not resolve the failed batch ahead of newer captions");
+        Console.WriteLine("PASS unmatched quotes pause with exact pending rows, no automatic resend, retry then drain");
+
         foreach (var action in new[] { "disable", "pause", "reset", "cancel-finish" })
         {
             learning.Reset();
@@ -234,7 +254,8 @@ internal static class LearningCheck
         learning.Enable(model, history.Current);
         learning.Pause();
         learning.Finish();
-        Require(!learning.Enabled && mock.Batches.IsEmpty, "Stop while paused must discard unsent text");
+        Require(!learning.Enabled && mock.Batches.IsEmpty && learning.End == ExtractionEnd.Interrupted &&
+            learning.DiscardedCount == 1, "Stop while paused should report interruption, not user cancellation");
         Console.WriteLine("PASS single worker, newest + oldest three drain, no resubmission, no final request when paused");
     }
 }
