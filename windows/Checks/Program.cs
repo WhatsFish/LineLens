@@ -19,6 +19,11 @@ internal static class Program
         CardCheck.CheckRules();
         LearningCheck.CheckRules();
         StudyCheck.CheckAddresses();
+        if (args is ["--cards"])
+        {
+            CardCheck.CheckRequestsAsync().GetAwaiter().GetResult();
+            return 0;
+        }
         if (args is ["--learning"])
         {
             LearningCheck.CheckProtocolAsync().GetAwaiter().GetResult();
@@ -30,7 +35,7 @@ internal static class Program
             or ["--study"] or ["--study", _] or ["--image" or "--image-prefix", _, _] or ["--magpie"] or ["--discover"]
             or ["--words" or "--follow" or "--learning-ui" or "--density"] or ["--magpie" or "--words" or "--follow" or "--learning-ui" or "--density", _] or ["--tray"]))
         {
-            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --image-prefix file.png prefix | --magpie [screenshot directory] | --discover | --words [screenshot directory] | --follow [screenshot directory] | --tray | --learning | --learning-ui [screenshot directory] | --density [screenshot directory]]");
+            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --image-prefix file.png prefix | --magpie [screenshot directory] | --discover | --words [screenshot directory] | --follow [screenshot directory] | --tray | --learning | --learning-ui [screenshot directory] | --density [screenshot directory] | --cards]");
             return 2;
         }
 

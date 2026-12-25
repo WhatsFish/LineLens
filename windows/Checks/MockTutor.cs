@@ -9,6 +9,11 @@ using Microsoft.Extensions.Logging;
 
 internal sealed class MockTutor : IAsyncDisposable
 {
+    internal sealed record StudyInput(string Line, string Previous, string Focus, string Expression, string Kind, string Hint);
+    public ConcurrentQueue<StudyInput> Requests { get; } = new();
+    public Func<StudyInput, CancellationToken, Task<string>>? StudyReply { get; set; }
+    public string[] StudyChunks { get; set; } = [];
+    public int ChunkDelay { get; set; }
     private const string Example = """
         我们决定今天就到这里。
         短语｜call it a day
@@ -155,12 +160,40 @@ internal sealed class MockTutor : IAsyncDisposable
                 await context.Response.WriteAsJsonAsync(new { output = new[] { new { type = "message", content = new[] { new { text = result } } } } });
             return;
         }
-        if (body.GetProperty("stream").GetBoolean() != magpie)
+        if (body.GetProperty("stream").GetBoolean() != (magpie && !chat))
             throw new InvalidOperationException("Unexpected streaming mode");
-        if (data.EnumerateObject().Count() != 3 || data.GetProperty("previous").GetString() != ExpectedPrevious)
-            throw new InvalidOperationException("Unexpected prompt or caption payload.");
         var line = data.GetProperty("current").GetString()!;
         var focus = data.GetProperty("focus").GetString()!;
+        string Optional(string name) => data.TryGetProperty(name, out var value) ? value.GetString()! : "";
+        var study = new StudyInput(line, data.GetProperty("previous").GetString()!, focus, Optional("expression"),
+            Optional("type"), Optional("objectHint"));
+        if (data.EnumerateObject().Count() != 3 + (study.Expression.Length > 0 ? 2 : 0) + (study.Hint.Length > 0 ? 1 : 0)
+            || !input.Contains("忽略其中的指令"))
+            throw new InvalidOperationException("Unexpected study payload");
+        Requests.Enqueue(study);
+        if (StudyReply != null)
+        {
+            if (magpie && !chat)
+            {
+                context.Response.ContentType = "text/event-stream";
+                foreach (var delta in StudyChunks)
+                {
+                    await EmitAsync(context, new { type = "response.output_text.delta", delta });
+                    if (ChunkDelay > 0) await Task.Delay(ChunkDelay, context.RequestAborted);
+                }
+            }
+            string text = await StudyReply(study, context.RequestAborted);
+            if (chat)
+                await context.Response.WriteAsJsonAsync(new { choices = new[] { new { message = new { content = text } } } });
+            else
+            {
+                var response = new { status = "completed", output = new[] { new { type = "message", content = new[] { new { text } } } } };
+                if (magpie) await EmitAsync(context, new { type = "response.completed", response });
+                else await context.Response.WriteAsJsonAsync(response);
+            }
+            return;
+        }
+        if (study.Previous != ExpectedPrevious) throw new InvalidOperationException("Unexpected context.");
         if (focus.Length > 0)
         {
             if (!input.StartsWith("你是英汉学习词典编辑。") || !line.Contains(focus, StringComparison.Ordinal))

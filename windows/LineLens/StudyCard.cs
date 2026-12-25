@@ -28,6 +28,9 @@ internal sealed record StudyCard(string Translation, IReadOnlyList<StudyTopic> T
     private static readonly Regex TopicLine = new(
         @"^(词汇|短语|搭配|句式|语境)(?:\s*[｜|]\s*([^｜|]*)[｜|]|\s+(.+?)\s{2,})(.*)$");
 
+    public static bool HasTopicLine(string answer) =>
+        answer.Split('\n').Any(line => TopicLine.IsMatch(line.Trim(' ', '*', '#', '\t', '\r')));
+
     public string Notes(string source)
     {
         if (Selected == null) return source + "\n\n" + Plain;

@@ -110,4 +110,89 @@ internal static class CardCheck
         Check("They love a good audit.", "他们喜欢查账。\n词汇｜audit｜查账\n搭配｜love a good audit｜喜欢查账\n搭配｜a good audit｜一次审计\n语境｜They love｜他们喜欢\n本句用法｜查账。", "audit");
         Console.WriteLine("PASS grounded topics, idioms, reusable frames, inline headings, detail ownership and word sections");
     }
+
+    public const string Quantity = """
+        本句用法｜a few ounces of coffee 指几液量盎司的咖啡。
+        关键结构｜数量 + 计量单位 + of + 名词
+        常见变体｜a couple of ounces of 约两盎司的……
+        例句｜Add a few ounces of water. 加几盎司水。
+        一句话记住｜of 后面才是要量的东西。
+        """;
+    public const string Dictionary = """
+        {"meaning":"咖啡","form":"/ˈkɒfi/ n.","memory":"说一杯时可数","usage":"这里是饮品。","roots":"经土耳其语传入欧洲","examples":"Coffee is ready. 咖啡好了。"}
+        """;
+
+    public static async Task CheckRequestsAsync()
+    {
+        await using var mock = new MockTutor();
+        await mock.StartAsync();
+        var service = ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address);
+        var chat = new ModelSettings { Provider = Provider.Custom, Address = mock.Address, Key = mock.Key, Chat = true, Model = "local-mock" };
+        foreach (var model in new[] { service, chat })
+        {
+            mock.Requests.Clear();
+            var context = string.Join('\n', Enumerable.Range(1, 8).Select(i => $"Line {i}."));
+            var session = new StudySession(Coffee, context, model);
+            Task<bool> Load(StudyRequest request) => session.LoadAsync(request, default, _ => { });
+            mock.StudyReply = (input, _) => Task.FromResult(input.Focus != "" ? Dictionary :
+                input.Expression != "" ? Quantity : CoffeeAnswer);
+            Require(!await Load(new()) && mock.Requests.Count == 1 && mock.Requests.Single().Expression == "", "Prefetch");
+            var first = session.Card!;
+            var quantity = new StudyRequest(Topic: first.Topics[1]);
+            Require(!await Load(quantity) && mock.Requests.Last() is { Expression: "a few ounces of", Kind: "搭配", Focus: "" },
+                "Wrong detail request");
+            var notes = session.Card!.Notes(Coffee);
+            Require(notes.StartsWith(Coffee + "\n\n" + first.Translation) && notes.Contains("加几盎司水") &&
+                !notes.Contains("微温的\n") && !notes.Contains("词源"), "Unrelated sections copied");
+            var word = new StudyRequest("coffee");
+            Require(!await Load(word) && session.CanRestore && session.Card!.Notes(Coffee).Contains(first.Translation) &&
+                session.Card.Notes(Coffee).Contains("土耳其语") && !session.Card.Notes(Coffee).Contains("加几盎司水"), "Word notes");
+            session.Restore();
+            Require(session.Card!.Notes(Coffee) == notes && await Load(word), "Lost previous topic or lookup cache");
+            session.Restore();
+            Require(await Load(new(Topic: first.Selected)) && await Load(quantity) && mock.Requests.Count == 3 &&
+                mock.Requests.All(input => input.Line == Coffee && input.Previous == context), "Unexpected repeat or context");
+            Require(!session.Matches(Coffee, "", model) && !session.Matches("Edited", context, model) &&
+                !session.Matches(Coffee, context, model == service ? chat : service), "Cache scope");
+
+            mock.StudyReply = (_, _) => Task.FromResult("词汇｜coffee｜咖啡\n本句用法｜不相关");
+            var pattern = new StudyRequest(Topic: first.Topics[2]);
+            try { await Load(pattern); throw new InvalidOperationException("Accepted an unrelated answer"); }
+            catch (StudyException) { session.Interrupt(); }
+            Require(session.Retry && session.Request == pattern && session.Card?.Sections.Count == 0, "Wrong retry");
+            mock.StudyReply = (_, _) => Task.FromResult("本句用法｜请求对方做某事。");
+            Require(!await Load(session.Request) && mock.Requests.Count == 5 && mock.Requests.Last().Kind == "句式" &&
+                await Load(pattern), "Failed detail cached or retried twice");
+            var interrupted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            mock.StudyReply = async (_, token) =>
+            {
+                interrupted.SetResult();
+                await Task.Delay(500, token);
+                return "本句用法｜迟到的解释。";
+            };
+            using var stop = new CancellationTokenSource();
+            var late = session.LoadAsync(new(Topic: first.Topics[3]), stop.Token, _ => { });
+            await interrupted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            stop.Cancel();
+            session.Interrupt();
+            Require(await Load(quantity), "Cache lost after cancellation");
+            try { await late; throw new InvalidOperationException("Cancellation missed"); }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+            Require(session.Card!.Notes(Coffee) == notes && mock.Requests.Count == 6, "Late update or extra request");
+            var next = new StudySession("They love a good audit.", "", model);
+            mock.StudyReply = (_, _) => Task.FromResult("他们喜欢查账。\n词汇｜audit｜审计\n本句用法｜查账。");
+            await next.LoadAsync(new(), default, _ => { });
+            Require(mock.Requests.Last() is { Hint: "audit", Previous: "" }, "Missing object hint / leaked previous");
+            var supplemental = new StudySession("He consults on logistics.", "", model);
+            mock.StudyReply = (input, _) => Task.FromResult(input.Focus.Length == 0 ?
+                "译文\n短语｜consults on｜提供咨询\n本句用法｜提供咨询。" : """{"meaning":"后勤","usage":"领域名词"}""");
+            await supplemental.LoadAsync(new(), default, _ => { });
+            var extra = new StudyRequest(Topic: supplemental.Card!.Topics[1]);
+            await supplemental.LoadAsync(extra, default, _ => { });
+            Require(mock.Requests.Last() is { Focus: "logistics", Expression: "" } && supplemental.Card.Selected?.Meaning == "后勤"
+                && await supplemental.LoadAsync(new("logistics"), default, _ => { }) && mock.Requests.Count == 9,
+                "Unresolved word not shared with lookup");
+            Console.WriteLine($"PASS loopback {(model.Chat ? "Chat" : "Responses")}: 9 requests, switch, retry, cache, lookup, context, copy, cancellation");
+        }
+    }
 }
