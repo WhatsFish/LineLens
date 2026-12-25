@@ -85,6 +85,119 @@ import Foundation
         precondition(Tutor.wordPreview(#"{"meaning":"墨水","form":"/"#, focus: "ink") == "ink\n墨水")
         print("PASS grounded extraction and partial word streaming")
 
+        let source = "They reached an amicable settlement."
+        let structured = """
+        他们友好地达成和解。
+        词汇｜amicable｜友好的
+        搭配｜amicable settlement｜友好和解
+        词汇｜amicable｜和睦的
+        词汇｜invented｜虚构的
+        本句用法｜修饰 settlement。
+        常见搭配｜amicable agreement 友好协议
+        常见搭配｜amicable divorce 和平离婚
+        例句｜They parted amicably. 他们友好地分手了。
+        """
+        let full = LearningCard.parse(structured, source: source, streaming: false)
+        precondition(full?.topics.map(\.expression) == ["amicable", "amicable settlement"])
+        precondition(full?.sections.map(\.title) == ["本句用法", "常见搭配", "例句"])
+        precondition(full?.sections[1].rows.count == 2)
+        let streamed = LearningCard.parse(structured, source: source, streaming: true)
+        precondition(streamed?.sections.count == 2)
+        precondition(LearningCard.parse("翻译\n词汇｜amicable｜友", source: source, streaming: true)?.topics.isEmpty == true)
+        precondition(LearningCard.parse("普通文字", source: source, streaming: false) == nil)
+        let wrong = "翻译\n词汇｜able｜能\n词汇｜amicable｜友好\n本句用法｜错误匹配"
+        precondition(LearningCard.parse(wrong, source: source, streaming: false) == nil)
+        let lookup = LearningCard.parse("amicable\n友好的", source: source, streaming: true, word: true)
+        precondition(lookup?.translation.isEmpty == true && lookup?.topics.first?.meaning == "友好的")
+        print("PASS overlapping topics, streaming boundaries, language fallback and word mode")
+
+        let coffee = "I am asking you to take a few ounces of lukewarm coffee"
+        let multiple = """
+        我请你取几盎司微温的咖啡。
+        词汇｜lukewarm｜微温的
+        词汇｜ounces｜盎司
+        搭配｜take a few ounces｜取几盎司
+        搭配｜lukewarm coffee｜微温的咖啡
+        句式｜asking you to take｜请你拿
+        本句用法｜修饰 coffee。
+        词形变化｜形容词
+        派生词｜lukewarmness
+        词源｜luke + warm
+        近义词辨析｜warm 温暖的
+        一句话记住｜只有一点温度。
+        """
+        let coffeeCard = LearningCard.parse(multiple, source: coffee, streaming: false)
+        precondition(coffeeCard?.topics.map(\.expression) == ["lukewarm", "a few ounces of", "I am asking you to", "lukewarm coffee"])
+        precondition(coffeeCard?.sections.count == 6)
+        let minimal = "译文\n词汇｜lukewarm｜微温的\n本句用法｜形容咖啡。"
+        let rescued = LearningCard.parse(minimal, source: coffee, streaming: false)
+        precondition(rescued?.topics.map(\.kind) == ["词汇", "搭配", "句式"])
+        let entry = LearningCard.parse("lukewarm\n微温的\n本句用法\n修饰 coffee", source: coffee, streaming: false, word: true)
+        precondition(entry?.topics.count == 1)
+        let badForm = LearningCard.parse("lukewarm\n微温的\nadj.\n词形变化\n不可数，无复数", source: coffee, streaming: false, word: true)
+        precondition(badForm?.sections.map(\.title) == ["音标与词性"])
+        let idiom = LearningCard.parse("她退缩了。\n短语｜got cold feet｜临阵退缩\n词汇｜cold｜冷\n本句用法｜失去勇气", source: "She got cold feet.", streaming: false)
+        precondition(idiom?.topics.count == 1)
+        print("PASS measurement and request coverage, vocabulary sections, idioms and focused lookup")
+
+        let report = "to a shots-fired call in some west side rattrap."
+        let redundant = """
+        去西区一处破屋处理枪击报警。
+        词汇｜rattrap｜破屋
+        搭配｜to a shots-fired call｜前往枪击报警现场
+        搭配｜west side rattrap｜西区的破屋
+        搭配｜shots-fired call｜枪击报警
+        本句用法｜这里形容住所破旧。
+        """
+        let reduced = LearningCard.parse(redundant, source: report, streaming: false)
+        precondition(reduced?.topics.map(\.expression) == ["rattrap", "shots-fired call"])
+        let leads = "线索\n词汇｜leads｜线索\n词汇｜chased｜追查\n搭配｜chased a few leads｜追查线索\n短语｜shook up｜盘问\n短语｜the usual suspects｜惯常嫌疑人\n本句用法｜侦查线索"
+        let police = LearningCard.parse(leads, source: "We chased a few leads, shook up the usual suspects --", streaming: false)
+        precondition(police?.topics.map(\.expression) == ["leads", "chased a few leads", "shook up", "the usual suspects"])
+        let partial = "译文\n搭配｜usual suspects｜常见嫌疑人\n搭配｜chased a few leads｜追查线索\n本句用法｜侦查"
+        let recovered = LearningCard.parse(partial, source: "We chased a few leads, shook up the usual suspects --", streaming: false)
+        precondition(recovered?.topics.contains { $0.expression == "shook up" } == true)
+        let mislabeled = "译文\n搭配｜a few ounces of｜几盎司\n搭配｜lukewarm｜微温的\n本句用法｜lukewarm｜修饰 coffee"
+        let corrected = LearningCard.parse(mislabeled, source: coffee, streaming: false)
+        precondition(corrected?.topics.first?.expression == "lukewarm" && corrected?.topics.first?.kind == "词汇")
+        precondition(Controller.readingHeight(required: 489.3, available: 830) == 490)
+        precondition(Controller.readingHeight(required: 1300, available: 800) == 624)
+        print("PASS redundant modifiers and bounded reading height")
+
+        let copySource = "My assistant needs to make a copy."
+        let paragraph = """
+        我的助理需要复印一份。
+        搭配｜make a copy｜复印一份
+        词汇｜assistant｜助理
+        搭配｜make a copy｜表示复制文件。本句常用结构为 make a copy of，常见口语变体有 get a copy made。例句：Could you make a copy? 一句话记住：复印一份。
+        """
+        for response in [paragraph, paragraph.replacingOccurrences(of: "｜", with: "  ")] {
+            let recovered = LearningCard.parse(response, source: copySource, streaming: false)
+            precondition(recovered?.topics.map(\.label) == ["make a copy", "assistant"])
+            precondition(recovered?.sections.map(\.title) == ["本句用法", "关键结构", "常见变体", "例句", "一句话记住"])
+            let partial = LearningCard.parse(response, source: copySource, streaming: true)
+            precondition(partial?.topics.count == 2 && partial?.sections.isEmpty == true)
+        }
+        let consult = "It's a person who consults on logistics."
+        let combined = "提供咨询。\n搭配｜consults on logistics｜提供物流咨询\n本句用法｜就物流提供建议。例句：He consults on finance."
+        let split = LearningCard.parse(combined, source: consult, streaming: false)
+        precondition(split?.topics.map(\.label) == ["consult on", "logistics"])
+        precondition(split?.topics.first?.expression == "consults on" && split?.sections.count == 2)
+        let alreadySplit = "不擅长后勤。\n短语｜not long on｜不擅长\n词汇｜logistics｜后勤\n本句用法｜不擅长安排后勤。"
+        let intact = LearningCard.parse(alreadySplit, source: "I'm not long on logistics.", streaming: false)
+        precondition(intact?.topics.map(\.label) == ["not long on", "logistics"])
+        precondition(intact?.topics.last?.meaning == "后勤")
+        print("PASS paragraph recovery, phrase boundaries and independent topic selection")
+
+        let audit = "One thing I know about Germans is they love a good audit."
+        precondition(LearningCard.objectHint(in: audit) == "audit")
+        precondition(LearningCard.objectHint(in: "They enjoy a good debate.") == "debate")
+        precondition(LearningCard.objectHint(in: "I love a good cup of coffee.") == nil)
+        let reply = "他们喜欢查账。\n词汇｜audit｜查账\n搭配｜love a good audit｜喜欢查账\n搭配｜a good audit｜一次审计\n语境｜One thing I know about Germans｜我知道的一点\n本句用法｜查账。"
+        let ranked = LearningCard.parse(reply, source: audit, streaming: false)
+        precondition(ranked?.topics.map(\.label) == ["audit"])
+        print("PASS vocabulary over transparent preference constructions")
+
         var api = Service(provider: .custom, address: "http://localhost:11434/v1", model: "sample", chat: true)
         precondition((try? api.url()) != nil)
         for address in ["http://example.com", "https://example.com/?key=test", "https://user@example.com"] {

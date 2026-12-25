@@ -93,7 +93,7 @@ struct SettingsView: View {
             Divider()
             #if !LINELENS_TOOLS
             HStack {
-                Text("LineLens \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")").font(.headline)
+                Text("LineLens \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (Build \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))").font(.headline)
                 Spacer()
                 Button("检查更新…") { state.checkUpdates() }.controlSize(.regular)
             }

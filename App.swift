@@ -31,7 +31,7 @@ private final class ReadingPanel: NSPanel {
         didSet {
             if line != oldValue {
                 selected = nil
-                sentenceAnswer = ""
+                resetCards()
                 answer = ""
             }
         }
@@ -55,7 +55,15 @@ private final class ReadingPanel: NSPanel {
     var tracking: Bool { follow.live }
     @Published var accessDenied = false
     @Published var shortcutError = ""
-    @Published var service = Service.active
+    @Published var service = Service.active {
+        didSet {
+            if service != oldValue {
+                cancel()
+                resetCards()
+                answer = ""
+            }
+        }
+    }
     @Published var settings = false
     @Published var onboarding = false
     @Published var menuVisible = UserDefaults.standard.bool(forKey: "showMenu") {
@@ -66,13 +74,95 @@ private final class ReadingPanel: NSPanel {
     }
     private var panel: NSPanel!
     private var reading: ReadingPanel!
+    @Published private(set) var card: LearningCard?
+    private var sentenceCard: LearningCard?
+    private var cachedAnswers: [String: String] = [:]
+    private var activeTopic: LearningCard.Topic?
+    private var studyContext = ""
+    private var selectedWord = ""
+    private var cachedWords: [String: String] = [:]
+    private var previousTopic: LearningCard.Topic?
+    var displayedTopic: LearningCard.Topic? {
+        if let activeTopic { return card?.topics.first { $0.id == activeTopic.id } ?? activeTopic }
+        return card?.topics.first
+    }
+
+    private func resetCards() {
+        card = nil
+        sentenceCard = nil
+        cachedAnswers = [:]
+        activeTopic = nil
+        sentenceAnswer = ""
+        studyContext = ""
+        cachedWords = [:]
+        previousTopic = nil
+        selectedWord = ""
+        wordMode = false
+        needsRetry = false
+    }
+
+    private func display(_ text: String, streaming: Bool) {
+        if let activeTopic, activeTopic.meaning.isEmpty, var base = sentenceCard {
+            answer = text.isEmpty ? base.translation + "\n" : text
+            let word = LearningCard.parse(text, source: line, streaming: streaming, word: true)
+            base.sections = word?.sections ?? []
+            if let resolved = word?.topics.first, let index = base.topics.firstIndex(of: activeTopic) {
+                base.topics[index] = resolved
+            }
+            card = base
+            return
+        }
+        var content = text
+        if let activeTopic, let base = sentenceCard {
+            content = "\(base.translation)\n\(activeTopic.kind)｜\(activeTopic.expression)｜\(activeTopic.meaning)\n" + text
+        }
+        let parsed = LearningCard.parse(content, source: line, streaming: streaming, word: wordMode)
+        answer = parsed == nil ? content.replacingOccurrences(of: "｜", with: "  ") : content
+        if activeTopic != nil, var base = sentenceCard {
+            base.sections = parsed?.sections ?? []
+            card = base
+        } else {
+            card = parsed
+        }
+    }
+
+    func choose(_ topic: LearningCard.Topic) {
+        guard let base = sentenceCard, let topic = base.topics.first(where: { $0.id == topic.id }) else { return }
+        cancel()
+        activeTopic = topic
+        wordMode = false
+        notice = ""
+        needsRetry = false
+        if let saved = cachedAnswers[topic.id] {
+            display(saved, streaming: false)
+            return
+        }
+        if topic == base.topics.first && !sentenceAnswer.isEmpty {
+            activeTopic = nil
+            display(sentenceAnswer, streaming: false)
+            return
+        }
+        beginTiming("切换知识点")
+        display("", streaming: true)
+        activity = "正在讲解「\(topic.expression)」…"
+        operation = Task { await analyze(topic: topic) }
+    }
+
     private var sentenceAnswer = ""
-    var canRestoreSentence: Bool { wordMode && !sentenceAnswer.isEmpty }
+    var canRestoreSentence: Bool { wordMode && (sentenceCard?.topics.isEmpty == false || !sentenceAnswer.isEmpty) }
+    @Published private(set) var needsRetry = false
+    func retryStudy() {
+        if let activeTopic { choose(activeTopic) }
+        else { submit(focus: wordMode ? selectedWord : "") }
+    }
     func restoreSentence() {
         cancel()
         wordMode = false
         notice = ""
-        answer = sentenceAnswer
+        activeTopic = nil
+        needsRetry = false
+        if let topic = previousTopic ?? sentenceCard?.topics.first { choose(topic) }
+        else { display(sentenceAnswer, streaming: false) }
     }
     private var item: NSStatusItem!
     private var registered: [EventHotKeyRef] = []
@@ -204,20 +294,24 @@ private final class ReadingPanel: NSPanel {
                 reading.setFrameTopLeftPoint(NSPoint(x: bounds.maxX - 396, y: bounds.maxY - 24))
             }
         }
-        resizeReading(animated: false)
+        resizeReading(presenting: true)
         NSApp.activate(ignoringOtherApps: true)
         reading.makeKeyAndOrderFront(nil)
         follow.avoidOverlap(with: reading)
     }
-    func resizeReading(animated: Bool = true) {
-        guard let reading, !animated || reading.isVisible, let screen = reading.screen ?? NSScreen.main else { return }
+    static func readingHeight(required: CGFloat, available: CGFloat) -> CGFloat {
+        min(ceil(max(260, required)), floor(available * 0.78), 760)
+    }
+    func resizeReading(required: CGFloat? = nil, presenting: Bool = false) {
+        guard let reading, presenting || reading.isVisible, let screen = reading.screen ?? NSScreen.main else { return }
         let bounds = screen.visibleFrame.insetBy(dx: 10, dy: 10)
-        let height = min(bounds.height, readingReady ? 366 : (busy ? 154 : 216))
+        let height = required.map { Self.readingHeight(required: $0, available: bounds.height) }
+            ?? min(bounds.height, busy ? 154 : 216)
         var frame = reading.frame
         frame.origin.y = max(bounds.minY, min(frame.maxY, bounds.maxY) - height)
         frame.size.height = height
         guard frame != reading.frame else { return }
-        reading.setFrame(frame, display: true, animate: animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        reading.setFrame(frame, display: true)
         follow.avoidOverlap(with: reading)
     }
     @objc func show() {
@@ -316,6 +410,7 @@ private final class ReadingPanel: NSPanel {
     @Published private(set) var timings: [StudyTiming] = []
     private func beginTiming(_ mode: String) {
         let label = mode + " · " + service.model + (service.fastStudy ? " · low" : "")
+        needsRetry = false
         timings.insert(StudyTiming(label: label), at: 0)
         timings = Array(timings.prefix(10))
     }
@@ -323,12 +418,22 @@ private final class ReadingPanel: NSPanel {
         guard !Task.isCancelled, !timings.isEmpty else { return }
         if !stage.isEmpty { timings[0].mark(stage) }
         if let partial {
-            answer = partial
+            let hadTopics = card?.topics.isEmpty == false
+            let hadDetail = card?.sections.isEmpty == false
+            display(partial, streaming: true)
+            if !hadTopics, let card, !card.topics.isEmpty {
+                timings[0].mark("首个重点可用")
+            }
+            if !hadDetail, let card, !card.sections.isEmpty { timings[0].mark("首段详解可用") }
+            if !wordMode && activeTopic == nil { sentenceCard = card }
             activity = wordMode ? "正在补充词条…" : "正在生成讲解…"
         }
     }
     func cancel() {
-        if busy { progress("已停止", nil) }
+        if busy {
+            progress("已停止", nil)
+            needsRetry = true
+        }
         operation?.cancel()
         activity = nil
     }
@@ -338,6 +443,7 @@ private final class ReadingPanel: NSPanel {
         settings = false
         beginTiming("截图精读")
         activity = "正在识别英文字幕…"
+        resetCards()
         answer = ""; notice = ""; line = ""; selected = nil
         presentReading()
         operation = Task {
@@ -365,28 +471,58 @@ private final class ReadingPanel: NSPanel {
     }
     func submit(focus: String = "") {
         cancel()
+        if !focus.isEmpty {
+            if !wordMode { previousTopic = activeTopic }
+            selectedWord = focus
+            if let saved = cachedWords[focus] {
+                activeTopic = nil
+                wordMode = true
+                notice = ""
+                needsRetry = false
+                display(saved, streaming: false)
+                return
+            }
+        }
         beginTiming(focus.isEmpty ? "文本精读" : "指定查词")
         answer = ""
         notice = ""
         activity = focus.isEmpty ? "正在分析台词…" : "正在查词…"
         operation = Task { await analyze(focus: focus) }
     }
-    private func analyze(focus: String = "") async {
+    private func analyze(focus: String = "", topic: LearningCard.Topic? = nil) async {
         guard !Task.isCancelled else { return }
         if onboarding { settings = true; show(); activity = nil; return }
-        answer = ""; notice = ""
-        wordMode = !focus.isEmpty
-        if !wordMode { sentenceAnswer = "" }
-        activity = focus.isEmpty ? "正在翻译并分析台词…" : "正在解析「\(focus)」的词义和用法…"
+        if topic == nil {
+            answer = ""
+            card = nil
+            activeTopic = nil
+            wordMode = !focus.isEmpty
+            if !wordMode { resetCards() }
+            else if sentenceCard == nil { studyContext = preceding.suffix(8).map(\.text).joined(separator: "\n") }
+            activity = wordMode ? "正在解析「\(focus)」的词义和用法…" : "正在翻译并分析台词…"
+        }
+        if topic == nil && !wordMode {
+            studyContext = preceding.suffix(8).map(\.text).joined(separator: "\n")
+        }
         do {
-            let context = preceding.suffix(8).map(\.text).joined(separator: "\n")
-            let result = try await Tutor.explain(line, context: context, service: service, focus: focus, event: progress)
+            let lookup = topic?.meaning.isEmpty == true
+            let target = lookup ? topic?.expression ?? focus : focus
+            let result = try await Tutor.explain(line, context: studyContext, service: service, focus: target, topic: lookup ? nil : topic, event: progress)
             try Task.checkCancellation()
-            if !wordMode { sentenceAnswer = result }
-            answer = result
+            display(result, streaming: false)
+            if let topic {
+                guard card?.sections.isEmpty == false else { throw Issue("讲解未匹配该重点，请重新点选。") }
+                cachedAnswers[topic.id] = result
+            } else if !wordMode {
+                sentenceAnswer = result
+                sentenceCard = card
+            } else {
+                cachedWords[focus] = result
+            }
             progress("结果就绪", nil)
         } catch {
             if Task.isCancelled { return }
+            needsRetry = true
             progress("请求失败", nil)
             notice = error.localizedDescription
         }
