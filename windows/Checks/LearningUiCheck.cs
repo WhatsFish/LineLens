@@ -28,6 +28,62 @@ internal static class LearningUiCheck
 
     private static void Toggle(CheckBox button) => button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
 
+    public static async Task DensityAsync(string? directory)
+    {
+        await using var mock = new MockTutor();
+        await mock.StartAsync();
+        var model = ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address);
+        var target = new VideoWindow(1, 1, "LineLens · 城市速写工作室  /  Saturday afternoon");
+        var session = new FollowSession(async (_, token) => { await Task.Delay(Timeout.Infinite, token); return ""; });
+        session.Start(target);
+        var panel = new FollowWindow(session, _ => { }, () => model, _ => { })
+            { ShowActivated = false, ShowInTaskbar = false, Topmost = false, Opacity = 0, AllowMotion = false };
+        var learning = session.Learning;
+        (string quote, string meaning, string source)[] examples =
+        [
+            ("make room for", "给……腾出空间", "Could we make room for one more easel?"),
+            ("pick up", "顺路取回", "I'll pick up the frames on my way home."),
+            ("run out of", "用完，耗尽", "We might run out of blue paint by noon."),
+            ("set aside", "留出，预留", "Let's set aside an hour for the final sketch."),
+            ("wrap up", "结束，收尾", "We should wrap up before the light fades.")
+        ];
+        try
+        {
+            panel.Show();
+            for (int i = 1; i <= 95; i++) session.RecordStudy(target, $"We still need {i} more sheets.");
+            Toggle(panel.OptIn);
+            mock.Extract = (batch, _) => Task.FromResult("[]");
+            Click(panel.Confirm);
+            await learning.Completion;
+            for (int i = 0; i < 17; i++)
+            {
+                var (quote, meaning, source) = i < examples.Length ? examples[i] :
+                    ($"sketch {i}", "一幅速写", $"I saved sketch {i} for the exhibition.");
+                mock.Extract = (_, _) => Task.FromResult(JsonSerializer.Serialize(new[] { new { index = 0, kind = "短语", quote, meaning } }));
+                session.RecordStudy(target, source);
+                await learning.Completion;
+            }
+            Require(learning.Review.Count == 17 && session.History.Lines.Count == 112, "Dense synthetic history");
+            await Inspect(panel, directory, "Live", panel.OptIn, panel.Expand, panel.ReviewButton, panel.Stop);
+            mock.Extract = (_, _) => Task.FromResult(Summary);
+            session.RecordStudy(target, "I still need a moment to finish this sketch.");
+            await learning.Completion;
+            Require(learning.Error != null && learning.Review.Count == 17, "Ungrounded extraction must not create a point");
+            await Inspect(panel, directory, "Mismatch", panel.Retry, panel.Expand, panel.ReviewButton);
+            Click(panel.Stop);
+            await Inspect(panel, directory, "Paused", panel.Retry, panel.CancelBatch, panel.Expand, panel.ReviewButton);
+            Click(panel.CancelBatch);
+            await Inspect(panel, directory, "Summary", panel.CopyReview, panel.Expand, panel.ReviewButton, panel.Stop);
+            var label = Descendants(panel.ReviewButton).OfType<TextBlock>().Single();
+            Console.WriteLine($"Review: {label.Text}, width={label.ActualWidth:F1}, button={panel.ReviewButton.ActualWidth:F1}");
+        }
+        finally
+        {
+            panel.Close();
+            await session.Completion;
+        }
+    }
+
     private static Task<string> Highlights(string[] batch, CancellationToken token)
     {
         using var response = JsonDocument.Parse(Summary);
@@ -185,6 +241,40 @@ internal static class LearningUiCheck
             session.Stop();
             Console.WriteLine("PASS three-line highlighted suffix, rapid growth, no repeat slide, full source and reduced motion");
         }
+        async Task CheckScreenCorrectionsAsync()
+        {
+            const string noisy = "We'll Cáther soon. Please bring-brushes.";
+            const string clean = "We'll Gather soon. Please bring brushes.";
+            foreach (bool enabledBefore in new[] { false, true })
+            {
+                mock.Batches.Clear();
+                session.Start(target);
+                mock.Extract = (_, _) => Task.FromResult("[]");
+                if (!enabledBefore) session.RecordStudy(target, noisy);
+                Toggle(panel.OptIn);
+                Click(panel.Confirm);
+                if (enabledBefore) session.RecordStudy(target, noisy);
+                await learning.Completion;
+                await Task.Delay(350);
+                var slide = panel.CurrentLine.RenderTransform;
+                var current = session.History.Current;
+                session.RecordStudy(target, clean);
+                await learning.Completion;
+                session.RecordStudy(target, noisy);
+                session.RecordStudy(target, clean);
+                Click(panel.LiveCard);
+                Require(selected == current && current?.Text == "Please bring brushes." &&
+                    session.History.Context(current) == "We'll Gather soon." && panel.CurrentLine.RenderTransform == slide,
+                    "Screen correction lost study context, identity or repeated a transition");
+                session.Stop();
+                await learning.Completion;
+                string[] sent = mock.Batches.SelectMany(batch => batch).ToArray();
+                Require(sent.Count(t => t.StartsWith("Please")) == 1 &&
+                    (enabledBefore ? sent.Length == 3 && sent.Last() == "We'll Gather soon." : sent.Length == 1),
+                    "Repeated cosmetic submission or exposure of an earlier pre-consent correction");
+            }
+            Console.WriteLine("PASS adjacent revisions: no repeated animation or cosmetic request; pre-consent row stays local");
+        }
         try
         {
             panel.Show();
@@ -290,6 +380,7 @@ internal static class LearningUiCheck
             await CheckBlankConsentAsync(reenable: true);
             await CheckRollingConsentAsync();
             await CheckLiveTailAsync();
+            await CheckScreenCorrectionsAsync();
             Console.WriteLine("PASS blank at consent, bridged fragment, disable/re-enable and in-place correction: exact payloads");
             await CheckCancelAsync(partial: false);
             await CheckCancelAsync(partial: true);

@@ -18,6 +18,7 @@ internal static class FollowCheck
     {
         CheckReadingChanges();
         CheckRolling();
+        CheckScreenRevisions();
         await CheckLiveCorrectionAsync();
         var history = new CaptionHistory();
         var now = DateTimeOffset.Now;
@@ -82,6 +83,75 @@ internal static class FollowCheck
         Require(!session.Live && session.History.Current == null && session.History.Lines.Single().Text == "Second session"
             && pending == 0 && calls == 2, "Stale result or a capture after stop");
         Console.WriteLine("PASS partial and noisy frames, changed numbers, strict context, delayed restart and cancellation");
+    }
+
+    private static void CheckScreenRevisions()
+    {
+        const string first = "We'll Gather soon.";
+        const string second = "Please bring brushes.";
+        const string screen = first + " " + second;
+        const string noisy = "We'll Cáther soon.\nPlease bring-brushes.";
+        var time = DateTimeOffset.UtcNow;
+        int extras = 0, missing = 0, wrong = 0, unstable = 0;
+        foreach (var (clean, damaged) in new[]
+        {
+            ("Ah, you're nearly ready.", "Anr you're nearly ready."),
+            ("I'm packing all the maps before we leave.", "Tm packing all the maps before we leave."),
+            ("Ah, you're nearly ready.", "Ahr you’re nearly ready."),
+            (screen, noisy),
+            (screen, "We'll Gather soon! Please bring-brushes."),
+            (screen, "We'll Gather soon. Please bring bruhes."),
+            (screen, "We'll Gather soon. Please bring brushes!")
+        })
+        {
+            foreach (bool cleanFirst in new[] { true, false })
+            {
+                var history = new CaptionHistory();
+                string a = cleanFirst ? clean : damaged, b = cleanFirst ? damaged : clean;
+                history.Record(a, time);
+                var original = history.Lines.ToArray();
+                history.Record(b, time.AddMilliseconds(470));
+                history.Record("", time.AddMilliseconds(940));
+                history.Record(a, time.AddMilliseconds(1410));
+                if (!history.Lines.SequenceEqual(original) || history.Current != original[^1]) unstable++;
+                var expected = clean == screen ? new[] { first, second } : [clean];
+                extras += Math.Max(0, history.Lines.Count - expected.Length);
+                missing += Math.Max(0, expected.Length - history.Lines.Count);
+                if (!history.Lines.Select(c => c.Text.TrimEnd('.', '!')).SequenceEqual(expected.Select(s => s.TrimEnd('.','!'))))
+                    wrong++;
+            }
+        }
+        Console.WriteLine($"Adjacent screen replay: 14 sequences, extras={extras}, missing={missing}, wrong={wrong}, identity changes={unstable}");
+        Require(extras + missing + wrong + unstable == 0, "Unstable adjacent screen revisions");
+        var replay = new CaptionHistory();
+        replay.Record(screen, time);
+        var originalTail = replay.Current;
+        replay.Record(first, time.AddMilliseconds(450));
+        replay.Record(screen, time.AddMilliseconds(900));
+        replay.Record(second, time.AddMilliseconds(1350));
+        replay.Record(screen, time.AddMilliseconds(1800));
+        Require(replay.Lines.Count == 2 && replay.Current == originalTail && replay.Context(originalTail!) == first,
+            "A temporarily missing line was replayed as a new screen");
+        replay.Record(screen, time.AddSeconds(5));
+        Require(replay.Lines.Count == 4, "A genuine repetition after a gap was suppressed");
+        foreach (var (before, after) in new[]
+        {
+            ("We can paint here.", "We can't paint here."),
+            ("Meet Jo at the corner.", "Meet Bo at the corner."),
+            ("Save 12 seats.", "Save 13 seats."),
+            ("No!", "Go!"), ("Oh, you're nearly ready.", "Or you're nearly ready.")
+        })
+        {
+            replay.Clear();
+            replay.Record(first + " " + before, time);
+            replay.Record(first + " " + after, time.AddMilliseconds(450));
+            Require(replay.Current?.Text == after && replay.Lines.Select(c => c.Text).SequenceEqual([first, before, after]),
+                "A changed turn was mistaken for a noisy screen");
+        }
+        replay.Clear();
+        replay.Record("Wait by the gate.", time);
+        replay.Record(">> Wait by the gate.", time.AddMilliseconds(470));
+        Require(replay.Lines.Count == 2, "A new speaker repeating a line was suppressed");
     }
 
     private static void CheckRolling()

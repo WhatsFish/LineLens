@@ -14,7 +14,7 @@ internal sealed class LearningSession
     private ModelSettings? service;
     private CancellationTokenSource? worker;
     private Action? validate;
-    private Caption? approvedTail;
+    private readonly HashSet<Caption> approved = [];
     private bool finishing;
 
     public bool Enabled => service != null;
@@ -55,7 +55,7 @@ internal sealed class LearningSession
     private void Deactivate()
     {
         service = null;
-        approvedTail = null;
+        approved.Clear();
         finishing = false;
         Error = null;
         ClearHints();
@@ -96,13 +96,25 @@ internal sealed class LearningSession
         Paused = false;
         if (current != null)
         {
-            // The OCR winner can change in place without adding a new history row.
+            // Cosmetic OCR fixes do not warrant a second paid request. Retain only
+            // already validated quotes that still match the exact revised text.
+            if (submitted.TryGetValue(current, out var prior) && prior != current.Text &&
+                CaptionHistory.SameWords(prior, current.Text))
+            {
+                submitted[current] = current.Text;
+                for (int i = 0; i < results.Count; i++)
+                    if (results[i].Caption == current && StudyPoint.Match(current.Text, results[i].Point.Quote).Success)
+                        results[i] = results[i] with { Source = current.Text };
+                current.Highlight(null, results.Where(item => item.Caption == current && item.Source == current.Text)
+                    .Select(item => item.Point).ToArray());
+                refresh = true;
+            }
             refresh |= results.RemoveAll(item => item.Caption == current && item.Source != current.Text) != 0;
             // A joined row can carry words from before opt-in. Only extend a row already
             // approved in this consent period, or one seen in full on the new screen.
-            if (Enabled && !finishing && (fullyObserved || current == approvedTail))
+            if (Enabled && !finishing && (fullyObserved || approved.Contains(current)))
             {
-                approvedTail = current;
+                approved.Add(current);
                 if (submitted.GetValueOrDefault(current) != current.Text && !pending.Contains((current, current.Text)))
                 {
                     pending.RemoveAll(row => row.Caption == current);

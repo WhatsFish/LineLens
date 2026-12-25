@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace LineLens;
@@ -45,7 +46,7 @@ internal sealed class CaptionHistory
 
     public void BreakStream() => previousScreen = [];
 
-    public void Record(string text, DateTimeOffset now)
+    public void Record(string text, DateTimeOffset now, Action<Caption>? reviseEarlier = null)
     {
         text = CaptionStream.Clean(text);
         if (!text.Any(char.IsLetterOrDigit))
@@ -66,6 +67,11 @@ internal sealed class CaptionHistory
         if (last != null && previousScreen.SequenceEqual(screen))
         {
             Current = last;
+            return;
+        }
+        if (last != null && previousScreen.Length > 0 && ReconcileScreen(screen, now, reviseEarlier))
+        {
+            Current = Lines[^1];
             return;
         }
         var update = CaptionStream.Assemble(screen, previousScreen, last?.Text, gap, missedFrame);
@@ -98,6 +104,61 @@ internal sealed class CaptionHistory
         if (update.Sentences.Count == 0) Current = last;
     }
 
+    // A screen can hold more than one sentence. Compare it as a unit before treating
+    // its first sentence as a continuation of the last row in history.
+    private bool ReconcileScreen(string[] screen, DateTimeOffset now, Action<Caption>? reviseEarlier)
+    {
+        static IEnumerable<int> Speakers(string[] words) => words.Index().Where(p => p.Item is ">>" or "-").Select(p => p.Index);
+        if (!Speakers(screen).SequenceEqual(Speakers(previousScreen))) return false;
+        var previous = CaptionStream.Assemble(previousScreen, [], null, default, false).Sentences;
+        if (previous.Count < 2 || previous.Count > Lines.Count) return false;
+        int start = Lines.Count - previous.Count;
+        // A sliding window may contain only the tail of an assembled row.
+        for (int i = 0; i < previous.Count; i++)
+            if (previous[i] != Lines[start + i].Text) return false;
+        var incoming = CaptionStream.Assemble(screen, [], null, default, false).Sentences;
+        if (incoming.Count < previous.Count)
+        {
+            string text = string.Join(' ', incoming);
+            string prior = string.Join(' ', previous);
+            return text.Length >= 10 && (prior.StartsWith(text + " ", StringComparison.OrdinalIgnoreCase) ||
+                prior.EndsWith(" " + text, StringComparison.OrdinalIgnoreCase) || SameWords(prior, text));
+        }
+        // An unchanged first sentence is still on screen when the second turn changes.
+        if (incoming.Count >= previous.Count && incoming[0] == previous[0] && !Speakers(screen).Any())
+        {
+            int prefix = incoming.Zip(previous).TakeWhile(p => p.First == p.Second).Count();
+            if (prefix == previous.Count || prefix == previous.Count - 1 &&
+                Compare(previous[^1], incoming[prefix], paired: true) == Decision.Append)
+            {
+                foreach (var sentence in incoming.Skip(prefix)) Lines.Add(new Caption(sentence, now));
+                previousScreen = screen;
+                return true;
+            }
+        }
+        if (incoming.Count != previous.Count) return false;
+        var revisions = new List<int>();
+        for (int i = 0; i < incoming.Count; i++)
+        {
+            var decision = Compare(previous[i], incoming[i], paired: true);
+            if (decision == Decision.Append) return false;
+            if (decision == Decision.Improve) revisions.Add(i);
+        }
+        foreach (int i in revisions)
+        {
+            var line = Lines[start + i];
+            line.Improve(incoming[i]);
+            if (line != Lines[^1]) reviseEarlier?.Invoke(line);
+        }
+        if (revisions.Count > 0)
+        {
+            if (incoming.SequenceEqual(Lines.Skip(start).Select(c => c.Text))) previousScreen = screen;
+            else if (!Speakers(screen).Any())
+                previousScreen = Lines.Skip(start).SelectMany(c => c.Text.Split(' ')).ToArray();
+        }
+        return true;
+    }
+
     public IReadOnlyList<Caption> Preceding(Caption selected)
     {
         int index = Lines.IndexOf(selected);
@@ -110,12 +171,16 @@ internal sealed class CaptionHistory
 
     private enum Decision { Append, Keep, Improve }
 
-    private static Decision Compare(string old, string next)
+    private static MatchCollection Words(string line) => Regex.Matches(line.Replace('’', '\''), @"\p{L}+(?:'\p{L}+)*|\d+");
+    private static IEnumerable<string> Numbers(string line) =>
+        Regex.Matches(line, @"[+-]?\d+(?:[.:,]\d+)*").Select(m => m.Value);
+
+    internal static bool SameWords(string old, string next) => Numbers(old).SequenceEqual(Numbers(next)) &&
+        Words(old).Select(w => w.Value).SequenceEqual(Words(next).Select(w => w.Value), StringComparer.OrdinalIgnoreCase);
+
+    private static Decision Compare(string old, string next, bool paired = false)
     {
         if (old == next) return Decision.Keep;
-        static MatchCollection Words(string line) => Regex.Matches(line.Replace('’', '\''), @"\p{L}+(?:'\p{L}+)*|\d+");
-        static IEnumerable<string> Numbers(string line) =>
-            Regex.Matches(line, @"[+-]?\d+(?:[.:,]\d+)*").Select(m => m.Value);
         if (!Numbers(old).SequenceEqual(Numbers(next))) return Decision.Append;
 
         var a = Words(old);
@@ -128,6 +193,8 @@ internal sealed class CaptionHistory
         if (head == a.Count && head == b.Count)
         {
             int before = Noise(old), after = Noise(next);
+            before += Regex.Count(old, @"(?<=[a-z])-(?=[a-z])");
+            after += Regex.Count(next, @"(?<=[a-z])-(?=[a-z])");
             return after < before || after == before && !".?!".Contains(old[^1]) && ".?!".Contains(next[^1])
                 ? Decision.Improve : Decision.Keep;
         }
@@ -137,6 +204,17 @@ internal sealed class CaptionHistory
         var left = Changes(a);
         var right = Changes(b);
         bool negation = left.Concat(right).Any(IsNegation);
+        if (!negation && head == 0 && tail >= 3 && left.Length == 1 && right.Length == 1 &&
+            a.Skip(1).Sum(word => word.Length) >= 10)
+        {
+            if (DamagedLead(old, left[0], right[0])) return Decision.Keep;
+            if (DamagedLead(next, right[0], left[0])) return Decision.Improve;
+        }
+        if (paired && !negation && left.Length == 1 && right.Length == 1 && head + tail >= 2)
+        {
+            if (BrokenAccent(left[0], right[0])) return Decision.Improve;
+            if (BrokenAccent(right[0], left[0])) return Decision.Keep;
+        }
         if (!negation && common >= 3)
         {
             if (IsFragment(a, b, old, next, head, tail)) return Decision.Improve;
@@ -164,6 +242,10 @@ internal sealed class CaptionHistory
             if (oldDamage != newDamage) return preferred;
             return right.Length > left.Length ? Decision.Improve : Decision.Keep;
         }
+        if (paired && !negation && left.Length == 1 && right.Length == 1 &&
+            !IsName(left[0]) && !IsName(right[0]) && Math.Min(left[0].Length, right[0].Length) >= 5 &&
+            MissingInternalGlyph(left[0], right[0]))
+            return right[0].Length > left[0].Length ? Decision.Improve : Decision.Keep;
         if ((head + tail < 3 || anchor < 10) && damage < 3) return Decision.Append;
         if (negation && (damage < 2 || left.Concat(right).Any(IsAffirmative))) return Decision.Append;
         if (left.Any(IsName) && right.Any(IsName) && !left.Concat(right).Any(IsStrayLetter))
@@ -180,6 +262,24 @@ internal sealed class CaptionHistory
         }
         int threshold = head == 0 && left.Length != right.Length && tail >= 4 ? 1 : 2;
         return damage < threshold ? Decision.Append : preferred;
+    }
+
+    private static bool DamagedLead(string source, string clean, string damaged)
+    {
+        // A lost apostrophe and a misread vertical stroke can turn a pronoun into
+        // a consonant cluster. Do not equate arbitrary short words or names.
+        if (clean is "I'm" or "I'd" && damaged.Length == 2 && damaged[^1] == clean[^1])
+            return damaged[0] == 'I' || Regex.IsMatch(damaged, @"^[B-DF-HJ-NP-TV-Z][md]$");
+        return clean.Length == 2 && clean[1] == 'h' && "AEOU".Contains(clean[0]) &&
+            source.StartsWith(clean + ",", StringComparison.Ordinal) &&
+            damaged.Length == 3 && damaged[0] == clean[0] && Regex.IsMatch(damaged[1..], "^[hn][rl]$");
+    }
+
+    private static bool BrokenAccent(string damaged, string clean)
+    {
+        if (damaged.Length < 6 || damaged.Length != clean.Length || !clean.All(char.IsAsciiLetter) ||
+            damaged[0] == clean[0] || char.IsAscii(damaged[1]) || damaged[2..] != clean[2..]) return false;
+        return damaged[1].ToString().Normalize(NormalizationForm.FormD)[0] == clean[1];
     }
 
     // OCR can punctuate a cut line. Compare aligned words before counting the

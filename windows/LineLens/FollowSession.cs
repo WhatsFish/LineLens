@@ -54,7 +54,7 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
         int count = History.Lines.Count;
         var tail = History.Lines.LastOrDefault();
         var before = tail?.Text;
-        History.Record(text, DateTimeOffset.Now);
+        History.Record(text, DateTimeOffset.Now, revised => Learning.Observe(revised, fullyObserved: false));
         if (available)
         {
             if (tail != null && (tail == History.Current || tail.Text != before))
