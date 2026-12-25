@@ -140,6 +140,30 @@ import Foundation
         precondition(idiom?.topics.count == 1)
         print("PASS measurement and request coverage, vocabulary sections, idioms and focused lookup")
 
+        let report = "to a shots-fired call in some west side rattrap."
+        let redundant = """
+        去西区一处破屋处理枪击报警。
+        词汇｜rattrap｜破屋
+        搭配｜to a shots-fired call｜前往枪击报警现场
+        搭配｜west side rattrap｜西区的破屋
+        搭配｜shots-fired call｜枪击报警
+        本句用法｜这里形容住所破旧。
+        """
+        let reduced = LearningCard.parse(redundant, source: report, streaming: false)
+        precondition(reduced?.topics.map(\.expression) == ["rattrap", "shots-fired call"])
+        let leads = "线索\n词汇｜leads｜线索\n词汇｜chased｜追查\n搭配｜chased a few leads｜追查线索\n短语｜shook up｜盘问\n短语｜the usual suspects｜惯常嫌疑人\n本句用法｜侦查线索"
+        let police = LearningCard.parse(leads, source: "We chased a few leads, shook up the usual suspects --", streaming: false)
+        precondition(police?.topics.map(\.expression) == ["leads", "chased a few leads", "shook up", "the usual suspects"])
+        let partial = "译文\n搭配｜usual suspects｜常见嫌疑人\n搭配｜chased a few leads｜追查线索\n本句用法｜侦查"
+        let recovered = LearningCard.parse(partial, source: "We chased a few leads, shook up the usual suspects --", streaming: false)
+        precondition(recovered?.topics.contains { $0.expression == "shook up" } == true)
+        let mislabeled = "译文\n搭配｜a few ounces of｜几盎司\n搭配｜lukewarm｜微温的\n本句用法｜lukewarm｜修饰 coffee"
+        let corrected = LearningCard.parse(mislabeled, source: coffee, streaming: false)
+        precondition(corrected?.topics.first?.expression == "lukewarm" && corrected?.topics.first?.kind == "词汇")
+        precondition(Controller.readingHeight(required: 489.3, available: 830) == 490)
+        precondition(Controller.readingHeight(required: 1300, available: 800) == 624)
+        print("PASS redundant modifiers and bounded reading height")
+
         var api = Service(provider: .custom, address: "http://localhost:11434/v1", model: "sample", chat: true)
         precondition((try? api.url()) != nil)
         for address in ["http://example.com", "https://example.com/?key=test", "https://user@example.com"] {

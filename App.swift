@@ -286,10 +286,19 @@ private final class ReadingPanel: NSPanel {
         reading.makeKeyAndOrderFront(nil)
         follow.avoidOverlap(with: reading)
     }
-    func resizeReading(animated: Bool = true) {
+    static func readingHeight(required: CGFloat, available: CGFloat) -> CGFloat {
+        min(ceil(max(260, required)), floor(available * 0.78), 760)
+    }
+    func fitReading(content: CGFloat, viewport: CGFloat) {
+        guard let reading, reading.isVisible, readingReady else { return }
+        let required = reading.frame.height - viewport + content + 2
+        resizeReading(required: required, animated: false)
+    }
+    func resizeReading(required: CGFloat? = nil, animated: Bool = true) {
         guard let reading, !animated || reading.isVisible, let screen = reading.screen ?? NSScreen.main else { return }
         let bounds = screen.visibleFrame.insetBy(dx: 10, dy: 10)
-        let height = min(bounds.height, readingReady ? 366 : (busy ? 154 : 216))
+        let height = required.map { Self.readingHeight(required: $0, available: bounds.height) }
+            ?? min(bounds.height, busy ? 154 : 216)
         var frame = reading.frame
         frame.origin.y = max(bounds.minY, min(frame.maxY, bounds.maxY) - height)
         frame.size.height = height

@@ -1,5 +1,21 @@
 import SwiftUI
 
+// Measure both sides of the scroll view. Their difference is the exact
+// amount to grow or shrink, including when the selected section changes.
+private struct ReadingMetrics: Equatable {
+    var content: CGFloat = 0
+    var viewport: CGFloat = 0
+}
+
+private struct ReadingSize: PreferenceKey {
+    static let defaultValue = ReadingMetrics()
+    static func reduce(value: inout ReadingMetrics, nextValue: () -> ReadingMetrics) {
+        let next = nextValue()
+        value.content = max(value.content, next.content)
+        value.viewport = max(value.viewport, next.viewport)
+    }
+}
+
 struct StudyView: View {
     @ObservedObject var state: Controller
     @ObservedObject private var follow: FollowSession
@@ -108,7 +124,7 @@ struct StudyView: View {
                 }
             }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             if compact {
-                ScrollView { content }.id(topic.id + selected)
+                readingScroll(content).id(topic.id + selected)
             } else { content }
         }
     }
@@ -119,6 +135,17 @@ struct StudyView: View {
                 Text(section.rows[index]).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func readingScroll<Content: View>(_ content: Content) -> some View {
+        ScrollView {
+            content.fixedSize(horizontal: false, vertical: true)
+                .background(GeometryReader { proxy in
+                    Color.clear.preference(key: ReadingSize.self, value: ReadingMetrics(content: proxy.size.height))
+                })
+        }.background(GeometryReader { proxy in
+            Color.clear.preference(key: ReadingSize.self, value: ReadingMetrics(viewport: proxy.size.height))
+        })
     }
 
     private var readingCard: some View {
@@ -133,14 +160,13 @@ struct StudyView: View {
                 overview(card)
                 detail(card)
             } else {
-                ScrollView {
-                    explanation.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 6)
-                }.transition(.offset(y: 12).combined(with: .opacity))
+                readingScroll(explanation.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 6))
+                    .transition(.offset(y: 12).combined(with: .opacity))
             }
             if !state.notice.isEmpty {
                 Text(state.notice).foregroundStyle(.orange).lineLimit(2).help(state.notice)
             }
-            Spacer(minLength: 0)
+            if !state.readingReady { Spacer(minLength: 0) }
             if let activity = state.activity {
                 StudyProgress(label: activity, waiting: false, cancel: state.cancel)
             } else {
@@ -156,9 +182,10 @@ struct StudyView: View {
                     }
                     if state.line.isEmpty {
                         Button("粘贴台词") { state.openStudy() }
-                    } else { lookup }
+                    }
                     Spacer(minLength: 0)
                     Menu {
+                        lookup
                         Button("查看原句与完整精读") { state.openStudy() }
                         if !state.answer.isEmpty {
                             Button("复制笔记") { copyNotes() }
@@ -172,7 +199,7 @@ struct StudyView: View {
                             }
                         }
                     } label: { Image(systemName: "ellipsis.circle").font(.title3) }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("原句、笔记与前文")
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("查词、原句、笔记与前文")
                     Button("收起  Esc") { state.dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(.plain).foregroundStyle(.secondary)
                 }.controlSize(.small)
             }
@@ -181,8 +208,16 @@ struct StudyView: View {
         .background(.thickMaterial, in: RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(.primary.opacity(0.1)))
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: state.readingReady)
-        .onChange(of: state.readingReady) { _, _ in state.resizeReading() }
-        .onChange(of: state.busy) { _, _ in state.resizeReading() }
+        .onPreferenceChange(ReadingSize.self) { size in
+            guard size.content > 0 else { return }
+            Task { @MainActor in state.fitReading(content: size.content, viewport: size.viewport) }
+        }
+        .onChange(of: state.readingReady) { _, ready in
+            if !ready { state.resizeReading() }
+        }
+        .onChange(of: state.busy) { _, _ in
+            if !state.readingReady { state.resizeReading() }
+        }
     }
     private func copyNotes() {
         NSPasteboard.general.clearContents()
