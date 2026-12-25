@@ -28,7 +28,15 @@ enum Reader {
             return unusual + noise < 3 && !(mixed >= 2 && (noise > 0 || token.contains(where: \.isNumber)))
         }
         let text = words.joined(separator: " ")
-        guard text.range(of: "[A-Za-z]{2,}", options: .regularExpression) != nil else { return nil }
+        guard text.contains(#/[A-Za-z]['’]?[A-Za-z]/#) else { return nil }
+        // Reject isolated plate-like IDs before ranking or merging OCR rows.
+        // Vision may put spaces around the dash or include a trailing bracket.
+        if text.contains(where: \.isNumber) {
+            let label = text.trimmingCharacters(in: .punctuationCharacters)
+            if label.wholeMatch(of: #/[A-Z]{2,5}\d{0,2}\s*[-–—]\s*\d{2,5}[A-Z]?/#) != nil {
+                return nil
+            }
+        }
         return text
     }
 
