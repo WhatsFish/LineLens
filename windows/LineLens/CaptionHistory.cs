@@ -70,13 +70,15 @@ internal sealed class CaptionHistory
         Lines.Add(Current);
     }
 
-    public string Context(Caption selected)
+    public IReadOnlyList<Caption> Preceding(Caption selected)
     {
         int index = Lines.IndexOf(selected);
         if (index < 0) throw new InvalidOperationException("这条字幕已更新，请重新选择。");
         int start = Math.Max(0, index - 8);
-        return string.Join("\n", Lines.Skip(start).Take(index - start).Select(line => line.Text));
+        return Lines.Skip(start).Take(index - start).ToArray();
     }
+
+    public string Context(Caption selected) => string.Join("\n", Preceding(selected).Select(line => line.Text));
 
     private enum Decision { Append, Keep, Improve }
 

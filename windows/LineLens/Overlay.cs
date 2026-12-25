@@ -8,11 +8,11 @@ namespace LineLens;
 
 internal static class Overlay
 {
-    public static Rect WorkArea(Window window)
+    public static Rect WorkArea(Window window, nint target = 0)
     {
         if (PresentationSource.FromVisual(window) is not HwndSource source) return SystemParameters.WorkArea;
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-        if (!GetMonitorInfo(MonitorFromWindow(source.Handle, 2), ref info)) return SystemParameters.WorkArea;
+        if (!GetMonitorInfo(MonitorFromWindow(target == 0 ? source.Handle : target, 2), ref info)) return SystemParameters.WorkArea;
         var fromPixels = source.CompositionTarget.TransformFromDevice;
         return new Rect(fromPixels.Transform(new Point(info.Work.Left, info.Work.Top)),
             fromPixels.Transform(new Point(info.Work.Right, info.Work.Bottom)));
@@ -28,9 +28,9 @@ internal static class Overlay
         window.Top = Math.Clamp(window.Top, area.Top, Math.Max(area.Top, area.Bottom - window.Height));
     }
 
-    public static void Slide(UIElement element, bool entering)
+    public static void Slide(UIElement element, bool entering, int milliseconds = 320)
     {
-        var duration = TimeSpan.FromMilliseconds(320);
+        var duration = TimeSpan.FromMilliseconds(milliseconds);
         var offset = new TranslateTransform();
         element.RenderTransform = offset;
         element.Opacity = entering ? 1 : 0;

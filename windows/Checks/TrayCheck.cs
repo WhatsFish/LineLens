@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
+using System.Windows.Input;
 using LineLens;
 using static StudyCheck;
 
@@ -36,7 +37,7 @@ internal static class TrayCheck
     {
         await using var mock = new MockTutor();
         await mock.StartAsync();
-        mock.ContinueStream.TrySetResult();
+        mock.RevealTranslation = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var store = new SettingsStore(Path.Combine(Path.GetTempPath(), $"LineLens-{Guid.NewGuid():N}.dat"));
         var main = new MainWindow(store, null, mock.Address) { Title = "LineLens · 托盘测试", ShowActivated = false };
         var video = new SampleWindow { ShowInTaskbar = false };
@@ -86,10 +87,27 @@ internal static class TrayCheck
             Hide();
             // Dispatch only to this fixture's registered HWND. No key input is synthesized.
             SendMessage(hwnd, 0x0312, f24, (f24 << 16) | 7);
-            await Until(() => main.IsVisible && main.CopyNotes.IsEnabled, "shortcut study after hiding");
-            Require(main.IsActive && mock.Lines.Single() == "We decided to call it a day." &&
+            await Until(() => Answer(main).Contains("我们决定"), "shortcut study after hiding");
+            var card = main.Reading ?? throw new InvalidOperationException("Missing reading card");
+            double top = card.Top, left = card.Left, height = card.Height;
+            Require(card.Original.IsVisible && !card.Explanation.IsVisible && card.Cancel.IsVisible &&
+                !main.IsVisible && card.IsActive, "Partial translation opened the full editor or expanded too soon");
+            mock.RevealTranslation.SetResult();
+            await Until(() => card.Explanation.IsVisible && card.ActualHeight > height, "first usable translation");
+            Require(card.Top == top && card.Left == left && !card.Copy.IsVisible && card.Cancel.IsVisible &&
+                Answer(main).Contains("今天就到这里。"), "Streaming expansion lost the anchor or exposed incomplete notes");
+            mock.ContinueStream.SetResult();
+            await Until(() => card.Copy.IsVisible, "completed reading");
+            Require(card.IsActive && mock.Lines.Single() == "We decided to call it a day." &&
                 Answer(main).Contains("短语｜call it a day"), "Restored study did not activate");
             var answer = Answer(main);
+            var escape = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(card), 0, Key.Escape)
+                { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+            card.Explanation.RaiseEvent(escape);
+            await Until(() => escape.Handled && main.Reading == null &&
+                VideoWindow.GetForegroundWindow() == source.Handle, "reading card Esc return");
+            menu[0].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Require(main.IsVisible && mock.Lines.Count == 1 && Answer(main) == answer, "Tray restore resent or lost the study");
             Hide();
             menu[0].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             Require(Answer(main) == answer && mock.CatalogRequests == 1, "Duplicate discovery or lost study");
@@ -108,7 +126,7 @@ internal static class TrayCheck
             Hide();
             await mock.Aborted.Task.WaitAsync(TimeSpan.FromSeconds(3));
             Require(main.Result.Text == "Wait." && !main.CopyNotes.IsEnabled, "Close did not cancel cleanly");
-            Console.WriteLine("PASS registered shortcut notification -> visible study, hidden follow teardown, cancel");
+            Console.WriteLine("PASS registered shortcut -> anchored card, first streamed meaning, full view, hidden follow teardown, cancel");
             main.OnFollowShortcut(source);
             await Until(() => main.Follow.History.Current != null, "follow from tray");
             Require(main.FollowPanel?.IsVisible == true, "Follow must not run invisibly");

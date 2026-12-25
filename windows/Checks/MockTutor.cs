@@ -30,6 +30,7 @@ internal sealed class MockTutor : IAsyncDisposable
     public TaskCompletionSource FinishEntry { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public int CatalogRequests;
     public TaskCompletionSource ContinueStream { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public TaskCompletionSource? RevealTranslation { get; set; }
     public TaskCompletionSource Aborted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public MockTutor()
@@ -190,11 +191,31 @@ internal sealed class MockTutor : IAsyncDisposable
                 await context.Response.WriteAsync("not JSON");
                 return;
         }
-        var answer = line == "We decided to call it a day." ? Example : $"模拟译文：{line}";
+        var answer = line switch
+        {
+            "We decided to call it a day." => Example,
+            "She was reluctant to call it a day." => """
+                她不太愿意就这么收工。
+                重点词汇｜reluctant｜不太情愿的
+                本句用法
+                reluctant to do 表示心里不愿意做某事。这里她想再继续一会儿，并非不能收工。
+                词形与用法
+                reluctant  /rɪˈlʌktənt/  形容词
+                He was reluctant to leave.
+                他不太愿意离开。
+                """,
+            _ => $"模拟译文：{line}"
+        };
         if (magpie && line != "JSON.")
         {
             context.Response.ContentType = "text/event-stream";
-            await EmitAsync(context, new { type = "response.output_text.delta", delta = "正在模拟" });
+            if (RevealTranslation != null && answer == Example)
+            {
+                await EmitAsync(context, new { type = "response.output_text.delta", delta = "我们决定" });
+                await RevealTranslation.Task.WaitAsync(TimeSpan.FromSeconds(8));
+                await EmitAsync(context, new { type = "response.output_text.delta", delta = "今天就到这里。\n" });
+            }
+            else await EmitAsync(context, new { type = "response.output_text.delta", delta = "正在模拟" });
             if (line == "Truncated.") return;
             if (line == "Failed.")
             {

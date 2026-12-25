@@ -63,6 +63,7 @@ public partial class MainWindow : Window
             OwnedWindows.OfType<SettingsWindow>().FirstOrDefault()?.Activate();
             return;
         }
+        CloseReading();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         if (!IsVisible) Show();
         Activate();
@@ -167,6 +168,7 @@ public partial class MainWindow : Window
     {
         base.OnClosing(e);
         if (e.Cancel) return;
+        CloseReading();
         Follow.Learning.Disable();
         FollowPanel?.Close();
         Follow.Stop();
@@ -193,7 +195,7 @@ public partial class MainWindow : Window
             () => OnShortcut(resolve), alternate);
     }
 
-    private async void OnShortcut(Func<VideoWindow?> resolve)
+    internal async void OnShortcut(Func<VideoWindow?> resolve)
     {
         if (configuring) return;
         var target = resolve();
@@ -209,8 +211,7 @@ public partial class MainWindow : Window
 
         CancelOperation();
         Select(target);
-        Topmost = true;
-        RestoreWindow();
+        PresentReading(target);
         await RunAsync(target, study: true);
     }
 
@@ -224,7 +225,8 @@ public partial class MainWindow : Window
         if (configuring) return false;
         if (key == Key.Escape)
         {
-            if (Lookup.ContextMenu is { IsOpen: true } menu) menu.IsOpen = false;
+            if ((Reading?.Lookup ?? Lookup).ContextMenu is { IsOpen: true } menu) menu.IsOpen = false;
+            else if (Reading?.Previous.ContextMenu is { IsOpen: true } previous) previous.IsOpen = false;
             else ReturnToVideo();
             return true;
         }
@@ -252,6 +254,7 @@ public partial class MainWindow : Window
 
     private void ReturnToVideo()
     {
+        CloseReading();
         CancelOperation();
         Topmost = false;
         WindowState = WindowState.Minimized;
@@ -270,7 +273,7 @@ public partial class MainWindow : Window
             discovery?.Cancel();
             models = dialog.Models;
             settings = dialog.Value;
-            historyContext = null;
+            ClearContext();
             UpdateModel();
             Notice(settings == null ? "已清除设置，仅本地识别。" : "已启用模型。保存设置不会发送台词。");
         }
@@ -372,7 +375,8 @@ public partial class MainWindow : Window
 
     private void OpenWords()
     {
-        var menu = new ContextMenu { PlacementTarget = Lookup, Placement = PlacementMode.Bottom };
+        var anchor = Reading?.Lookup ?? Lookup;
+        var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
         foreach (string word in WordLookup.Candidates(Result.Text))
         {
             var item = new MenuItem { Header = word };
@@ -384,10 +388,10 @@ public partial class MainWindow : Window
             menu.Items.Add(item);
         }
         if (menu.Items.Count == 0) return;
-        Lookup.ContextMenu = menu;
+        anchor.ContextMenu = menu;
         menu.Closed += (_, _) =>
         {
-            if (Lookup.ContextMenu == menu) Lookup.ContextMenu = null;
+            if (anchor.ContextMenu == menu) anchor.ContextMenu = null;
         };
         menu.Opened += (_, _) => ((MenuItem)menu.Items[0]).Focus();
         menu.IsOpen = true;
@@ -406,14 +410,22 @@ public partial class MainWindow : Window
         catch (ExternalException) { ShowError("剪贴板正忙，请再试一次。"); }
     }
 
-    private void ClearAnswer()
+    private void ClearAnswer(string focus = "")
     {
-        if (Lookup.ContextMenu is { IsOpen: true } menu) menu.IsOpen = false;
+        if ((Reading?.Lookup ?? Lookup).ContextMenu is { IsOpen: true } menu) menu.IsOpen = false;
+        activeWord = focus;
+        if (focus.Length == 0) sentenceAnswer = "";
         notes = "";
         CopyNotes.IsEnabled = false;
-        AnswerTitle.Text = "中文精读";
+        AnswerTitle.Text = focus.Length == 0 ? "中文精读" : "本句词义";
         Answer.Document.Blocks.Clear();
         Answer.ScrollToHome();
+        if (Reading != null)
+        {
+            Reading.ShowAnswer(false);
+            Reading.Explanation.Document.Blocks.Clear();
+            Reading.Explanation.ScrollToHome();
+        }
     }
 
     private async void ReadCaption(object sender, RoutedEventArgs e) => await ReadCaptionAsync();
@@ -432,7 +444,7 @@ public partial class MainWindow : Window
         var previous = operation;
         operation = null;
         previous.Cancel();
-        ClearAnswer();
+        ClearAnswer(activeWord);
         SetBusy(false);
         Notice("已取消，可以修改原句后重试。");
     }
@@ -446,6 +458,7 @@ public partial class MainWindow : Window
         UpdateFollowControls();
         Study.Visibility = Lookup.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
         Stop.Visibility = Progress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        RefreshReading();
     }
 
     private async Task RunAsync(VideoWindow? target, bool study, string focus = "")
@@ -458,9 +471,8 @@ public partial class MainWindow : Window
         string previous = historyContext ?? "";
         operation = current;
         SetBusy(true);
-        ClearAnswer();
+        ClearAnswer(focus);
         bool word = focus.Length > 0;
-        if (word) AnswerTitle.Text = "本句词义";
         var timer = Stopwatch.StartNew();
         string stage = "本地识别英文字幕";
         try
@@ -489,12 +501,10 @@ public partial class MainWindow : Window
             {
                 if (operation != current || token.IsCancellationRequested) return;
                 Notice(word ? "正在补充词条…" : "正在生成讲解…");
-                DisplayAnswer(partial, word);
+                DisplayAnswer(partial, word, partial: true);
             }, focus, previous);
             token.ThrowIfCancellationRequested();
-            DisplayAnswer(answer, word);
-            notes = $"{line}\n\n{answer}";
-            CopyNotes.IsEnabled = true;
+            CompleteAnswer(answer, word);
             Notice($"{stage}完成 · Ctrl+Shift+C 复制");
         }
         catch (Exception ex) when (ex is OperationCanceledException or COMException or Win32Exception
@@ -502,7 +512,7 @@ public partial class MainWindow : Window
                                    or ArgumentException or TimeoutException or StudyException)
         {
             if (token.IsCancellationRequested) return;
-            ClearAnswer();
+            ClearAnswer(focus);
             ShowError(ex switch
             {
                 StudyException => ex.Message,
@@ -521,39 +531,63 @@ public partial class MainWindow : Window
         }
     }
 
-    private void DisplayAnswer(string answer, bool word)
+    private void DisplayAnswer(string answer, bool word, bool partial = false)
     {
-        double scroll = Answer.VerticalOffset;
-        Answer.Document.Blocks.Clear();
         var lines = answer.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        RenderAnswer(Answer, lines, word, Brushes.Teal, Brushes.SlateGray);
+        if (Reading == null || lines.Length == 0 || partial && !answer.Contains('\n')) return;
+        Reading.ShowAnswer(true);
+        RenderAnswer(Reading.Explanation, lines, word, (Brush)Reading.FindResource("Mint"),
+            (Brush)Reading.FindResource("Secondary"));
+    }
+
+    private static void RenderAnswer(RichTextBox box, string[] lines, bool word, Brush accent, Brush secondary)
+    {
+        double scroll = box.VerticalOffset;
+        box.Document.Blocks.Clear();
         for (int i = 0; i < lines.Length; i++)
         {
             var text = lines[i].Trim('*', '#', ' ');
+            if (word && i == 1) continue;
+            string[] fields = text.Split(['｜', '|'], 3, StringSplitOptions.TrimEntries);
+            if (word && i == 0 && lines.Length > 1 ||
+                !word && i == 1 && fields.Length == 3 && fields[0] is "重点词汇" or "词汇")
+            {
+                var headword = word ? text : fields[1];
+                var gloss = word ? lines[1] : fields[2];
+                var entry = new Paragraph(new Run(headword) { FontSize = 21, Foreground = accent, FontWeight = FontWeights.SemiBold })
+                    { Margin = new Thickness(0, word ? 0 : 7, 0, 5), LineHeight = 29, Foreground = box.Foreground };
+                entry.Inlines.Add(new Run("  " + gloss) { FontSize = 17, FontWeight = FontWeights.Medium });
+                box.Document.Blocks.Add(entry);
+                continue;
+            }
             bool heading = !word && i == 1 && text.IndexOfAny(['｜', '|']) >= 0 ||
                 text.TrimEnd('：', ':') is "本句用法" or "搭配与例句" or "词形与用法" or "构词与词源" or "近义与反义" or "同根词"
                     or "其他难词" or "搭配与用法" or "关键结构" or "延伸学习";
             bool form = word && i == 2 && !heading;
-            Answer.Document.Blocks.Add(new Paragraph(new Run(text))
+            box.Document.Blocks.Add(new Paragraph(new Run(text))
             {
                 Margin = new Thickness(0, heading ? 8 : 0, 0, heading ? 2 : 5),
-                FontSize = i == 0 ? (word ? 24 : 20) : word && i == 1 ? 18 : form || heading ? 14 : 16,
+                FontSize = i == 0 ? 20 : form || heading ? 14 : 16,
                 LineHeight = i == 0 ? 32 : 25,
-                Foreground = heading ? Brushes.Teal : form ? Brushes.SlateGray : Answer.Foreground,
-                FontWeight = i == 0 || heading || (word && i == 1) ? FontWeights.SemiBold : FontWeights.Normal
+                Foreground = heading ? accent : form ? secondary : box.Foreground,
+                FontWeight = i == 0 || heading ? FontWeights.SemiBold : FontWeights.Normal
             });
         }
-        Answer.ScrollToVerticalOffset(scroll);
+        box.ScrollToVerticalOffset(scroll);
     }
 
     private void Notice(string message)
     {
         Status.Foreground = Brushes.DarkSlateGray;
         Status.Text = message;
+        RefreshReading();
     }
 
     private void ShowError(string message)
     {
         Status.Foreground = Brushes.Firebrick;
         Status.Text = message;
+        RefreshReading();
     }
 }

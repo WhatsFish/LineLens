@@ -58,6 +58,7 @@ public partial class MainWindow
             ShowError(ex.Message);
             return;
         }
+        CloseReading();
         if (historyContext != null) Result.Clear();
         SetSource(target);
         bool returnFocus = IsActive;
@@ -98,15 +99,17 @@ public partial class MainWindow
         CancelOperation();
         Select(Follow.Target);
         Result.Text = caption.Text;
+        historySelection = caption;
         historyContext = Follow.History.Context(caption);
         UpdatePrivacy();
-        RestoreWindow();
+        PresentReading(Follow.Target);
         await RunAsync(null, study: true);
     }
 
     private void ClearContext()
     {
         if (historyContext == null) return;
+        historySelection = null;
         historyContext = null;
         UpdatePrivacy();
     }

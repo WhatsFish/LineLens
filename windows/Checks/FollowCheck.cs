@@ -256,15 +256,16 @@ internal static class FollowCheck
         await using var mock = new MockTutor();
         await mock.StartAsync();
         mock.ContinueStream.TrySetResult();
-        mock.FinishEntry.TrySetResult();
         var folder = Directory.CreateTempSubdirectory("LineLens-Follow-");
-        var main = new MainWindow(new SettingsStore(Path.Combine(folder.FullName, "settings.dat")), null, mock.Address);
+        string copied = "";
+        var main = new MainWindow(new SettingsStore(Path.Combine(folder.FullName, "settings.dat")), null, mock.Address,
+            value => copied = value);
         try
         {
             main.Show();
             await Until(() => main.ModelName.Text.Contains(ModelSettings.DefaultModel), "mock discovery");
             await CheckSourceSwitchAsync(main, mock, directory);
-            await CheckPlaybackAsync(main, mock, folder.FullName, directory);
+            await CheckPlaybackAsync(main, mock, folder.FullName, directory, () => copied);
             await CheckLifecycleAsync(main, mock);
         }
         finally
@@ -374,7 +375,7 @@ internal static class FollowCheck
             main.SourceLabel.ActualWidth >= 80 && main.Status.ActualHeight >= 14, "Small-window content clipped");
     }
 
-    private static async Task CheckPlaybackAsync(MainWindow main, MockTutor mock, string folder, string? directory)
+    private static async Task CheckPlaybackAsync(MainWindow main, MockTutor mock, string folder, string? directory, Func<string> copied)
     {
         string[] frames = ["Meet me at the station.", "We decided to call", "We decided to call\nit a day.",
             "", "Can we leave at noon?", "Please call the hotel.", "The train leaves at 12.", "The train leaves at 13.",
@@ -446,19 +447,46 @@ internal static class FollowCheck
             SelectHistory(panel, chosen);
             await Until(() => main.CopyNotes.IsEnabled || main.Status.Text.Contains("HTTP"), "history study");
             Require(main.CopyNotes.IsEnabled && mock.Lines.Single() == chosen.Text, "History sent incorrect context");
+            var card = main.Reading ?? throw new InvalidOperationException("Follow selection did not open reading card");
+            await ShotAsync(card, directory, "Sentence");
+            Require(card.IsActive && main.WindowState == WindowState.Minimized && panel.Topmost &&
+                !new Rect(panel.Left, panel.Top, panel.Width, panel.Height).IntersectsWith(
+                    new Rect(card.Left, card.Top, card.Width, card.Height)), "Reading and follow overlays collided");
+            string sentence = Answer(main);
+            Require(sentence.StartsWith("她不太愿意") && sentence.Contains("reluctant  不太情愿的") &&
+                sentence.IndexOf("不太情愿的") < sentence.IndexOf("本句用法") && card.Previous.IsVisible,
+                "Missing translation, gloss or preceding captions");
+            Click(card.Previous);
+            var previous = card.Previous.ContextMenu!;
+            Require(previous.Items.Count == 8 && ((MenuItem)previous.Items[0]).ToolTip as string == lines[7].Text,
+                "Previous menu included later captions or omitted the nearest one");
+            previous.IsOpen = false;
             WordCheck.Choose(main, "reluctant");
+            await Until(() => Answer(main).Contains("reluctant  不太情愿的"), "inline word gloss");
+            Require(card.Explanation.IsVisible && card.Cancel.IsVisible && card.Back.IsVisible && !card.Copy.IsVisible,
+                "Word preview lost return or exposed unfinished notes");
+            mock.FinishEntry.TrySetResult();
             await Until(() => main.CopyNotes.IsEnabled, "history word with context");
             Require(mock.Lookups.Single() == (chosen.Text, "reluctant"), "Wrong historical word");
-            Require(main.IsActive && !panel.Topmost, "Floating panel could cover the reading window");
-            await ShotAsync(main, directory, "Follow-reading");
-            main.Width = main.MinWidth;
-            main.Height = main.MinHeight;
-            await ShotAsync(main, directory, "Follow-reading-small");
-            Require(main.Answer.ViewportHeight >= 175 && main.Result.Text == chosen.Text, "Small reading window clipped");
+            await ShotAsync(card, directory, "Word");
+            Click(card.Copy);
+            Require(copied().StartsWith(chosen.Text) && copied().Contains("同根词") && card.Explanation.ViewportHeight > 175,
+                "Reading card clipped or copied incomplete notes");
             await ended.Task.WaitAsync(TimeSpan.FromSeconds(15));
             heartbeat.Stop();
             Require(follow.Live && main.Result.Text == chosen.Text && Answer(main).Contains("本句用法"),
                 "New frames replaced a historical study");
+            Click(card.Back);
+            Click(card.Copy);
+            Require(Answer(main) == sentence && mock.Lines.Count == 1 && mock.Lookups.Count == 1 &&
+                copied().Contains("重点词汇") && !card.Back.IsVisible, "Returning to sentence resubmitted or lost notes");
+            Click(card.Full);
+            Require(main.IsActive && !panel.Topmost && main.Reading == null && Answer(main) == sentence,
+                "Full view did not retain the historical answer");
+            main.Width = main.MinWidth;
+            main.Height = main.MinHeight;
+            await ShotAsync(main, directory, "Follow-reading-small");
+            Require(main.Answer.ViewportHeight >= 175 && main.Result.Text == chosen.Text, "Small reading window clipped");
             clock.Restart();
             main.OnFollowShortcut(null);
             await follow.Completion.WaitAsync(TimeSpan.FromSeconds(2));
@@ -494,6 +522,7 @@ internal static class FollowCheck
         mock.ExpectedPrevious = string.Join("\n", lines.Take(3).Select(l => l.Text));
         SelectHistory(panel, lines[3]);
         await Until(() => main.CopyNotes.IsEnabled, "older line with context");
+        Click(main.Reading!.Full);
         mock.ExpectedPrevious = "";
         main.Result.Text = "I edited this sentence.";
         Click(main.Study);
@@ -512,6 +541,7 @@ internal static class FollowCheck
         SelectHistory(panel, lines[40]);
         await Until(() => main.CopyNotes.IsEnabled, "virtualized history selection");
         Require(mock.Lines.Last() == lines[40].Text, "Virtualized row lost its identity");
+        Click(main.Reading!.Full);
         mock.ExpectedPrevious = "";
         Click(main.Sample);
         var sample = Application.Current.Windows.OfType<SampleWindow>().Single();
