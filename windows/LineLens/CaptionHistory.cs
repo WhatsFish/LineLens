@@ -31,6 +31,7 @@ internal sealed class CaptionHistory
 {
     private DateTimeOffset lastSeen;
     private int blanks;
+    private string[] previousScreen = [];
     public ObservableCollection<Caption> Lines { get; } = [];
     public Caption? Current { get; private set; }
 
@@ -38,12 +39,15 @@ internal sealed class CaptionHistory
     {
         Current = null;
         blanks = 0;
+        previousScreen = [];
         Lines.Clear();
     }
 
+    public void BreakStream() => previousScreen = [];
+
     public void Record(string text, DateTimeOffset now)
     {
-        text = text.Trim();
+        text = CaptionStream.Clean(text);
         if (!text.Any(char.IsLetterOrDigit))
         {
             Current = null;
@@ -53,21 +57,45 @@ internal sealed class CaptionHistory
 
         // At the normal poll rate this bridges one missed frame, not a later repetition.
         bool adjacent = blanks <= 1 && now >= lastSeen && now - lastSeen <= TimeSpan.FromSeconds(2);
+        var gap = now - lastSeen;
+        bool missedFrame = blanks == 1;
         blanks = 0;
         lastSeen = now;
-        if (adjacent && Lines.Count > 0)
+        var last = adjacent ? Lines.LastOrDefault() : null;
+        var screen = text.Split(' ');
+        if (last != null && previousScreen.SequenceEqual(screen))
         {
-            var last = Lines[^1];
-            var decision = Compare(last.Text, text);
+            Current = last;
+            return;
+        }
+        var update = CaptionStream.Assemble(screen, previousScreen, last?.Text, gap, missedFrame);
+        previousScreen = screen;
+        if (last != null && !update.Rolling && update.Sentences.Count == 1)
+        {
+            var sentence = update.Sentences[0];
+            var decision = Compare(last.Text, sentence);
             if (decision != Decision.Append)
             {
                 Current = last;
-                if (decision == Decision.Improve) last.Improve(text);
+                if (decision == Decision.Improve) last.Improve(sentence);
                 return;
             }
         }
-        Current = new Caption(text, now);
-        Lines.Add(Current);
+        for (int i = 0; i < update.Sentences.Count; i++)
+        {
+            var sentence = update.Sentences[i];
+            if (i == 0 && update.Replace && last != null)
+            {
+                Current = last;
+                if (last.Text != sentence) last.Improve(sentence);
+            }
+            else
+            {
+                Current = new Caption(sentence, now);
+                Lines.Add(Current);
+            }
+        }
+        if (update.Sentences.Count == 0) Current = last;
     }
 
     public IReadOnlyList<Caption> Preceding(Caption selected)

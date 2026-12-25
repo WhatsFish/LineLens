@@ -103,6 +103,7 @@ public partial class MainWindow : Window
         {
             if (!Follow.Live && historyContext != null) CancelOperation();
             UpdateFollowControls();
+            UpdatePrivacy();
         };
         Activated += (_, _) => { if (FollowPanel != null) FollowPanel.Topmost = false; };
         Deactivated += (_, _) => { if (!configuring && FollowPanel != null) FollowPanel.Topmost = true; };
@@ -468,7 +469,6 @@ public partial class MainWindow : Window
         var token = current.Token;
         var service = settings;
         if (target != null) ClearContext();
-        string previous = historyContext ?? "";
         operation = current;
         SetBusy(true);
         ClearAnswer(focus);
@@ -485,7 +485,8 @@ public partial class MainWindow : Window
                 var text = await capture.ReadCaptionAsync(token);
                 token.ThrowIfCancellationRequested();
                 target.Validate();
-                Result.Text = text;
+                if (study && Follow.RecordStudy(target, text) is { } sentence) SelectCaption(sentence);
+                else Result.Text = text;
                 if (text.Length == 0)
                     throw new StudyException("未找到英文字幕，画面可能受保护。请重试或粘贴台词。");
                 Notice($"本地识别完成 · {timer.ElapsedMilliseconds} ms · 未发送");
@@ -502,7 +503,7 @@ public partial class MainWindow : Window
                 if (operation != current || token.IsCancellationRequested) return;
                 Notice(word ? "正在补充词条…" : "正在生成讲解…");
                 DisplayAnswer(partial, word, partial: true);
-            }, focus, previous);
+            }, focus, historyContext ?? "");
             token.ThrowIfCancellationRequested();
             CompleteAnswer(answer, word);
             Notice($"{stage}完成 · Ctrl+Shift+C 复制");

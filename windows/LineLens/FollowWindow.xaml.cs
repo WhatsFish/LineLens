@@ -123,7 +123,7 @@ public partial class FollowWindow : Window
         int count = HistoryCount;
         bool expanded = HistoryPanel.Visibility == Visibility.Visible;
         Expand.Content = $"历史 · {count}";
-        Hint.Text = session.Live ? "点读会发送本句及最多 8 句前文。"
+        Hint.Text = session.Live ? "点读或同窗热键精读会发送本句及最多 8 句前文。"
             : "点读会附带最多 8 句前文。新跟看将替换本次记录。";
         HistoryList.Visibility = reviewing ? Visibility.Collapsed : Visibility.Visible;
         ReviewPane.Visibility = reviewing ? Visibility.Visible : Visibility.Collapsed;

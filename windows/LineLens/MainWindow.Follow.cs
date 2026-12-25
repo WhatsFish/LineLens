@@ -98,12 +98,17 @@ public partial class MainWindow
         if (!Follow.History.Lines.Contains(caption)) return;
         CancelOperation();
         Select(Follow.Target);
+        SelectCaption(caption);
+        PresentReading(Follow.Target);
+        await RunAsync(null, study: true);
+    }
+
+    private void SelectCaption(Caption caption)
+    {
         Result.Text = caption.Text;
         historySelection = caption;
         historyContext = Follow.History.Context(caption);
         UpdatePrivacy();
-        PresentReading(Follow.Target);
-        await RunAsync(null, study: true);
     }
 
     private void ClearContext()
@@ -124,6 +129,7 @@ public partial class MainWindow
         Privacy.Text = settings == null ? "未配置模型时只在本机识别，不会发送台词。"
             : !string.IsNullOrEmpty(historyContext)
                 ? $"精读和查词会发送本句、选词及前 {historyContext.Count(c => c == '\n') + 1} 句。编辑后不带前文。"
+                : Follow.Live ? "跟看同一窗口时，精读热键会附带最多 8 句前文。截图不上传。"
                 : "仅发送原句和选词，截图不上传。模型可能收费。";
     }
 }

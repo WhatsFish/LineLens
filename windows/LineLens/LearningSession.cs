@@ -14,6 +14,7 @@ internal sealed class LearningSession
     private ModelSettings? service;
     private CancellationTokenSource? worker;
     private Action? validate;
+    private Caption? approvedTail;
     private bool finishing;
 
     public bool Enabled => service != null;
@@ -54,6 +55,7 @@ internal sealed class LearningSession
     private void Deactivate()
     {
         service = null;
+        approvedTail = null;
         finishing = false;
         Error = null;
         ClearHints();
@@ -88,7 +90,7 @@ internal sealed class LearningSession
         Changed?.Invoke();
     }
 
-    public void Observe(Caption? current)
+    public void Observe(Caption? current, bool fullyObserved = true)
     {
         bool refresh = Paused;
         Paused = false;
@@ -96,12 +98,17 @@ internal sealed class LearningSession
         {
             // The OCR winner can change in place without adding a new history row.
             refresh |= results.RemoveAll(item => item.Caption == current && item.Source != current.Text) != 0;
-            if (Enabled && !finishing && submitted.GetValueOrDefault(current) != current.Text &&
-                !pending.Contains((current, current.Text)))
+            // A joined row can carry words from before opt-in. Only extend a row already
+            // approved in this consent period, or one seen in full on the new screen.
+            if (Enabled && !finishing && (fullyObserved || current == approvedTail))
             {
-                pending.RemoveAll(row => row.Caption == current);
-                pending.Add((current, current.Text));
-                if (Error == null) current.Highlight(StudyPoint.LocalHint(current.Text));
+                approvedTail = current;
+                if (submitted.GetValueOrDefault(current) != current.Text && !pending.Contains((current, current.Text)))
+                {
+                    pending.RemoveAll(row => row.Caption == current);
+                    pending.Add((current, current.Text));
+                    if (Error == null) current.Highlight(StudyPoint.LocalHint(current.Text));
+                }
             }
         }
         if (refresh) Changed?.Invoke();

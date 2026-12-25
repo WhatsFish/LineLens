@@ -29,8 +29,12 @@ internal static class Subtitles
             var mixed = letters.Zip(letters.Skip(1)).Count(p => char.IsLower(p.First) && char.IsUpper(p.Second));
             return unusual + noise < 3 && !(mixed >= 2 && (noise > 0 || word.Any(char.IsDigit)));
         }));
-        return Regex.IsMatch(text, "[A-Za-z]{2,}") ? text : "";
+        if (!Regex.IsMatch(text, "[A-Za-z]['’]?[A-Za-z]")) return "";
+        if (Regex.IsMatch(text, @"^\p{P}*[A-Z]{2,5}\d{0,2}\s*[-–—]\s*\d{2,5}[A-Z]?\p{P}*$")) return "";
+        return text;
     }
+
+    private static string Normalize(string s) => Regex.Replace(s, @"[^\p{L}\p{N}]+", " ").Trim();
 
     private static bool IsPageText(string text, string title)
     {
@@ -38,12 +42,28 @@ internal static class Subtitles
         if (Regex.IsMatch(text,
             @"^(subscribe|share|download|comments|autoplay|settings|watch later|like|save|sign in|full screen|subtitles/cc|skip ad|youtube|bilibili)$|\d+:\d+\s*/",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return true;
-        static string Normalize(string s) => Regex.Replace(s, @"[^\p{L}\p{N}]+", " ").Trim();
         var words = Normalize(text);
         return words.Count(c => c == ' ') >= 3 && Normalize(title).Contains(words, StringComparison.OrdinalIgnoreCase);
     }
 
-    public static string Select(IEnumerable<Row> rows, int width, int height, string title, bool web = false)
+    private static double WebBottom(IEnumerable<Row> rows, int width, int height, string title)
+    {
+        var page = Normalize(title);
+        double bottom = height;
+        foreach (var row in rows)
+        {
+            if (row.Y < height * 0.4 || row.Box.Left >= width * 0.32) continue;
+            string words = Normalize(row.Text);
+            bool heading = row.Box.Left < width * 0.18 && words.Count(c => c == ' ') >= 2 &&
+                page.Contains(words, StringComparison.OrdinalIgnoreCase);
+            if (heading || Regex.IsMatch(row.Text, @"\d+:\d{2}\s*/\s*\d+:\d{2}"))
+                bottom = Math.Min(bottom, row.Box.Top);
+        }
+        return bottom;
+    }
+
+    public static string Select(IEnumerable<Row> rows, int width, int height, string title, bool web = false,
+        IEnumerable<Row>? landmarks = null)
     {
         // A recommendation rail shifts the player's center to about one third of the window.
         double Offset(Row row)
@@ -55,11 +75,13 @@ internal static class Subtitles
 
         // Keep the same minimum glyph height (~1.3% of the full frame) in both cropped bands.
         double minHeight = height * (web ? 0.016 : 0.033);
+        double bottom = web ? WebBottom(landmarks ?? rows, width, height, title) : height;
         var clean = rows
-            .Where(row => row.Box.Height >= minHeight)
+            .Where(row => row.Box.Height >= minHeight && (!web || row.Y < bottom))
             .Select(row => row with { Text = EnglishRow(row.Text) })
             .Where(row => row.Text.Length > 0 && !IsPageText(row.Text, title));
-        var candidates = (web ? clean : JoinFragments(clean))
+        var valid = web ? clean.ToList() : JoinFragments(clean);
+        var candidates = valid
             .Where(row => Offset(row) < (web ? 0.105 : 0.16) && !IsPageText(row.Text, title))
             .OrderByDescending(row => Math.Min(row.Box.Height / height, 0.16)
                 + row.Y / height * 0.06 - Offset(row))
@@ -67,11 +89,16 @@ internal static class Subtitles
         if (candidates.Length == 0) return "";
 
         var best = candidates[0];
-        var group = candidates.Where(row =>
-            Math.Abs(row.Y - best.Y) < best.Box.Height * 2.2 &&
-            Math.Abs(row.X - best.X) < width * 0.095 &&
-            Math.Abs(row.Box.Height - best.Box.Height) < best.Box.Height * 0.55);
-        return string.Join(" ", group.Take(2).OrderBy(row => row.Y).Select(row => row.Text));
+        bool Aligned(Row row)
+        {
+            double scale = Math.Max(row.Box.Height, best.Box.Height);
+            return web && Math.Abs(row.Box.Left - best.Box.Left) < width * 0.014 &&
+                Math.Abs(row.Y - best.Y) / scale is >= 0.62 and <= 1.65 &&
+                Math.Min(row.Box.Height, best.Box.Height) >= scale * 0.55;
+        }
+        var group = candidates.Where(row => Math.Abs(row.Y - best.Y) < best.Box.Height * 2.2 &&
+            Math.Abs(row.X - best.X) < width * 0.095 && Math.Abs(row.Box.Height - best.Box.Height) < best.Box.Height * 0.55);
+        return string.Join(" ", group.Concat(valid.Where(Aligned)).Distinct().Take(2).OrderBy(row => row.Y).Select(row => row.Text));
     }
 
     // A short lead-in can be a separate OCR line outside the center gate.

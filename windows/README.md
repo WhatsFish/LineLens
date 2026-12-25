@@ -4,7 +4,7 @@
 
 1. **只试本机识别**：点「打开示例」→「识别字幕」，应读出 **We decided to call it a day.**。也可在下拉框选择播放器或浏览器窗口后点「识别字幕」。即使已经配置模型，这个按钮也不会发送文字。
 2. **启用精读**：已有设置会继续使用。首次启动会在后台查找本机 Magpie。看到「Magpie · 模型 ID」即可使用；若连接失败，请启动 Magpie，在「模型设置」中刷新列表、选择或手填模型，再点「保存并启用」。也可直接粘贴或修正英文台词，点「AI 精读」提交。
-3. **从视频取句**：让视频窗口位于前台，暂停在英文字幕处，按窗口上方显示的组合键。默认 **Ctrl+Alt+L**，冲突时自动改用 **Shift+Ctrl+Alt+L**，均被占用时仍可手动选窗。模型就绪后，热键会自动发送本次识别出的原句；没有可用设置时只识别。热键不会捕获 LineLens 自己的窗口，内置示例请用第 1 步。
+3. **从视频取句**：让视频窗口位于前台，暂停在英文字幕处，按窗口上方显示的组合键。默认 **Ctrl+Alt+L**，冲突时自动改用 **Shift+Ctrl+Alt+L**，均被占用时仍可手动选窗。模型就绪后，热键会自动发送本次识别出的原句；**正在跟看同一窗口时，会使用拼合后的当前句和最多 8 句前文**。没有可用设置时只识别。热键不会捕获 LineLens 自己的窗口，内置示例请用第 1 步。
 4. **指定查词**：在浮窗按 **Ctrl+D** 或点「指定查词」，用方向键和 Enter 选词。打开菜单不会发请求，选定后才会发送当前原句、所选单词和已关联的前文。列表按首次出现顺序去重，略过常见虚词。修正原句后，列表会随之更新。按 **Ctrl+Enter** 可重新精读整句。
 5. **复制笔记**：讲解完成后，点「复制笔记」或按 **Ctrl+Shift+C** 复制原句和整份词条或讲解，包括滚动区域里的内容。编辑原句后需重新精读或查词。
 6. 浮窗中点「取消」可终止等待，按 **Esc** 可先收起选词菜单；菜单关闭时，Esc 会取消操作、最小化浮窗并尝试返回视频。已发出的文字无法撤回，服务可能仍计费。
@@ -31,6 +31,8 @@
 
 确认时如果没有字幕，之后只读到旧句的片段，历史仍可能显示较完整的旧句，但不会因此发送旧句。只有再次读到整句或识别出修正后的新内容，才会将这条记录加入提取队列。
 
+连续滚动的字幕会根据相邻画面的重叠、标点、说话人标记和时间间隔拼合。授权前的旧句若只在新画面中露出结尾，即使接上了新内容也不会自动发送拼合结果。手动点读和精读热键是独立操作，会按上面的规则发送所选句及前文。
+
 空闲时立即发送。有提取正在进行时，新字幕排队；下一次先发最新一句，再带最多三条最早等待的字幕，不并发提取。下划线是本地或流式预标，并非最终结论。确认后的词汇、短语和句式分别用薄荷绿、青蓝和橙色粗体标出。空结果、出错和取消都会清除对应的预标。点「重点」查看结果；正常点「停止跟看」或再按快捷键会整理剩余字幕。遇到错误不会自动重试，点「重试」才会重新提交。原窗口暂时不可用时暂停提取。
 
 停止跟看后，整理中或等待重试时不显示「收起」。点「取消提取」会丢弃未完成的批次，保留已完成的重点并标明取消状态。提取完成或取消后，可以点「收起」关闭浮窗。
@@ -45,7 +47,7 @@
 
 OpenAI 使用 `https://api.openai.com/v1` 的 Responses 接口；DeepSeek 使用 `https://api.deepseek.com` 的 Chat Completions 接口。自定义兼容服务可选这两种协议，填基础地址（例如 `http://127.0.0.1:8080/v1`），不要附带 `/responses` 或 `/chat/completions`。仅本机地址允许 HTTP；远程地址须用 HTTPS。兼容服务若不需要鉴权，密钥可留空。手动刷新列表使用当前地址和输入的密钥，不发送台词。请求不跟随重定向。
 
-保存不发请求。一次只保存一组配置，含密钥的配置由 Windows DPAPI 按当前用户加密，写入 `%LOCALAPPDATA%\LineLens\model.dat`，在「模型设置」中可清除。清除后本次运行仅本地识别，下次启动会重新发现 Magpie。更换服务或编辑地址会清空密钥输入框。模型就绪后，主动精读或查词会把原句、选词、提示和模型 ID 发给所选服务；只有从跟看点读的原句会带上文。不会发送窗口标题、时间或截图。若想先确认 OCR 文字，请先用「识别字幕」。
+保存不发请求。一次只保存一组配置，含密钥的配置由 Windows DPAPI 按当前用户加密，写入 `%LOCALAPPDATA%\LineLens\model.dat`，在「模型设置」中可清除。清除后本次运行仅本地识别，下次启动会重新发现 Magpie。更换服务或编辑地址会清空密钥输入框。模型就绪后，主动精读或查词会把原句、选词、提示和模型 ID 发给所选服务；从跟看点读或在同一跟看窗口按精读热键时还会附带前文。不会发送窗口标题、时间或截图。若想先确认 OCR 文字，请先用「识别字幕」。
 
 ## 工作范围
 
@@ -100,7 +102,7 @@ dotnet run --project .\windows\Checks -c Release --no-build -- --browser edge
 
 不带参数只测文本、布局与服务地址规则。`--live` 只捕获检查程序自己的窗口，覆盖单行、双行、中英上下两种排列、纯中文、空白、播放器控件、主界面示例和窗口改名/关闭；可追加一个不存在的 PNG 路径保存主界面截图。`--video` 用系统媒体组件把两张自制字幕图编码成 8 秒 720p H.264 MP4，在 WPF 播放中两次截帧，结束后清理临时素材。
 
-The offline checks also replay adjacent OCR readings in both orders, including damaged starts, split words, a missed frame, and distinct names, numbers and negations. History only revises the latest row with an observed reading, keeping its first timestamp. Two blank samples or a gap over two seconds allow an identical line to appear again. Severe OCR errors can still produce extra rows.
+The offline checks replay adjacent OCR readings in both orders, including damaged starts, split words, a missed frame, and distinct names, numbers and negations. The rolling fixtures cover overlapping screens, delayed punctuation, speaker markers, abbreviations and gaps. Only the latest row is revised, retaining its identity and first timestamp. Without overlap, a lowercase start alone is not sufficient to join two adjacent readings. Two blank samples or a gap over two seconds allow an identical line to appear again. Severe OCR errors can still produce extra rows.
 
 `--live` also checks outlined bilingual captions on a bright background, a playlist, and an empty frame. For a local fixture, use `--image <path> "<expected text>"` for an exact match or `--image-prefix <path> "<expected opening>"` for a split-line regression. These checks compare text in memory and print only the outcome and lengths. Never commit private fixtures.
 

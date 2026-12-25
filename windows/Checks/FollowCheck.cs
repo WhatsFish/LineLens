@@ -17,6 +17,7 @@ internal static class FollowCheck
     public static async Task CheckCoreAsync()
     {
         CheckReadingChanges();
+        CheckRolling();
         await CheckLiveCorrectionAsync();
         var history = new CaptionHistory();
         var now = DateTimeOffset.Now;
@@ -81,6 +82,50 @@ internal static class FollowCheck
         Require(!session.Live && session.History.Current == null && session.History.Lines.Single().Text == "Second session"
             && pending == 0 && calls == 2, "Stale result or a capture after stop");
         Console.WriteLine("PASS partial and noisy frames, changed numbers, strict context, delayed restart and cancellation");
+    }
+
+    private static void CheckRolling()
+    {
+        var history = new CaptionHistory();
+        var time = DateTimeOffset.UtcNow;
+        void Frame(string screen, double seconds = 0.5)
+        {
+            time = time.AddSeconds(seconds);
+            history.Record(screen, time);
+        }
+        void Expect(params string[] lines)
+        {
+            Require(history.Lines.Select(c => c.Text).SequenceEqual(lines),
+                $"Unexpected rolling history: {string.Join(" / ", history.Lines.Select(c => c.Text))}");
+            history.Clear();
+        }
+        Frame("factors, right? Whether it be chat or co-work or autopilot, it gives");
+        var row = history.Current;
+        Frame("co-work or autopilot, it gives you all the models, whether it be OpenAI,");
+        Frame("the models, whether it be OpenAI, • Claude, or us.");
+        Require(history.Current == row, "A rolling continuation changed sentence identity");
+        Frame("Claude, or us. * >> Right.");
+        Frame(">> Right. *>> And");
+        Frame(">> Right. *>> And");
+        Frame(">> And that's it.");
+        Expect("factors, right?",
+            "Whether it be chat or co-work or autopilot, it gives you all the models, whether it be OpenAI, Claude, or us.",
+            "Right.", "And that's it.");
+        Frame("I called Dr. Smith");
+        Frame("", 0.4);
+        Frame("about the 3.5 million dollars. Did he reply?", 0.6);
+        Frame("Not yet", 1);
+        Frame("another scene", 6);
+        Expect("I called Dr. Smith about the 3.5 million dollars.", "Did he reply?", "Not yet", "another scene");
+        Frame("I finally got home");
+        Frame("got home. Then I called Dr.");
+        Frame("Smith for help.");
+        Expect("I finally got home.", "Then I called Dr. Smith for help.");
+        Frame("We waited at the gate");
+        Frame("at the gate. >> Not for long!");
+        Frame(">> Not for long! - Did you?");
+        Expect("We waited at the gate.", "Not for long!", "Did you?");
+        Console.WriteLine("PASS rolling screens, punctuation, stable identity, speaker changes, abbreviations and real gaps");
     }
 
     private static void CheckReadingChanges()
@@ -342,6 +387,28 @@ internal static class FollowCheck
             await Until(() => panel.HistoryList.Items.Count == lines.Count - 1, "return to latest history");
             Require(panel.HistoryList.Items[0] == lines[^2], "New lines did not appear at the top");
             Console.WriteLine($"PASS A -> B while minimized; edited sentence intact; scrolled history drift={drift:F1} DIP, exact row and context");
+            sourceB.Captions.Text = "We waited at the station";
+            await Until(() => lines[^1].Text == sourceB.Captions.Text, "rolling prefix before shortcut");
+            var rolling = lines[^1];
+            mock.ExpectedPrevious = main.Follow.History.Context(rolling);
+            sourceB.Captions.Text = "at the station for hours.";
+            await Task.Delay(180);
+            main.OnShortcut(() => target);
+            await Until(() => main.CopyNotes.IsEnabled, "same-window shortcut with previous captions");
+            Require(mock.Lines.TryDequeue(out var assembled) && assembled == "We waited at the station for hours." &&
+                rolling == lines[^1] && main.Reading!.Previous.IsVisible, "Hotkey lost the assembled sentence or context");
+            mock.ExpectedPrevious = "";
+            var unrelated = Program.Target(sourceA);
+            main.OnShortcut(() => unrelated);
+            await Until(() => main.CopyNotes.IsEnabled, "unrelated window shortcut");
+            Require(mock.Lines.TryDequeue(out var standalone) && standalone == "We decided to call it a day." &&
+                !main.Reading!.Previous.IsVisible && lines[^1] == rolling, "Carried context to a different video");
+            mock.ExpectedPrevious = main.Follow.History.Context(rolling);
+            Click(panel.LiveCard);
+            await Until(() => main.CopyNotes.IsEnabled, "return to followed source");
+            Require(mock.Lines.TryDequeue(out var restored) && restored == assembled, "Follow selection lost its original target");
+            mock.ExpectedPrevious = "";
+            Console.WriteLine("PASS same-target shortcut keeps rolling identity and eight prior lines; other window has none");
             main.OnFollowShortcut(null);
             await main.Follow.Completion.WaitAsync(TimeSpan.FromSeconds(2));
             Click(main.FollowToggle);

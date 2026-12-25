@@ -6,6 +6,7 @@ namespace LineLens;
 internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<string>>? read = null)
 {
     private CancellationTokenSource? monitor;
+    private int manualFrame;
     public CaptionHistory History { get; } = new();
     public LearningSession Learning { get; } = new();
     public VideoWindow? Target { get; private set; }
@@ -39,6 +40,38 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
         Changed?.Invoke();
     }
 
+    public Caption? RecordStudy(VideoWindow target, string text)
+    {
+        if (!Live || Target != target || Learning.Paused || !text.Any(char.IsLetterOrDigit)) return null;
+        manualFrame++;
+        Record(text, "跟看中", available: true);
+        return History.Current;
+    }
+
+    private void Record(string text, string status, bool available)
+    {
+        var previous = History.Current;
+        int count = History.Lines.Count;
+        var tail = History.Lines.LastOrDefault();
+        var before = tail?.Text;
+        History.Record(text, DateTimeOffset.Now);
+        if (available)
+        {
+            if (tail != null && (tail == History.Current || tail.Text != before))
+                Learning.Observe(tail, fullyObserved: tail.Text == text.Trim());
+            for (int i = count; i < History.Lines.Count; i++) Learning.Observe(History.Lines[i]);
+            if (History.Current == null) Learning.Observe(null);
+        }
+        else
+        {
+            History.BreakStream();
+            Learning.Pause();
+        }
+        if (previous == History.Current && before == tail?.Text && Status == status) return;
+        Status = status;
+        Changed?.Invoke();
+    }
+
     private async Task PollAsync(VideoWindow target, CancellationTokenSource owner, Task draining)
     {
         var token = owner.Token;
@@ -51,6 +84,7 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
             int failures = 0;
             while (!token.IsCancellationRequested)
             {
+                int startedAt = manualFrame;
                 string text = "", status;
                 bool available = false;
                 try
@@ -79,19 +113,8 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
                     status = "暂时无法取帧，正在重试…";
                 }
                 token.ThrowIfCancellationRequested();
-                var previous = History.Current;
-                var previousText = previous?.Text;
-                var now = DateTimeOffset.Now;
-                History.Record(text, now);
-                var current = History.Current;
-                // A fragment after one blank can revive a longer reading from before consent.
-                if (available) Learning.Observe(current?.Text == text.Trim() ? current : null);
-                else Learning.Pause();
-                if (previous != current || previousText != current?.Text || Status != status)
-                {
-                    Status = status;
-                    Changed?.Invoke();
-                }
+                // Do not roll back a newer manual observation with an older in-flight poll.
+                if (!available || startedAt == manualFrame) Record(text, status, available);
                 await Task.Delay(available ? 430 : 1000, token);
             }
         }

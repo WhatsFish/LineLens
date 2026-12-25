@@ -128,6 +128,28 @@ internal static class LearningUiCheck
             panel.Height = panel.MinHeight;
             await Inspect(panel, directory, partial ? "Partial" : "Canceled", panel.Stop, panel.Expand, panel.ReviewButton);
         }
+        async Task CheckRollingConsentAsync()
+        {
+            mock.Batches.Clear();
+            mock.Extract = (_, _) => Task.FromResult("[]");
+            session.Start(target);
+            const string privateStart = "The private opening stays in the studio";
+            await Frame(privateStart);
+            await Frame("");
+            Toggle(panel.OptIn);
+            Click(panel.Confirm);
+            await Frame("in the studio while we wait", privateStart + " while we wait");
+            await Frame("while we wait. >> We decided to call", "We decided to call");
+            await Until(() => !learning.Busy && mock.Batches.Count > 0, "fresh speaker after private overlap");
+            var current = session.History.Current;
+            await Frame("decided to call it a day.", "We decided to call it a day.");
+            Click(panel.Stop);
+            await Until(() => !learning.Enabled, "rolling consent drain");
+            Require(mock.Batches.SelectMany(batch => batch).SequenceEqual(
+                ["We decided to call", "We decided to call it a day."]) &&
+                current == session.History.Lines[^1], "Unapproved rolling prefix escaped or approved continuation was lost");
+            Console.WriteLine("PASS pre-consent overlap stayed local; fresh speaker and approved rolling updates sent exactly once");
+        }
         try
         {
             panel.Show();
@@ -231,6 +253,7 @@ internal static class LearningUiCheck
             Require(panel.HistoryList.IsVisible && !panel.ReviewPane.IsVisible, "Return to history after stop");
             await CheckBlankConsentAsync(reenable: false);
             await CheckBlankConsentAsync(reenable: true);
+            await CheckRollingConsentAsync();
             Console.WriteLine("PASS blank at consent, bridged fragment, disable/re-enable and in-place correction: exact payloads");
             await CheckCancelAsync(partial: false);
             await CheckCancelAsync(partial: true);
