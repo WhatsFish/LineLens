@@ -87,6 +87,88 @@ struct Caption: Identifiable {
     var key: String { text.lowercased().filter { $0.isLetter || $0.isNumber } }
 }
 
+// Match against the previous screen, not the last sentence. A two-line
+// window can contain the end of one turn and the start of the next.
+private struct CaptionStream {
+    private var previous: [String] = []
+    private var lastSeen: Date?
+
+    private static func key(_ token: String) -> String {
+        token.lowercased().filter { $0.isLetter || $0.isNumber }
+    }
+
+    private static func endsSentence(_ text: String) -> Bool {
+        guard let token = text.split(separator: " ").last else { return false }
+        let word = token.trimmingCharacters(in: CharacterSet(charactersIn: "\"'”’)]"))
+        if word.hasSuffix("!") || word.hasSuffix("?") { return true }
+        guard word.hasSuffix(".") else { return false }
+        let abbreviations = ["mr.", "mrs.", "ms.", "dr.", "prof.", "st.", "e.g.", "i.e."]
+        return !abbreviations.contains(word.lowercased()) && word.wholeMatch(of: #/(?:[A-Z]\.)+/#) == nil
+    }
+
+    mutating func ingest(_ raw: String, at now: Date, last: String?) -> (replace: Bool, sentences: [String]) {
+        let tokens = raw.replacing(#/>>+|»/#, with: " >> ")
+            .split(whereSeparator: \.isWhitespace).map(String.init)
+            .filter { !["*", "•", "·"].contains($0) }
+        let words = tokens.map(Self.key)
+        let indices = words.indices.filter { !words[$0].isEmpty }
+        let keys = indices.map { words[$0] }
+        guard !keys.isEmpty else { return (false, []) }
+        let gap = lastSeen.map { now.timeIntervalSince($0) } ?? .infinity
+        lastSeen = now
+        if gap > 3 { previous = [] }
+        let old = previous.joined(), new = keys.joined()
+        if !previous.isEmpty {
+            let difference = abs(old.count - new.count)
+            if old == new || (new.count >= 10 && (old.hasPrefix(new) || old.hasSuffix(new))) ||
+                (min(old.count, new.count) >= 20 && difference <= 1 && old.filter(\.isNumber) == new.filter(\.isNumber)
+                 && new.difference(from: old).count <= (difference == 0 ? 2 : 1)) {
+                if let last, !Self.endsSentence(last), let end = tokens.last, Self.endsSentence(end),
+                   old.hasSuffix(new), let mark = end.last, ".!?".contains(mark) {
+                    return (true, [last + String(mark)])
+                }
+                return (false, [])
+            }
+        }
+        var overlap = min(previous.count, keys.count)
+        while overlap > 0 && !previous.suffix(overlap).elementsEqual(keys.prefix(overlap)) { overlap -= 1 }
+        if overlap == 1, let last, Self.endsSentence(last), !Self.endsSentence(tokens[indices[0]]) { overlap = 0 }
+        let prefixRecovery = !previous.isEmpty && keys.count > previous.count
+            && keys.suffix(previous.count).elementsEqual(previous) && last.map { Self.key($0) == old } == true
+        let start = overlap == 0 || prefixRecovery ? 0 : indices[overlap - 1] + 1
+        previous = keys
+        let remainder = tokens.dropFirst(start)
+        let first = remainder.first ?? ""
+        let continuation = first.first?.isLowercase == true || first == "I" || last?.last == "." || last?.last == "," || last?.last == "-"
+        var sentence = ""
+        var result: [String] = []
+        if let last, !prefixRecovery, !Self.endsSentence(last) {
+            // A rolling line may gain its final punctuation on the next frame.
+            if start > 0, Self.endsSentence(tokens[start - 1]), let mark = tokens[start - 1].last,
+               ".!?".contains(mark) {
+                result.append(last + String(mark))
+            } else if last.count < 350 && first != ">>" && first != "-" && (overlap > 0 || (gap < 1.8 && continuation)) {
+                sentence = last
+            }
+        }
+        let replace = prefixRecovery || !result.isEmpty || !sentence.isEmpty
+        for token in remainder {
+            if token == ">>" || token == "-" {
+                if !sentence.isEmpty { result.append(sentence); sentence = "" }
+                continue
+            }
+            if !sentence.isEmpty && !sentence.hasSuffix("-") { sentence += " " }
+            sentence += token
+            if Self.endsSentence(token) {
+                result.append(sentence)
+                sentence = ""
+            }
+        }
+        if !sentence.isEmpty { result.append(sentence) }
+        return (replace, result)
+    }
+}
+
 struct VideoSource: Identifiable {
     let window: SCWindow
     let id: CGWindowID
@@ -117,6 +199,7 @@ enum FollowError: Error { case closed, changed, hidden }
     @Published private(set) var usedExtraction = false
     @Published private(set) var extractionError = ""
     @Published var showReview = false
+    private var stream = CaptionStream()
     private var monitor: Task<Void, Never>?
     private var worker: Task<Void, Never>?
     private var overlay: NSPanel?
@@ -171,6 +254,7 @@ enum FollowError: Error { case closed, changed, hidden }
         monitor?.cancel()
         setExtraction(false)
         current = nil; usedExtraction = false; showReview = false
+        stream = CaptionStream()
         lines = []; expanded = true; source = target
         status = "正在识别字幕…"
         present(controller: controller)
@@ -185,6 +269,7 @@ enum FollowError: Error { case closed, changed, hidden }
                 } catch {
                     guard !Task.isCancelled else { return }
                     current = nil
+                    stream = CaptionStream()
                     switch error {
                     case FollowError.closed: stop("视频窗口已关闭"); return
                     case FollowError.changed: status = "页面已切换，等待原视频…"
@@ -209,42 +294,32 @@ enum FollowError: Error { case closed, changed, hidden }
         resize()
         controller?.updateIcon()
     }
-    func record(_ text: String) {
-        var caption = Caption(text: text, pending: extracting)
-        guard !caption.key.isEmpty else { current = nil; status = "等待英文字幕…"; return }
+    func record(_ text: String, at now: Date = Date()) {
+        guard text.contains(where: { $0.isLetter || $0.isNumber }) else {
+            current = nil
+            status = "等待英文字幕…"
+            return
+        }
         status = "跟看中"
-        if let last = lines.last {
-            let old = last.key
-            let new = caption.key
-            let recent = caption.time.timeIntervalSince(last.time) < 6 || current == last.id
-            if old == new || (recent && new.count >= 10 && (old.hasPrefix(new) || old.hasSuffix(new))) {
-                current = last.id
-                return
+        let update = stream.ingest(text, at: now, last: lines.last?.text)
+        for (position, sentence) in update.sentences.enumerated() {
+            var caption = Caption(text: sentence)
+            if position == 0, update.replace, let last = lines.last {
+                caption = last
+                caption.text = sentence
+                caption.points = []
+                caption.analyzed = false
             }
-            if recent && old.count >= 6 && (new.hasPrefix(old) || new.hasSuffix(old)) {
-                var complete = last
-                complete.text = caption.text
-                complete.points = []
-                complete.hint = extracting ? CaptionHint.local(text) : nil
-                complete.pending = extracting
-                complete.analyzed = false
-                lines[lines.count - 1] = complete
-                processPending()
-                current = last.id
-                return
-            }
-            // Allow one OCR substitution or a missing glyph in longer captions.
-            let lengthGap = abs(old.count - new.count)
-            if recent && min(old.count, new.count) >= 20 && lengthGap <= 1 &&
-                old.filter(\.isNumber) == new.filter(\.isNumber) &&
-                new.difference(from: old).count <= (lengthGap == 0 ? 2 : 1) {
-                current = last.id
-                return
+            caption.hint = extracting ? CaptionHint.local(sentence) : nil
+            caption.pending = extracting
+            if position == 0 && update.replace {
+                lines[lines.count - 1] = caption
+            } else {
+                lines.append(caption)
             }
         }
-        if extracting { caption.hint = CaptionHint.local(text) }
-        lines.append(caption); current = caption.id
-        processPending()
+        current = lines.last?.id
+        if !update.sentences.isEmpty { processPending() }
     }
     func explain(_ caption: Caption) { controller?.study(caption) }
     func setExtraction(_ enabled: Bool) {
@@ -376,7 +451,7 @@ struct FollowView: View {
                 ZStack(alignment: .leading) {
                     if let caption = session.latest {
                         Button { session.explain(caption) } label: {
-                            highlighted(caption).font(.system(size: 16, weight: .medium)).lineLimit(3)
+                            highlighted(caption).font(.system(size: 16, weight: .medium)).lineLimit(3).truncationMode(.head)
                                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }.help(caption.text).id(caption.id)
                         .transition(.asymmetric(insertion: .offset(y: 18).combined(with: .opacity),

@@ -348,7 +348,10 @@ private final class ReadingPanel: NSPanel {
                 line = text
                 if !text.isEmpty, id == follow.source?.id {
                     follow.record(text)
-                    selected = follow.latest
+                    if let sentence = follow.latest {
+                        line = sentence.text
+                        selected = sentence
+                    }
                 }
                 guard !text.isEmpty else { throw Issue("没识别到英文字幕。请确认字幕可见后重试，或直接粘贴台词。") }
                 await analyze()
