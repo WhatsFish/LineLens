@@ -712,7 +712,7 @@ internal static class FollowCheck
             await Until(() => card.Explanation.ViewportHeight > 175, "reading expansion after rapid lookup");
             await ShotAsync(card, directory, "Word");
             Click(card.Copy);
-            Require(copied().StartsWith(chosen.Text) && copied().Contains("同根词") && card.Explanation.ViewportHeight > 175,
+            Require(copied().StartsWith(chosen.Text) && copied().Contains("派生词") && card.Explanation.ViewportHeight > 175,
                 "Reading card clipped or copied incomplete notes");
             await ended.Task.WaitAsync(TimeSpan.FromSeconds(15));
             heartbeat.Stop();

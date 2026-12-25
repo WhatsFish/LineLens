@@ -14,7 +14,7 @@ internal static class StudyCheck
     private static ModelSettings Service(string address, string key, bool chat = true, Provider provider = Provider.Custom) =>
         new() { Provider = provider, Address = address, Model = "local-mock", Key = key, Chat = chat };
 
-    private static void Require(bool ok, string reason)
+    internal static void Require(bool ok, string reason)
     {
         if (!ok) throw new InvalidOperationException(reason);
     }

@@ -16,6 +16,7 @@ internal static class Program
         CheckRules();
         FollowCheck.CheckCoreAsync().GetAwaiter().GetResult();
         WordCheck.CheckRules();
+        CardCheck.CheckRules();
         LearningCheck.CheckRules();
         StudyCheck.CheckAddresses();
         if (args is ["--learning"])

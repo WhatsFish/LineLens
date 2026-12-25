@@ -77,11 +77,11 @@ internal static class WordCheck
                 "Stream or context was not isolated");
             mock.FinishEntry.TrySetResult();
             await Until(() => main.CopyNotes.IsEnabled, "complete entry");
-            Require(Answer(main).Contains("本句用法") && Answer(main).Contains("搭配与例句") &&
-                Answer(main).Contains("同根词"), "Incomplete structured entry");
+            Require(Answer(main).Contains("本句用法") && Answer(main).Contains("例句") &&
+                Answer(main).Contains("派生词"), "Incomplete structured entry");
             await CheckReadingPaneAsync(main, screenshotDirectory, "Word-study");
             Require(main.HandleShortcut(Key.C, ModifierKeys.Control | ModifierKeys.Shift)
-                && copied.StartsWith(corrected + "\n\nreluctant\n不太情愿的") && copied.Contains("同根词")
+                && copied.StartsWith(corrected + "\n\nreluctant\n不太情愿的") && copied.Contains("派生词")
                 && !copied.Contains('{'), "Copy did not include the full finished entry");
             rejectCopy = true;
             Click(main.CopyNotes);
