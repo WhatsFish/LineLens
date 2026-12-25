@@ -82,7 +82,10 @@ private final class ReadingPanel: NSPanel {
     private var selectedWord = ""
     private var cachedWords: [String: String] = [:]
     private var previousTopic: LearningCard.Topic?
-    var displayedTopic: LearningCard.Topic? { activeTopic ?? card?.topics.first }
+    var displayedTopic: LearningCard.Topic? {
+        if let activeTopic { return card?.topics.first { $0.id == activeTopic.id } ?? activeTopic }
+        return card?.topics.first
+    }
 
     private func resetCards() {
         card = nil
@@ -99,6 +102,16 @@ private final class ReadingPanel: NSPanel {
     }
 
     private func display(_ text: String, streaming: Bool) {
+        if let activeTopic, activeTopic.meaning.isEmpty, var base = sentenceCard {
+            answer = text.isEmpty ? base.translation + "\n" : text
+            let word = LearningCard.parse(text, source: line, streaming: streaming, word: true)
+            base.sections = word?.sections ?? []
+            if let resolved = word?.topics.first, let index = base.topics.firstIndex(of: activeTopic) {
+                base.topics[index] = resolved
+            }
+            card = base
+            return
+        }
         var content = text
         if let activeTopic, let base = sentenceCard {
             content = "\(base.translation)\n\(activeTopic.kind)｜\(activeTopic.expression)｜\(activeTopic.meaning)\n" + text
@@ -114,7 +127,7 @@ private final class ReadingPanel: NSPanel {
     }
 
     func choose(_ topic: LearningCard.Topic) {
-        guard let base = sentenceCard, base.topics.contains(topic) else { return }
+        guard let base = sentenceCard, let topic = base.topics.first(where: { $0.id == topic.id }) else { return }
         cancel()
         activeTopic = topic
         wordMode = false
@@ -492,7 +505,9 @@ private final class ReadingPanel: NSPanel {
             studyContext = preceding.suffix(8).map(\.text).joined(separator: "\n")
         }
         do {
-            let result = try await Tutor.explain(line, context: studyContext, service: service, focus: focus, topic: topic, event: progress)
+            let lookup = topic?.meaning.isEmpty == true
+            let target = lookup ? topic?.expression ?? focus : focus
+            let result = try await Tutor.explain(line, context: studyContext, service: service, focus: target, topic: lookup ? nil : topic, event: progress)
             try Task.checkCancellation()
             display(result, streaming: false)
             if let topic {

@@ -164,6 +164,40 @@ import Foundation
         precondition(Controller.readingHeight(required: 1300, available: 800) == 624)
         print("PASS redundant modifiers and bounded reading height")
 
+        let copySource = "My assistant needs to make a copy."
+        let paragraph = """
+        我的助理需要复印一份。
+        搭配｜make a copy｜复印一份
+        词汇｜assistant｜助理
+        搭配｜make a copy｜表示复制文件。本句常用结构为 make a copy of，常见口语变体有 get a copy made。例句：Could you make a copy? 一句话记住：复印一份。
+        """
+        for response in [paragraph, paragraph.replacingOccurrences(of: "｜", with: "  ")] {
+            let recovered = LearningCard.parse(response, source: copySource, streaming: false)
+            precondition(recovered?.topics.map(\.label) == ["make a copy", "assistant"])
+            precondition(recovered?.sections.map(\.title) == ["本句用法", "关键结构", "常见变体", "例句", "一句话记住"])
+            let partial = LearningCard.parse(response, source: copySource, streaming: true)
+            precondition(partial?.topics.count == 2 && partial?.sections.isEmpty == true)
+        }
+        let consult = "It's a person who consults on logistics."
+        let combined = "提供咨询。\n搭配｜consults on logistics｜提供物流咨询\n本句用法｜就物流提供建议。例句：He consults on finance."
+        let split = LearningCard.parse(combined, source: consult, streaming: false)
+        precondition(split?.topics.map(\.label) == ["consult on", "logistics"])
+        precondition(split?.topics.first?.expression == "consults on" && split?.sections.count == 2)
+        let alreadySplit = "不擅长后勤。\n短语｜not long on｜不擅长\n词汇｜logistics｜后勤\n本句用法｜不擅长安排后勤。"
+        let intact = LearningCard.parse(alreadySplit, source: "I'm not long on logistics.", streaming: false)
+        precondition(intact?.topics.map(\.label) == ["not long on", "logistics"])
+        precondition(intact?.topics.last?.meaning == "后勤")
+        print("PASS paragraph recovery, phrase boundaries and independent topic selection")
+
+        let audit = "One thing I know about Germans is they love a good audit."
+        precondition(LearningCard.objectHint(in: audit) == "audit")
+        precondition(LearningCard.objectHint(in: "They enjoy a good debate.") == "debate")
+        precondition(LearningCard.objectHint(in: "I love a good cup of coffee.") == nil)
+        let reply = "他们喜欢查账。\n词汇｜audit｜查账\n搭配｜love a good audit｜喜欢查账\n搭配｜a good audit｜一次审计\n语境｜One thing I know about Germans｜我知道的一点\n本句用法｜查账。"
+        let ranked = LearningCard.parse(reply, source: audit, streaming: false)
+        precondition(ranked?.topics.map(\.label) == ["audit"])
+        print("PASS vocabulary over transparent preference constructions")
+
         var api = Service(provider: .custom, address: "http://localhost:11434/v1", model: "sample", chat: true)
         precondition((try? api.url()) != nil)
         for address in ["http://example.com", "https://example.com/?key=test", "https://user@example.com"] {

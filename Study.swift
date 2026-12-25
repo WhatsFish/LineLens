@@ -66,7 +66,7 @@ struct StudyView: View {
                             Text(topic.kind).font(.system(size: 10, weight: .medium))
                                 .padding(.horizontal, 4).padding(.vertical, 2).fixedSize()
                                 .background(topicColor(topic.kind).opacity(0.2), in: RoundedRectangle(cornerRadius: 4))
-                            Text(topic.expression).font(.system(size: 13, weight: selected ? .semibold : .regular))
+                            Text(topic.label).font(.system(size: 13, weight: selected ? .semibold : .regular))
                                 .lineLimit(2).minimumScaleFactor(0.88).multilineTextAlignment(.leading)
                         }.padding(.horizontal, 8).padding(.vertical, 3).frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
                         .background(selected ? accent.opacity(0.18) : Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
@@ -105,7 +105,7 @@ struct StudyView: View {
             }
             let selected = pages.contains(page) ? page : (pages.first ?? "释义与用法")
             let heading = VStack(alignment: .leading, spacing: 7) {
-                let term = Text(topic.expression).font(.system(size: 20, weight: .semibold, design: .serif))
+                let term = Text(topic.label).font(.system(size: 20, weight: .semibold, design: .serif))
                 Text("\(term)  \(topic.meaning)").font(.system(size: 16, weight: .semibold))
                     .lineSpacing(3).textSelection(.enabled)
                 if let form = card.sections.first(where: { $0.title == "音标与词性" }) {
