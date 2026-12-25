@@ -40,13 +40,14 @@ internal static class CaptionStream
         bool complete = Ends(tail);
         bool multiple = screen.SkipLast(1).Any(Ends);
         bool fullPrefix = overlap == previous.Length && overlap > 0;
+        string observed = string.Join(' ', screen);
         // Leave ordinary A/B captions and whole-line OCR revisions to the conservative comparator.
         if (!speaker && last != null && Same(last, string.Join(' ', previous)) && (fullPrefix || overlap == screen.Length) &&
-            (!multiple || complete && Ends(screen[^1]))) return new(false, false, [string.Join(' ', screen)]);
+            (!multiple || complete && Ends(screen[^1]))) return new(false, false, [observed]);
         if (overlap == 1 && (!speaker || Speaker(screen[0])) ||
             overlap > 0 && !Same(tail, screen[overlap - 1])) overlap = 0;
-        if (overlap == 0 && last != null && last.StartsWith(string.Join(' ', screen) + " ", StringComparison.OrdinalIgnoreCase))
-            return new(false, false, [string.Join(' ', screen)]);
+        if (overlap == 0 && last != null && last.StartsWith(observed + " ", StringComparison.OrdinalIgnoreCase))
+            return new(false, false, [observed]);
 
         var sentences = new List<string>();
         string sentence = "";
@@ -60,8 +61,10 @@ internal static class CaptionStream
             }
             else if (overlap < screen.Length && !Speaker(screen[overlap]) && last.Length < 350)
             {
-                // A lowercase start alone can be a different Windows OCR reading.
-                bool continuation = gap < TimeSpan.FromSeconds(1.8) &&
+                // Aligned revisions can differ only by a number or negation, even after a missed frame.
+                bool aligned = Same(previous[0], screen[0]) ||
+                    previous.Length >= 2 && screen.Length >= 2 && Same(previous[^2], screen[^2]) && Same(previous[^1], screen[^1]);
+                bool continuation = !aligned && gap < TimeSpan.FromSeconds(1.8) &&
                     (tail.EndsWith('.') || tail.EndsWith(',') || tail.EndsWith('-') ||
                      missedFrame && char.IsLower(screen[0][0]));
                 if (overlap > 0 || continuation)

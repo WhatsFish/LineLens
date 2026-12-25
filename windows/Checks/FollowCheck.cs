@@ -125,6 +125,13 @@ internal static class FollowCheck
         Frame("at the gate. >> Not for long!");
         Frame(">> Not for long! - Did you?");
         Expect("We waited at the gate.", "Not for long!", "Did you?");
+        Frame("we can leave now");
+        Frame("");
+        Frame("we can't leave now");
+        Expect("we can leave now", "we can't leave now");
+        Frame("take bus 12,");
+        Frame("take bus 13,");
+        Expect("take bus 12,", "take bus 13,");
         Console.WriteLine("PASS rolling screens, punctuation, stable identity, speaker changes, abbreviations and real gaps");
     }
 
