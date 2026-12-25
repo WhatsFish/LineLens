@@ -77,6 +77,8 @@ public partial class MainWindow
         }
         CloseReading();
         if (historyContext != null) Result.Clear();
+        ClearContext();
+        ClearAnswer();
         SetSource(target);
         bool returnFocus = IsActive;
         Follow.Start(target);
@@ -118,6 +120,14 @@ public partial class MainWindow
     {
         if (configuring || Follow.Target == null) return;
         if (!Follow.History.Lines.Contains(caption)) return;
+        if (selected == Follow.Target && historySelection == caption && Result.Text == caption.Text &&
+            studySession != null && (operation != null || studySession.HasSentence))
+        {
+            if (!inEditor) PresentReading(Follow.Target);
+            if (studySession.CanRestore) RestoreSentence();
+            else DisplayCard();
+            return;
+        }
         CancelOperation();
         Select(Follow.Target);
         SelectCaption(caption);
@@ -127,7 +137,7 @@ public partial class MainWindow
 
     private void SelectCaption(Caption caption)
     {
-        Result.Text = caption.Text;
+        SetLine(caption.Text);
         historySelection = caption;
         historyContext = Follow.History.Context(caption);
         UpdatePrivacy();
@@ -153,6 +163,9 @@ public partial class MainWindow
             return;
         }
         Privacy.Text = settings == null ? "未连接模型时仅在本机识别，不发送台词。"
+            : studySession?.Card?.Topics.Count > 1
+                ? (count > 0 ? "首次切换重点或查词会发送原句、所选内容和前文，可能收费。"
+                    : "首次切换重点或查词会发送原句和所选内容，可能收费。截图不上传。")
             : count > 0 ? "精读和查词会发送原句、选词和前文，可能收费。编辑后不带前文。"
             : Follow.Live ? "在跟看窗口按精读快捷键会发送本句和最多 8 句前文，可能收费。截图不上传。"
             : "精读和查词会发送原句和选词，可能收费。截图不上传。";

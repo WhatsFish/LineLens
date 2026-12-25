@@ -3,7 +3,6 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -22,6 +21,7 @@ public partial class MainWindow : Window
     private ModelSettings? settings;
     private StudyShortcut? shortcut;
     private CancellationTokenSource? operation;
+    private bool settingCaption;
     private CancellationTokenSource? discovery;
     private string[] models = [];
     private bool configuring;
@@ -77,6 +77,9 @@ public partial class MainWindow : Window
         this.availableWindows = availableWindows ?? VideoWindow.Available;
         this.writeNotes = writeNotes ?? Clipboard.SetText;
         InitializeComponent();
+        BindCard(Answer);
+        Page.SizeChanged += (_, _) => FitHomeCard();
+        Editor.SizeChanged += (_, _) => FitHomeCard();
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         SizeChanged += (_, e) => Result.MaxLines = e.NewSize.Height < 680 ? 3 : 5;
         ResetWindowMenu();
@@ -227,7 +230,8 @@ public partial class MainWindow : Window
         if (configuring) return false;
         if (key == Key.Escape)
         {
-            if ((Reading?.Lookup ?? Lookup).ContextMenu is { IsOpen: true } menu) menu.IsOpen = false;
+            if (Lookup.ContextMenu is { IsOpen: true } menu) menu.IsOpen = false;
+            else if (Reading?.More.ContextMenu is { IsOpen: true } more) more.IsOpen = false;
             else if ((Reading?.Previous ?? Previous).ContextMenu is { IsOpen: true } previous) previous.IsOpen = false;
             else if (SourceButton.ContextMenu.IsOpen) SourceButton.ContextMenu.IsOpen = false;
             else if (FollowToggle.ContextMenu is { IsOpen: true } picker) picker.IsOpen = false;
@@ -378,16 +382,24 @@ public partial class MainWindow : Window
 
     private void Select(VideoWindow target)
     {
-        if (historyContext != null) ClearAnswer();
+        ClearAnswer();
         ClearContext();
         SetSource(target);
         Notice("已选择窗口。点「本地取句」中的「识别字幕」即可取句。");
     }
 
+    private void SetLine(string text)
+    {
+        settingCaption = true;
+        try { Result.Text = text; }
+        finally { settingCaption = false; }
+    }
+
     private void LineChanged(object sender, TextChangedEventArgs e)
     {
         Placeholder.Visibility = Result.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (operation != null) return;
+        if (settingCaption) return;
+        CancelOperation();
         ClearContext();
         ClearAnswer();
         Notice("");
@@ -397,27 +409,32 @@ public partial class MainWindow : Window
     {
         bool idle = operation == null;
         bool hasLine = !string.IsNullOrWhiteSpace(Result.Text);
-        bool canRestore = activeWord.Length > 0 && sentenceAnswer.Length > 0;
-        Study.IsEnabled = idle && hasLine && sentenceAnswer.Length == 0;
-        Study.Visibility = sentenceAnswer.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        bool canRestore = studySession?.CanRestore == true;
+        bool hasSentence = studySession?.HasSentence == true;
+        Study.IsEnabled = idle && hasLine && !hasSentence;
+        Study.Visibility = hasSentence ? Visibility.Collapsed : Visibility.Visible;
         Lookup.IsEnabled = idle && hasLine && WordLookup.Candidates(Result.Text).Any();
         Lookup.Visibility = Lookup.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
         TryLine.Visibility = hasLine ? Visibility.Collapsed : Visibility.Visible;
         Back.Visibility = canRestore ? Visibility.Visible : Visibility.Collapsed;
-        Retry.Visibility = activeWord.Length > 0 && notes.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Retry.Visibility = studySession is { Retry: true } && (hasSentence || !studySession.Request.IsSentence)
+            ? Visibility.Visible : Visibility.Collapsed;
         CopyNotes.IsEnabled = idle && notes.Length > 0;
         CopyNotes.Visibility = CopyNotes.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
-        Guide.Visibility = idle && notes.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Answer.Visibility = Answer.Document.Blocks.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Guide.Visibility = idle && studySession?.Card == null ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private async void RetryWord(object sender, RoutedEventArgs e) => await RunAsync(null, study: true, focus: activeWord);
+    private async void RetryStudy(object sender, RoutedEventArgs e)
+    {
+        if (operation == null) await RunAsync(null, true, studySession?.Request);
+    }
 
     private void ChooseWord(object sender, RoutedEventArgs e) => OpenWords();
 
     private void OpenWords()
     {
-        var anchor = Reading?.Lookup ?? Lookup;
+        var anchor = Reading?.More ?? Lookup;
+        var line = Result.Text;
         var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
         foreach (string word in WordLookup.Candidates(Result.Text))
         {
@@ -425,15 +442,15 @@ public partial class MainWindow : Window
             item.Click += async (_, _) =>
             {
                 menu.IsOpen = false;
-                await RunAsync(null, study: true, focus: word);
+                if (line == Result.Text && Lookup.IsEnabled) await RunAsync(null, true, new(Word: word));
             };
             menu.Items.Add(item);
         }
         if (menu.Items.Count == 0) return;
-        anchor.ContextMenu = menu;
+        Lookup.ContextMenu = menu;
         menu.Closed += (_, _) =>
         {
-            if (anchor.ContextMenu == menu) anchor.ContextMenu = null;
+            if (Lookup.ContextMenu == menu) Lookup.ContextMenu = null;
         };
         menu.Opened += (_, _) => ((MenuItem)menu.Items[0]).Focus();
         menu.IsOpen = true;
@@ -458,22 +475,14 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ClearAnswer(string focus = "")
+    private void ClearAnswer()
     {
-        if ((Reading?.Lookup ?? Lookup).ContextMenu is { IsOpen: true } menu) menu.IsOpen = false;
-        activeWord = focus;
-        if (focus.Length == 0) sentenceAnswer = "";
-        notes = "";
+        if (Lookup.ContextMenu is { IsOpen: true } menu) menu.IsOpen = false;
+        studySession = null;
+        selectedPage = "";
         CopyStatus.Text = "";
-        Answer.Document.Blocks.Clear();
         Page.ScrollToTop();
-        UpdateActions();
-        if (Reading != null)
-        {
-            Reading.ShowAnswer(false);
-            Reading.Explanation.Document.Blocks.Clear();
-            Reading.Explanation.ScrollToHome();
-        }
+        DisplayCard();
     }
 
     private async void ReadCaption(object sender, RoutedEventArgs e) => await ReadCaptionAsync();
@@ -492,7 +501,8 @@ public partial class MainWindow : Window
         var previous = operation;
         operation = null;
         previous.Cancel();
-        ClearAnswer(activeWord);
+        studySession?.Interrupt();
+        DisplayCard();
         SetBusy(false);
         Notice("已取消，可以修改原句后重试。");
     }
@@ -510,30 +520,36 @@ public partial class MainWindow : Window
         RefreshReading();
     }
 
-    private async Task RunAsync(VideoWindow? target, bool study, string focus = "")
+    private async Task RunAsync(VideoWindow? target, bool study, StudyRequest? request = null)
     {
         CancelOperation();
         using var current = new CancellationTokenSource();
         var token = current.Token;
         var service = settings;
-        if (target != null) ClearContext();
+        if (target != null)
+        {
+            ClearContext();
+            ClearAnswer();
+        }
         operation = current;
+        notes = "";
+        CopyStatus.Text = "";
+        selectedPage = "";
         SetBusy(true);
-        ClearAnswer(focus);
-        bool word = focus.Length > 0;
+        request ??= new();
         string stage = "本地识别英文字幕";
         try
         {
             if (target != null)
             {
-                Result.Clear();
+                SetLine("");
                 Notice($"正在{stage}…");
                 using var capture = new WindowCapture(target);
                 var text = await capture.ReadCaptionAsync(token);
                 token.ThrowIfCancellationRequested();
                 target.Validate();
                 if (study && Follow.RecordStudy(target, text) is { } sentence) SelectCaption(sentence);
-                else Result.Text = text;
+                else SetLine(text);
                 if (text.Length == 0)
                     throw new StudyException("未找到英文字幕，画面可能受保护。请重试或粘贴台词。");
                 Notice("已在本机识别，未发送台词。");
@@ -542,25 +558,28 @@ public partial class MainWindow : Window
             if (service == null)
                 throw new StudyException("未发送。请先连接模型，再重试。");
 
-            stage = word ? "查词" : "精读";
+            stage = request.Action;
             var line = Result.Text.Trim();
-            Notice(word ? $"正在查阅「{focus}」…" : "正在翻译并分析台词…");
-            var answer = await Tutor.ExplainAsync(service, line, token, partial =>
+            var context = historyContext ?? "";
+            if (studySession?.Matches(line, context, service) != true)
+                studySession = new StudySession(line, context, service);
+            Notice(request.IsSentence ? "正在翻译并分析台词…" : request.Word.Length > 0
+                ? $"正在查阅「{request.Word}」…" : $"正在讲解「{request.Topic!.Label}」…");
+            bool reused = await studySession.LoadAsync(request, token, card =>
             {
                 if (operation != current || token.IsCancellationRequested) return;
-                Notice(word ? "正在补充词条…" : "正在生成讲解…");
-                DisplayAnswer(partial, word, partial: true);
-            }, focus, historyContext ?? "");
+                DisplayCard();
+                if (card != null) Notice(request.Word.Length > 0 ? "正在补充词条…" : "正在生成讲解…");
+            });
             token.ThrowIfCancellationRequested();
-            CompleteAnswer(answer, word);
-            Notice($"{stage}完成", showOnHome: false);
+            Notice(reused ? "已复用本句讲解 · 未重新发送" : $"{stage}完成", showOnHome: false);
         }
         catch (Exception ex) when (ex is OperationCanceledException or COMException or Win32Exception
                                    or InvalidOperationException or UnauthorizedAccessException or NotSupportedException
                                    or ArgumentException or TimeoutException or StudyException)
         {
-            if (token.IsCancellationRequested) return;
-            ClearAnswer(focus);
+            if (operation != current || token.IsCancellationRequested) return;
+            studySession?.Interrupt();
             ShowError(ex switch
             {
                 StudyException => ex.Message,
@@ -575,81 +594,9 @@ public partial class MainWindow : Window
             {
                 operation = null;
                 SetBusy(false);
+                DisplayCard();
             }
         }
-    }
-
-    private void DisplayAnswer(string answer, bool word, bool partial = false)
-    {
-        var lines = answer.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        RenderAnswer(Answer, lines, word, (Brush)FindResource("Accent"), (Brush)FindResource("Secondary"),
-            (FontFamily)FindResource("Serif"));
-        Answer.Visibility = Visibility.Visible;
-        if (Reading == null || lines.Length == 0 || partial && !answer.Contains('\n')) return;
-        Reading.ShowAnswer(true);
-        RenderAnswer(Reading.Explanation, lines, word, (Brush)Reading.FindResource("Mint"),
-            (Brush)Reading.FindResource("Secondary"));
-    }
-
-    private static void RenderAnswer(RichTextBox box, string[] lines, bool word, Brush accent, Brush secondary,
-        FontFamily? serif = null)
-    {
-        double scroll = box.VerticalOffset;
-        box.Document.Blocks.Clear();
-        for (int i = 0; i < lines.Length; i++)
-        {
-            var text = lines[i].Trim('*', '#', ' ');
-            string[] fields = text.Split(['｜', '|'], 3, StringSplitOptions.TrimEntries);
-            if (serif != null && (word && i == 0 || !word && i == 1 && fields.Length >= 2))
-            {
-                if (!word)
-                    box.Document.Blocks.Add(new Paragraph(new Run(fields[0]))
-                    {
-                        FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = accent,
-                        Margin = new Thickness(0, 9, 0, 4)
-                    });
-                var entry = new Paragraph(new Run(word ? text : fields[1])
-                    { FontFamily = serif, FontWeight = FontWeights.SemiBold, FontSize = word ? 24 : 21 })
-                    { Margin = new Thickness(0, 0, 0, 6), LineHeight = 30 };
-                if (!word && fields.Length == 3)
-                    entry.Inlines.Add(new Run("  " + fields[2]) { FontSize = 17, FontWeight = FontWeights.Medium });
-                box.Document.Blocks.Add(entry);
-                continue;
-            }
-            if (serif != null && word && i == 1)
-            {
-                box.Document.Blocks.Add(new Paragraph(new Run(text))
-                {
-                    FontSize = 19, FontWeight = FontWeights.SemiBold, LineHeight = 27, Margin = new Thickness(0, 0, 0, 5)
-                });
-                continue;
-            }
-            if (word && i == 1) continue;
-            if (word && i == 0 && lines.Length > 1 ||
-                !word && i == 1 && fields.Length == 3 && fields[0] is "重点词汇" or "词汇")
-            {
-                var headword = word ? text : fields[1];
-                var gloss = word ? lines[1] : fields[2];
-                var entry = new Paragraph(new Run(headword) { FontSize = 21, Foreground = accent, FontWeight = FontWeights.SemiBold })
-                    { Margin = new Thickness(0, word ? 0 : 7, 0, 5), LineHeight = 29, Foreground = box.Foreground };
-                entry.Inlines.Add(new Run("  " + gloss) { FontSize = 17, FontWeight = FontWeights.Medium });
-                box.Document.Blocks.Add(entry);
-                continue;
-            }
-            bool heading = !word && i == 1 && text.IndexOfAny(['｜', '|']) >= 0 ||
-                text.TrimEnd('：', ':') is "本句用法" or "搭配与例句" or "词形与用法" or "构词与词源" or "近义与反义" or "同根词"
-                    or "其他难词" or "搭配与用法" or "关键结构" or "延伸学习";
-            bool form = word && i == 2 && !heading;
-            box.Document.Blocks.Add(new Paragraph(new Run(text))
-            {
-                Margin = new Thickness(0, heading ? 8 : 0, 0, heading ? 2 : 5),
-                FontSize = i == 0 ? 20 : form || heading ? 14 : 16,
-                LineHeight = i == 0 ? 32 : 25,
-                Foreground = heading ? accent : form ? secondary : box.Foreground,
-                FontWeight = i == 0 || heading ? FontWeights.SemiBold : FontWeights.Normal
-            });
-        }
-        box.ScrollToVerticalOffset(scroll);
     }
 
     private void Notice(string message, bool showOnHome = true)

@@ -694,7 +694,7 @@ internal static class FollowCheck
                 !new Rect(panel.Left, panel.Top, panel.Width, panel.Height).IntersectsWith(
                     new Rect(card.Left, card.Top, card.Width, card.Height)), "Reading and follow overlays collided");
             string sentence = Answer(main);
-            Require(sentence.StartsWith("她不太愿意") && sentence.Contains("reluctant  不太情愿的") &&
+            Require(sentence.StartsWith("她不太愿意") && sentence.Contains("reluctant｜不太情愿的") &&
                 sentence.IndexOf("不太情愿的") < sentence.IndexOf("本句用法") && card.Previous.IsVisible,
                 "Missing translation, gloss or preceding captions");
             Click(card.Previous);
@@ -709,10 +709,10 @@ internal static class FollowCheck
             mock.FinishEntry.TrySetResult();
             await Until(() => main.CopyNotes.IsEnabled, "history word with context");
             Require(mock.Lookups.Single() == (chosen.Text, "reluctant"), "Wrong historical word");
-            await Until(() => card.Explanation.ViewportHeight > 175, "reading expansion after rapid lookup");
+            await Until(() => card.Explanation.Scroll.ViewportHeight > 100, "reading expansion after rapid lookup");
             await ShotAsync(card, directory, "Word");
             Click(card.Copy);
-            Require(copied().StartsWith(chosen.Text) && copied().Contains("派生词") && card.Explanation.ViewportHeight > 175,
+            Require(copied().StartsWith(chosen.Text) && copied().Contains("派生词") && card.Explanation.Scroll.ViewportHeight > 100,
                 "Reading card clipped or copied incomplete notes");
             await ended.Task.WaitAsync(TimeSpan.FromSeconds(15));
             heartbeat.Stop();

@@ -5,7 +5,6 @@ using System.Text;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Documents;
 using System.Windows.Input;
 using LineLens;
 
@@ -328,11 +327,16 @@ internal static class StudyCheck
         }
     }
 
-    internal static string Answer(MainWindow main) =>
-        new TextRange(main.Answer.Document.ContentStart, main.Answer.Document.ContentEnd).Text;
+    internal static string Answer(MainWindow main)
+    {
+        var view = main.Answer;
+        var lines = new[] { view.Translation.Text, view.Term.Text, view.Gloss.Text.Trim(), view.Form.Text }
+            .Concat(view.Sections.Children.Cast<UIElement>().Select(c => c is TextBlock t ? t.Text : ((TextBox)c).Text));
+        return string.Join("\n", lines.Where(line => line.Length > 0));
+    }
 
     internal static bool HasPhrase(MainWindow main) =>
-        Answer(main).ReplaceLineEndings("\n").Contains("短语\ncall it a day");
+        Answer(main).Contains("短语｜call it a day");
 
     private static void Configure(MainWindow main, MockTutor mock)
     {

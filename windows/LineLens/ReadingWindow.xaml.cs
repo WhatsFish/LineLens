@@ -34,6 +34,12 @@ public partial class ReadingWindow : Window
 
     private void FollowResized(object sender, SizeChangedEventArgs e) => ResizeCard();
 
+    private void OpenMore(object sender, RoutedEventArgs e)
+    {
+        More.ContextMenu.PlacementTarget = More;
+        More.ContextMenu.IsOpen = true;
+    }
+
     private void MoveCard(object sender, MouseButtonEventArgs e)
     {
         if (e.LeftButton != MouseButtonState.Pressed) return;
@@ -99,7 +105,7 @@ public partial class ReadingWindow : Window
         Cancel.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         Back.Visibility = canRestore ? Visibility.Visible : Visibility.Collapsed;
         Retry.Visibility = !busy && !canCopy && line.Length != 0 ? Visibility.Visible : Visibility.Collapsed;
-        Lookup.Visibility = canLookup && !busy ? Visibility.Visible : Visibility.Collapsed;
+        Lookup.IsEnabled = canLookup && !busy;
         Copy.Visibility = canCopy ? Visibility.Visible : Visibility.Collapsed;
         ResizeCard();
     }

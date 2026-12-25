@@ -248,7 +248,7 @@ internal sealed class MockTutor : IAsyncDisposable
                 await RevealTranslation.Task.WaitAsync(TimeSpan.FromSeconds(8));
                 await EmitAsync(context, new { type = "response.output_text.delta", delta = "今天就到这里。\n" });
             }
-            else await EmitAsync(context, new { type = "response.output_text.delta", delta = "正在模拟" });
+            else await EmitAsync(context, new { type = "response.output_text.delta", delta = "正在模拟\n" });
             if (line == "Truncated.") return;
             if (line == "Failed.")
             {

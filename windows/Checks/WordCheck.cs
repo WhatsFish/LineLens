@@ -77,8 +77,12 @@ internal static class WordCheck
                 "Stream or context was not isolated");
             mock.FinishEntry.TrySetResult();
             await Until(() => main.CopyNotes.IsEnabled, "complete entry");
-            Require(Answer(main).Contains("本句用法") && Answer(main).Contains("例句") &&
-                Answer(main).Contains("派生词"), "Incomplete structured entry");
+            Require(Answer(main).Contains("本句用法") && main.Answer.Pages.Children.Count == 3, "Incomplete structured entry");
+            Click((Button)main.Answer.Pages.Children[1]);
+            Require(Answer(main).Contains("派生词"), "Missing word family");
+            Click((Button)main.Answer.Pages.Children[2]);
+            Require(Answer(main).Contains("例句"), "Missing example");
+            Click((Button)main.Answer.Pages.Children[0]);
             await CheckReadingPaneAsync(main, screenshotDirectory, "Word-study");
             Require(main.HandleShortcut(Key.C, ModifierKeys.Control | ModifierKeys.Shift)
                 && copied.StartsWith(corrected + "\n\nreluctant\n不太情愿的") && copied.Contains("派生词")
@@ -135,7 +139,7 @@ internal static class WordCheck
     internal static void Choose(MainWindow main, string word)
     {
         Require(main.HandleShortcut(Key.D, ModifierKeys.Control), "Lookup shortcut disabled");
-        var menu = (main.Reading?.Lookup ?? main.Lookup).ContextMenu ?? throw new InvalidOperationException("Lookup menu missing");
+        var menu = main.Lookup.ContextMenu ?? throw new InvalidOperationException("Lookup menu missing");
         var item = menu.Items.Cast<MenuItem>().Single(i => Equals(i.Header, word));
         item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
     }
@@ -147,7 +151,8 @@ internal static class WordCheck
         double readingHeight = page.ViewportHeight - main.Answer.TranslatePoint(new Point(), page).Y;
         Console.WriteLine($"{name}: {main.ActualWidth}x{main.ActualHeight}, reading height {readingHeight:F0}, page height {page.ExtentHeight:F0}");
         if (directory != null) await Program.ScreenshotAsync(main, Path.Combine(directory, name + ".png"));
-        Require(readingHeight >= 175 && page.ScrollableWidth == 0 && main.Answer.ExtentWidth <= main.Answer.ViewportWidth + 2,
+        var scroll = main.Answer.Scroll;
+        Require(readingHeight >= 175 && page.ScrollableWidth == 0 && scroll.ExtentWidth <= scroll.ViewportWidth + 2,
             "Reading pane clipped or too short");
         foreach (var button in new[] { main.Lookup, main.Study, main.CopyNotes, main.SourceButton })
         {
@@ -155,18 +160,18 @@ internal static class WordCheck
             Require(button.IsVisible && button.IsEnabled && pos.X >= 0 && pos.X + button.ActualWidth <= main.ActualWidth,
                 $"Control clipped: {button.Name}");
         }
-        page.ScrollToBottom();
+        scroll.ScrollToBottom();
         await main.Dispatcher.InvokeAsync(main.UpdateLayout, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         Require(main.Answer.TranslatePoint(new Point(0, main.Answer.ActualHeight), page).Y <= page.ViewportHeight + 2 &&
-            main.Answer.ExtentHeight <= main.Answer.ViewportHeight + 2, "Last section unreachable");
-        if (page.ScrollableHeight > 0)
+            scroll.VerticalOffset >= scroll.ScrollableHeight - 2, "Last section unreachable");
+        if (scroll.ScrollableHeight > 0)
         {
-            var host = (UIElement)main.Answer.Template.FindName("PART_ContentHost", main.Answer);
+            var host = main.Answer.Sections.Children.OfType<TextBox>().Last();
             host.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, 120) { RoutedEvent = Mouse.MouseWheelEvent });
             await main.Dispatcher.InvokeAsync(main.UpdateLayout, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-            Require(page.VerticalOffset < page.ScrollableHeight, "The answer swallowed the page scroll");
+            Require(scroll.VerticalOffset < scroll.ScrollableHeight, "The answer swallowed the page scroll");
         }
-        page.ScrollToTop();
+        scroll.ScrollToTop();
     }
 
     private static void Require(bool condition, string reason)

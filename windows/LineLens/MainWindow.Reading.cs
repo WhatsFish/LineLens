@@ -8,8 +8,8 @@ namespace LineLens;
 public partial class MainWindow
 {
     internal ReadingWindow? Reading { get; private set; }
-    private string sentenceAnswer = "";
-    private string activeWord = "";
+    private StudySession? studySession;
+    private string selectedPage = "";
     private Caption? historySelection;
 
     private void PresentReading(VideoWindow target)
@@ -20,14 +20,18 @@ public partial class MainWindow
         {
             var card = new ReadingWindow(target, FollowPanel);
             Reading = card;
+            BindCard(card.Explanation);
             card.PreviewKeyDown += HandleKey;
             card.Full.Click += (_, _) => RestoreWindow();
             card.Dismiss.Click += Dismiss;
             card.Cancel.Click += Cancel;
             card.Copy.Click += Copy;
-            card.Lookup.Click += ChooseWord;
+            card.Lookup.Click += (_, _) => Dispatcher.InvokeAsync(() =>
+            {
+                if (Reading == card && Lookup.IsEnabled) OpenWords();
+            });
             card.Back.Click += (_, _) => RestoreSentence();
-            card.Retry.Click += async (_, _) => await RunAsync(null, study: true, focus: activeWord);
+            card.Retry.Click += RetryStudy;
             card.Previous.Click += ChoosePrevious;
             card.Closed += (_, _) =>
             {
@@ -41,6 +45,25 @@ public partial class MainWindow
         Reading.Activate();
     }
 
+    private void BindCard(StudyView view)
+    {
+        view.Chosen += async topic =>
+        {
+            if (studySession?.Card is not { } card || !card.Topics.Contains(topic)) return;
+            if (topic.Expression == card.Selected?.Expression)
+            {
+                if (studySession.Retry && operation == null) await RunAsync(null, true, studySession.Request);
+                return;
+            }
+            await RunAsync(null, true, new(Topic: topic));
+        };
+        view.PageChanged += page =>
+        {
+            selectedPage = page;
+            DisplayCard();
+        };
+    }
+
     private void CloseReading()
     {
         var card = Reading;
@@ -50,8 +73,8 @@ public partial class MainWindow
 
     private void RefreshReading() =>
         Reading?.Update(Result.Text, Status.Text, Status.Foreground == Brushes.Firebrick, operation != null,
-            Lookup.IsEnabled, CopyNotes.IsEnabled, activeWord.Length > 0 && sentenceAnswer.Length > 0,
-            historySelection != null && !string.IsNullOrEmpty(historyContext), activeWord.Length > 0);
+            Lookup.IsEnabled, CopyNotes.IsEnabled, studySession?.CanRestore == true,
+            historySelection != null && !string.IsNullOrEmpty(historyContext), studySession?.Request.Word.Length > 0);
 
     private void StudyPrevious(object sender, RoutedEventArgs e)
     {
@@ -83,19 +106,31 @@ public partial class MainWindow
 
     private void RestoreSentence()
     {
-        if (sentenceAnswer.Length == 0) return;
-        var answer = sentenceAnswer;
+        if (studySession?.CanRestore != true) return;
         CancelOperation();
-        ClearAnswer();
-        CompleteAnswer(answer, word: false);
+        studySession.Restore();
+        selectedPage = "";
+        DisplayCard();
         Notice("已返回整句 · 未重新发送", showOnHome: false);
     }
 
-    private void CompleteAnswer(string answer, bool word)
+    private void DisplayCard()
     {
-        if (!word) sentenceAnswer = answer;
-        DisplayAnswer(answer, word);
-        notes = $"{Result.Text.Trim()}\n\n{answer}";
+        var card = studySession?.Card;
+        bool opening = card != null && Answer.Visibility != Visibility.Visible;
+        Answer.Display(card, selectedPage);
+        UpdatePrivacy();
+        if (opening) Dispatcher.InvokeAsync(() => Answer.BringIntoView(), System.Windows.Threading.DispatcherPriority.Loaded);
+        Reading?.Explanation.Display(card, selectedPage);
+        Reading?.ShowAnswer(card != null);
+        notes = operation == null && studySession?.Retry == false && card != null ? card.Notes(Result.Text.Trim()) : "";
         UpdateActions();
+        RefreshReading();
+    }
+
+    private void FitHomeCard()
+    {
+        var margin = PageContent.Margin;
+        Answer.MaxHeight = Math.Max(265, Page.ActualHeight - Editor.ActualHeight - margin.Top - margin.Bottom);
     }
 }
