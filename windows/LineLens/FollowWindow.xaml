@@ -8,9 +8,48 @@
         Width="376" Height="424" FontSize="14" Foreground="#F6FAFE"
         FontFamily="Segoe UI, Microsoft YaHei UI">
     <Window.Resources>
-        <ResourceDictionary Source="Overlay.xaml"/>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Overlay.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <SolidColorBrush x:Key="LiveSurface" Color="#F719212D"/>
+            <SolidColorBrush x:Key="ReviewSurface" Color="#181F2B"/>
+            <Style x:Key="Tab" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="Padding" Value="9,4"/>
+                <Setter Property="Foreground" Value="{StaticResource Secondary}"/>
+                <Style.Triggers>
+                    <Trigger Property="Tag" Value="Selected">
+                        <Setter Property="Foreground" Value="{StaticResource Mint}"/>
+                        <Setter Property="Background" Value="#254940"/>
+                        <Setter Property="FontWeight" Value="SemiBold"/>
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="CaptionRow" TargetType="Button" BasedOn="{StaticResource Row}">
+                <Setter Property="Padding" Value="6,9"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Highlight" Padding="{TemplateBinding Padding}" CornerRadius="8"
+                                    Background="Transparent">
+                                <ContentPresenter/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Highlight" Property="Background" Value="#14FFFFFF"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="Highlight" Property="Background" Value="#2868E4BD"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
     </Window.Resources>
-    <Border Style="{StaticResource Surface}">
+    <Border Style="{StaticResource Surface}" x:Name="PanelSurface">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -22,16 +61,16 @@
                             FontSize="16" Padding="7,1" Background="Transparent" Margin="3,0,0,0"
                             ToolTip="停止跟看并取消未完成的提取" AutomationProperties.Name="关闭跟看"/>
                     <Button DockPanel.Dock="Right" x:Name="Stop" Content="停止跟看" Click="StopOrClose"
-                            Padding="10,4" Foreground="#FFD0BB" Margin="8,0,0,0"/>
+                            Padding="10,4" Margin="8,0,0,0"/>
                     <DockPanel MouseLeftButtonDown="MovePanel" Background="Transparent" Cursor="SizeAll">
                         <Ellipse x:Name="Indicator" Width="8" Height="8" Margin="0,0,8,0"/>
-                        <TextBlock x:Name="Status" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"
+                        <TextBlock x:Name="Status" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="15"
                                    VerticalAlignment="Center" MaxWidth="154" AutomationProperties.LiveSetting="Polite"/>
                         <TextBlock x:Name="SourceLabel" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                    Margin="8,0,0,0" Foreground="{StaticResource Secondary}" FontSize="12"/>
                     </DockPanel>
                 </DockPanel>
-                <Button x:Name="LiveCard" Style="{StaticResource Row}" Padding="0" Margin="0,6"
+                <Button x:Name="LiveCard" Style="{StaticResource CaptionRow}" Padding="3,0" Margin="-3,7"
                         Click="StudyLatest" PreviewMouseLeftButtonDown="RememberCurrent" Height="68">
                     <Grid ClipToBounds="True">
                         <local:CaptionText x:Name="Outgoing" TextWrapping="Wrap" ShowEnding="True" LineStackingStrategy="BlockLineHeight"
@@ -40,12 +79,8 @@
                                    VerticalAlignment="Center" LineHeight="21" FontSize="17"/>
                     </Grid>
                 </Button>
-                <StackPanel x:Name="LearningBar" Margin="0,0,0,8">
-                    <DockPanel>
-                        <Button x:Name="Retry" DockPanel.Dock="Right" Padding="9,4" Click="RetryExtraction"
-                                Content="重试" Margin="5,0,0,0" Visibility="Collapsed"/>
-                        <Button x:Name="CancelBatch" DockPanel.Dock="Right" Padding="9,4" Click="DisableExtraction"
-                                Content="取消提取" Margin="5,0,0,0" Visibility="Collapsed"/>
+                <StackPanel x:Name="LearningBar" Margin="0,2,0,9">
+                    <DockPanel x:Name="LearningSwitch">
                         <CheckBox x:Name="OptIn" Content="AI 学习提取" Click="ToggleExtraction"
                                   Foreground="{StaticResource Ink}" VerticalContentAlignment="Center"
                                   VerticalAlignment="Center" Cursor="Hand" FontSize="13">
@@ -70,10 +105,22 @@
                                 </ControlTemplate>
                             </CheckBox.Template>
                         </CheckBox>
-                        <TextBlock x:Name="LearningStatus" FontSize="12" VerticalAlignment="Center"
+                        <TextBlock x:Name="LearningHint" FontSize="12" VerticalAlignment="Center"
+                                   Foreground="{StaticResource Secondary}"
                                    TextWrapping="Wrap" TextAlignment="Right" Margin="6,0,0,0"
                                    AutomationProperties.LiveSetting="Polite"/>
                     </DockPanel>
+                    <Border x:Name="ExtractionNotice" CornerRadius="9" Margin="0,7,0,0" Padding="9,6"
+                            Background="#0EFFFFFF" Visibility="Collapsed">
+                        <DockPanel>
+                            <Button x:Name="Retry" DockPanel.Dock="Right" Padding="9,4" Click="RetryExtraction"
+                                    Content="重试" Margin="5,0,0,0" Visibility="Collapsed"/>
+                            <Button x:Name="CancelBatch" DockPanel.Dock="Right" Padding="9,4" Click="DisableExtraction"
+                                    Content="取消提取" Margin="5,0,0,0" Visibility="Collapsed"/>
+                            <TextBlock x:Name="LearningStatus" FontSize="12" VerticalAlignment="Center"
+                                       TextWrapping="Wrap" LineHeight="17" AutomationProperties.LiveSetting="Polite"/>
+                        </DockPanel>
+                    </Border>
                     <Border x:Name="Consent" CornerRadius="10" Background="#14FFFFFF" Padding="10,8"
                             Margin="0,6,0,0" Visibility="Collapsed">
                         <StackPanel>
@@ -91,17 +138,28 @@
                         </StackPanel>
                     </Border>
                 </StackPanel>
-                <DockPanel x:Name="Actions">
-                    <Button x:Name="Expand" DockPanel.Dock="Right" Click="ToggleHistory" Padding="9,6"/>
-                    <Button x:Name="ReviewButton" DockPanel.Dock="Right" Click="ToggleReview" Padding="9,6"
-                            Margin="0,0,6,0" Visibility="Collapsed"/>
-                    <Button x:Name="CopyReview" Content="复制小结" Click="CopySummary" HorizontalAlignment="Left"
+                <Grid x:Name="Actions" Margin="0,3,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="CopyReview" Content="复制小结" Click="CopySummary" Padding="10,5"
                             Style="{StaticResource Primary}" Visibility="Collapsed"/>
-                    <Button x:Name="StudyCurrent" Content="精读当前句" Click="StudyLatest"
-                            PreviewMouseLeftButtonDown="RememberCurrent" HorizontalAlignment="Left"
-                            Style="{StaticResource Primary}"/>
-                </DockPanel>
-                <TextBlock x:Name="Hint" Foreground="{StaticResource Secondary}" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                    <Button x:Name="StudyCurrent" Content="精读当前句" Click="StudyLatest" Padding="10,5"
+                            PreviewMouseLeftButtonDown="RememberCurrent" Style="{StaticResource Primary}"/>
+                    <Border Grid.Column="2" CornerRadius="10" Background="#10FFFFFF" Padding="2">
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="ReviewButton" Style="{StaticResource Tab}" Click="ToggleReview" Visibility="Collapsed">
+                                <TextBlock x:Name="ReviewLabel"/>
+                            </Button>
+                            <Button x:Name="Expand" Style="{StaticResource Tab}" Click="ToggleHistory">
+                                <TextBlock x:Name="HistoryLabel"/>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+                <TextBlock x:Name="Hint" Foreground="{StaticResource Secondary}" FontSize="12" TextWrapping="Wrap" Margin="0,7,0,0"/>
             </StackPanel>
             <Grid Grid.Row="1" x:Name="HistoryPanel" Margin="0,9,0,0">
                 <Border BorderThickness="0,1,0,0" BorderBrush="{StaticResource Rule}"/>
@@ -125,11 +183,11 @@
                     </ListBox.ItemContainerStyle>
                     <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <Button Style="{StaticResource Row}" PreviewMouseLeftButtonDown="RememberRow" Click="StudyPrevious"
-                                    ToolTip="精读此句，附带最多 8 句前文">
+                            <Button Style="{StaticResource CaptionRow}" PreviewMouseLeftButtonDown="RememberRow" Click="StudyPrevious"
+                                    ToolTip="精读会发送本句及最多 8 句前文">
                                 <DockPanel>
                                     <TextBlock DockPanel.Dock="Left" Text="{Binding Time, StringFormat={}{0:HH:mm:ss}}"
-                                               Margin="0,3,10,0" FontSize="12" Foreground="{StaticResource Secondary}"/>
+                                               Margin="0,3,12,0" FontSize="12" Foreground="#9BACBF"/>
                                     <local:CaptionText Reading="{Binding Display}" TextWrapping="Wrap" FontSize="15"/>
                                 </DockPanel>
                             </Button>
@@ -142,7 +200,7 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <StackPanel>
-                                    <TextBlock FontWeight="SemiBold" Margin="3,9,3,0">
+                                    <TextBlock FontWeight="SemiBold" Margin="6,12,3,3" FontSize="13">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
                                                 <Setter Property="Foreground" Value="{StaticResource Mint}"/>
@@ -161,16 +219,18 @@
                                     <ItemsControl ItemsSource="{Binding Items}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
-                                                <Button Click="StudyPointSource" Style="{StaticResource Row}"
-                                                        ToolTip="精读原句，附带最多 8 句前文">
-                                                    <StackPanel>
-                                                        <TextBlock Text="{Binding Point.Quote}" FontWeight="SemiBold"
-                                                                   FontSize="16" TextWrapping="Wrap"/>
-                                                        <TextBlock Text="{Binding Point.Meaning}" TextWrapping="Wrap" Margin="0,3" FontSize="14"/>
-                                                        <local:CaptionText Reading="{Binding Caption.Display}" FontSize="13" Foreground="{StaticResource Secondary}"
-                                                                   LineHeight="19" TextWrapping="Wrap"/>
-                                                    </StackPanel>
-                                                </Button>
+                                                <Border BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1" Margin="0,0,6,0">
+                                                    <Button Click="StudyPointSource" Style="{StaticResource CaptionRow}" Padding="6,10"
+                                                            ToolTip="精读会发送本句及最多 8 句前文">
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Point.Quote}" FontWeight="SemiBold"
+                                                                       FontSize="16" TextWrapping="Wrap"/>
+                                                            <TextBlock Text="{Binding Point.Meaning}" TextWrapping="Wrap" Margin="0,4,0,5" FontSize="14"/>
+                                                            <local:CaptionText Reading="{Binding Caption.Display}" FontSize="13" Foreground="#B6C4D4"
+                                                                               LineHeight="19" TextWrapping="Wrap"/>
+                                                        </StackPanel>
+                                                    </Button>
+                                                </Border>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>

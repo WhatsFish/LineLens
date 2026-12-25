@@ -45,7 +45,19 @@ internal static class LearningUiCheck
             ("pick up", "顺路取回", "I'll pick up the frames on my way home."),
             ("run out of", "用完，耗尽", "We might run out of blue paint by noon."),
             ("set aside", "留出，预留", "Let's set aside an hour for the final sketch."),
-            ("wrap up", "结束，收尾", "We should wrap up before the light fades.")
+            ("wrap up", "结束，收尾", "We should wrap up before the light fades."),
+            ("bring along", "随身带上", "Can I bring along a friend?"),
+            ("take turns", "轮流", "We take turns mixing the paints."),
+            ("show up", "到场", "Did the new students show up?"),
+            ("start over", "重新开始", "I think I'll start over with a clean page."),
+            ("look into", "了解，调查", "We could look into renting a bigger space."),
+            ("hold onto", "保留", "Please hold onto your first drawing."),
+            ("figure out", "弄明白", "Did you figure out the perspective?"),
+            ("drop by", "顺道来访", "Maya might drop by after lunch."),
+            ("take a break", "休息一会儿", "Let's take a break before the next pose."),
+            ("keep an eye on", "留意，照看", "Could you keep an eye on my brushes?"),
+            ("clear up", "放晴", "The sky should clear up soon."),
+            ("put away", "收好，放回原处", "We can put away the pencils now.")
         ];
         try
         {
@@ -55,10 +67,8 @@ internal static class LearningUiCheck
             mock.Extract = (batch, _) => Task.FromResult("[]");
             Click(panel.Confirm);
             await learning.Completion;
-            for (int i = 0; i < 17; i++)
+            foreach (var (quote, meaning, source) in examples)
             {
-                var (quote, meaning, source) = i < examples.Length ? examples[i] :
-                    ($"sketch {i}", "一幅速写", $"I saved sketch {i} for the exhibition.");
                 mock.Extract = (_, _) => Task.FromResult(JsonSerializer.Serialize(new[] { new { index = 0, kind = "短语", quote, meaning } }));
                 session.RecordStudy(target, source);
                 await learning.Completion;
@@ -68,14 +78,31 @@ internal static class LearningUiCheck
             mock.Extract = (_, _) => Task.FromResult(Summary);
             session.RecordStudy(target, "I still need a moment to finish this sketch.");
             await learning.Completion;
-            Require(learning.Error != null && learning.Review.Count == 17, "Ungrounded extraction must not create a point");
+            Require(learning.Unmatched && learning.Review.Count == 17 && panel.LearningStatus.Text.Contains("未匹配"),
+                "Ungrounded extraction must not create a point");
             await Inspect(panel, directory, "Mismatch", panel.Retry, panel.Expand, panel.ReviewButton);
             Click(panel.Stop);
             await Inspect(panel, directory, "Paused", panel.Retry, panel.CancelBatch, panel.Expand, panel.ReviewButton);
             Click(panel.CancelBatch);
             await Inspect(panel, directory, "Summary", panel.CopyReview, panel.Expand, panel.ReviewButton, panel.Stop);
-            var label = Descendants(panel.ReviewButton).OfType<TextBlock>().Single();
-            Console.WriteLine($"Review: {label.Text}, width={label.ActualWidth:F1}, button={panel.ReviewButton.ActualWidth:F1}");
+            Require(panel.HistoryLabel.Text.EndsWith("113") && panel.ReviewLabel.Text.EndsWith("17") &&
+                panel.PanelSurface.Background is SolidColorBrush { Color.A: 255 } &&
+                panel.LearningStatus.Text.Contains("已取消"), "Expected opaque partial summary with 17/113 counts");
+            panel.Width = panel.MinWidth;
+            await Inspect(panel, directory, "Narrow", panel.CopyReview, panel.Expand, panel.ReviewButton, panel.Stop);
+            session.Start(target);
+            var time = DateTimeOffset.Now;
+            for (int i = 0; i < 1109; i++) session.History.Record($"Inventory item {i}.", time);
+            mock.Extract = (batch, _) => Task.FromResult(JsonSerializer.Serialize(batch.Select((source, index) =>
+                new { index, kind = "词汇", quote = source.TrimEnd('.'), meaning = "色卡编号" })));
+            learning.Enable(model, null);
+            for (int i = 0; i < 125; i++) session.RecordStudy(target, $"Swatch {i}.");
+            session.Stop();
+            await learning.Completion;
+            await Inspect(panel, directory, "Completed", panel.CopyReview, panel.Expand, panel.ReviewButton, panel.Stop);
+            Require(learning.End == ExtractionEnd.Completed && !panel.LearningBar.IsVisible &&
+                panel.ReviewLabel.Text.EndsWith("125") && panel.HistoryLabel.Text.EndsWith("1234") &&
+                panel.ActualWidth == 356, "Completed narrow high-count review was truncated or incorrectly labeled");
         }
         finally
         {
@@ -555,6 +582,16 @@ internal static class LearningUiCheck
             Require(action.IsVisible && action.IsEnabled && pos.X >= -1 && pos.Y >= -1 &&
                 pos.X + action.ActualWidth <= root.ActualWidth + 1 && pos.Y + action.ActualHeight <= root.ActualHeight + 1,
                 $"{name}: clipped control {action.Name}");
+            if (action is not Button button || button.Content is not TextBlock label) continue;
+            var start = label.TranslatePoint(new Point(), button);
+            var natural = new FormattedText(label.Text, System.Globalization.CultureInfo.CurrentUICulture,
+                label.FlowDirection, new Typeface(label.FontFamily, label.FontStyle, label.FontWeight, label.FontStretch),
+                label.FontSize, label.Foreground, VisualTreeHelper.GetDpi(label).PixelsPerDip);
+            Require(start.X >= button.Padding.Left - 1 && start.X + natural.Width <= button.ActualWidth - button.Padding.Right + 1 &&
+                label.ActualWidth + 1 >= natural.Width && label.ActualHeight + 1 >= natural.Height,
+                $"{name}: clipped label {label.Text} at {start.X} width {natural.Width} inside {button.ActualWidth}");
+            if (button == panel.ReviewButton)
+                Console.WriteLine($"Review: {label.Text}, text={natural.Width:F1}, button={button.ActualWidth:F1}");
         }
         if (directory == null) return;
         var visual = new DrawingVisual();

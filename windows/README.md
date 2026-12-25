@@ -33,11 +33,13 @@
 
 确认时如果没有字幕，之后只读到旧句的片段，历史仍可能显示较完整的旧句，但不会因此发送旧句。只有再次读到整句或识别出修正后的新内容，才会将这条记录加入提取队列。
 
-连续滚动的字幕会根据相邻画面的重叠、标点、说话人标记和时间间隔拼合。授权前的旧句若只在新画面中露出结尾，即使接上了新内容也不会自动发送拼合结果。手动点读和精读热键是独立操作，会按上面的规则发送所选句及前文。
+连续滚动的字幕会根据相邻画面的重叠、标点、说话人标记和时间间隔拼合。同屏多句反复出现时，尽量在原位置保留较清晰的读数，不因细小变化反复换句。授权前的旧句若只在新画面中露出结尾，即使接上了新内容也不会自动发送拼合结果。手动点读和精读热键是独立操作，会按上面的规则发送所选句及前文。
 
 空闲时立即发送。有提取正在进行时，新字幕排队；下一次先发最新一句，再带最多三条最早等待的字幕，不并发提取。下划线是本地或流式预标，并非最终结论。确认后的词汇、短语和句式分别用薄荷绿、青蓝和橙色粗体标出。空结果、出错和取消都会清除对应的预标。点「重点」查看结果；正常点「停止跟看」或再按快捷键会整理剩余字幕。遇到错误不会自动重试，点「重试」才会重新提交。原窗口暂时不可用时暂停提取。
 
-停止跟看后，整理中或等待重试时不显示「收起」。点「取消提取」会丢弃未完成的批次，保留已完成的重点并标明取消状态。提取完成或取消后，可以点「收起」关闭浮窗。
+「未匹配到原句」表示模型返回的表达无法在对应字幕中定位，不会当作已确认重点。未匹配或提取失败时，浮窗显示待处理句数，悬停可看原因。提取暂停，本地跟看继续。点「重试」会先重新提交仍有效的失败批次，再处理排队的字幕，可能收费。只有标点、连字符等变化时不会自动重复提交，仍能匹配原句的重点会保留。
+
+停止跟看后，整理中或等待重试时不显示「收起」。点「取消提取」会丢弃未完成的批次并保留已有重点。浮窗会区分主动取消和来源中断；正常完成不显示取消提示。提取完成或取消后，可以点「收起」关闭浮窗。
 
 点「学习小结」可查看按词汇、短语和句式分类的重点、释义和原句。每批最多 4 项，每句最多 2 项；只保留能在对应字幕中找到的表达，跨批次去重。点任意卡片可以精读原句（这会另发精读请求和最多 8 句前文），点「历史」返回字幕列表。停止后点「复制小结」复制分组笔记，开始下一次跟看前请保存想保留的内容。
 
@@ -96,6 +98,7 @@ dotnet run --project .\windows\Checks -c Release --no-build -- --words
 dotnet run --project .\windows\Checks -c Release --no-build -- --follow
 dotnet run --project .\windows\Checks -c Release --no-build -- --learning
 dotnet run --project .\windows\Checks -c Release --no-build -- --learning-ui
+dotnet run --project .\windows\Checks -c Release --no-build -- --density
 dotnet run --project .\windows\Checks -c Release --no-build -- --tray
 dotnet run --project .\windows\Checks -c Release --no-build -- --study
 dotnet run --project .\windows\Checks -c Release --no-build -- --browser chrome
@@ -104,7 +107,7 @@ dotnet run --project .\windows\Checks -c Release --no-build -- --browser edge
 
 不带参数只测文本、布局与服务地址规则。`--live` 只捕获检查程序自己的窗口，覆盖单行、双行、中英上下两种排列、纯中文、空白、播放器控件、主界面示例和窗口改名/关闭；可追加一个不存在的 PNG 路径保存主界面截图。`--video` 用系统媒体组件把两张自制字幕图编码成 8 秒 720p H.264 MP4，在 WPF 播放中两次截帧，结束后清理临时素材。
 
-The offline checks replay adjacent OCR readings in both orders, including damaged starts, split words, a missed frame, and distinct names, numbers and negations. The rolling fixtures cover overlapping screens, delayed punctuation, speaker markers, abbreviations and gaps. Only the latest row is revised, retaining its identity and first timestamp. Without overlap, a lowercase start alone is not sufficient to join two adjacent readings. Two blank samples or a gap over two seconds allow an identical line to appear again. Severe OCR errors can still produce extra rows.
+The offline checks replay adjacent OCR readings in both orders, including damaged starts, split words, a missed frame, and distinct names, numbers and negations. The rolling fixtures cover repeated multi-sentence screens, temporary row loss, overlap, delayed punctuation, speaker markers, abbreviations and gaps. Corrections retain each row's identity and first timestamp. Without overlap, a lowercase start alone is not sufficient to join two adjacent readings. Two blank samples or a gap over two seconds allow an identical line to appear again. Severe OCR errors can still produce extra rows.
 
 `--live` also checks outlined bilingual captions on a bright background, a playlist, and an empty frame. For a local fixture, use `--image <path> "<expected text>"` for an exact match or `--image-prefix <path> "<expected opening>"` for a split-line regression. These checks compare text in memory and print only the outcome and lengths. Never commit private fixtures.
 
@@ -115,6 +118,8 @@ The offline checks replay adjacent OCR readings in both orders, including damage
 `--tray` registers a temporary notification icon and checks its presence through the Windows shell. It routes click and registered hotkey notifications directly to the test window, using Ctrl+Alt+Shift+F24 to avoid the user's shortcuts. It uses a synthetic source and loopback model mock, checks cancellation and resource cleanup, and does not send keyboard input or edit user settings.
 
 `--learning` covers grounded quotes, provisional and streaming hints, malformed versus empty replies, Chat and Responses, immediate dispatch, backlog ordering, retries, corrections and cancellation using loopback mocks. `--learning-ui` requires an interactive desktop. It exercises the actual follow UI and an owned sample window, including consent during a caption change, live and historical highlights, history navigation, an in-memory copy target, isolated settings and tray shutdown. Pass an empty directory to save synthetic WPF client-area previews. Neither check calls an external model or changes the system clipboard.
+
+`--density` renders the WPF panel using synthetic history and a loopback service. It measures the actual tab text at 376 and 356 DIP, including a stopped session with 17 points / 113 rows, an unmatched reply, cancellation and a completed 125-point / 1,234-row session. Pass an existing empty directory for app-only PNGs.
 
 `--follow` switches between two controlled windows and checks the minimum-size shortcut labels, edits, and scrolled history. It plays a generated muted MP4 with 16 segments at 1.2 seconds each: 13 intended lines, one partial, one blank and one control label. It pauses for five seconds, resumes at a different size, compares ordered captions, measures dispatcher and stop latency, and checks bounded context, cancellation and shutdown. It uses only its own windows and a loopback model mock. Run it by itself; an optional empty directory receives app-only screenshots. It invokes the shortcut handler directly and simulates registration results without global input. The no-argument checks also cover deduplication, changed numbers, delayed captures and rapid restarts without a desktop.
 

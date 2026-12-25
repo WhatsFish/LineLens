@@ -73,6 +73,8 @@ public partial class FollowWindow : Window
         Status.ToolTip = Status.Text = session.Status;
         SourceLabel.ToolTip = SourceLabel.Text = session.Target?.Title ?? "";
         Stop.Content = session.Live ? "停止跟看" : "收起";
+        Stop.Foreground = ColorOf(session.Live ? "Amber" : "Ink");
+        PanelSurface.Background = ColorOf(session.Live ? "LiveSurface" : "ReviewSurface");
         Dismiss.Visibility = LiveCard.Visibility = StudyCurrent.Visibility = session.Live ? Visibility.Visible : Visibility.Collapsed;
         var current = session.History.Current;
         bool changed = displayed != current;
@@ -124,17 +126,17 @@ public partial class FollowWindow : Window
     {
         int count = HistoryCount;
         bool expanded = HistoryPanel.Visibility == Visibility.Visible;
-        Expand.Content = $"历史 · {count}";
-        Hint.Text = session.Live ? "点读或同窗热键精读会发送本句及最多 8 句前文。"
-            : "点读会附带最多 8 句前文。新跟看将替换本次记录。";
+        HistoryLabel.Text = $"历史 · {count}";
+        Hint.Text = "点读及同窗热键会发送本句与最多 8 句前文";
+        Hint.Visibility = session.Live ? Visibility.Visible : Visibility.Collapsed;
         HistoryList.Visibility = reviewing ? Visibility.Collapsed : Visibility.Visible;
         ReviewPane.Visibility = reviewing ? Visibility.Visible : Visibility.Collapsed;
         var learning = session.Learning;
-        ReviewButton.Content = session.Live ? $"重点 · {reviewCount}" : $"学习小结 · {reviewCount}";
+        ReviewLabel.Text = session.Live ? $"重点 · {reviewCount}" : $"学习小结 · {reviewCount}";
         CopyReview.Visibility = !session.Live && reviewing && reviewCount > 0 ? Visibility.Visible : Visibility.Collapsed;
         ReviewButton.Visibility = learning.Used ? Visibility.Visible : Visibility.Collapsed;
-        ReviewButton.Foreground = ColorOf(expanded && reviewing ? "Mint" : "Ink");
-        Expand.Foreground = ColorOf(expanded && !reviewing ? "Mint" : "Ink");
+        ReviewButton.Tag = expanded && reviewing ? "Selected" : null;
+        Expand.Tag = expanded && !reviewing ? "Selected" : null;
         Empty.Visibility = (reviewing ? ReviewList.Items.Count == 0 : count == 0) ? Visibility.Visible : Visibility.Collapsed;
         Empty.Text = !reviewing ? "之前的字幕会显示在这里。" : learning.Error != null ? "还没有确认的重点。"
             : learning.Enabled ? "提取到的重点会显示在这里。"
@@ -155,7 +157,7 @@ public partial class FollowWindow : Window
     {
         var area = Overlay.WorkArea(this);
         MinWidth = Math.Min(356, area.Width - 16);
-        var width = Math.Min(376, area.Width - 16);
+        var width = Math.Min(Width, area.Width - 16);
         Controls.Measure(new Size(width - 32, double.PositiveInfinity));
         double chrome = Controls.DesiredSize.Height + 26;
         bool open = HistoryPanel.Visibility == Visibility.Visible;
