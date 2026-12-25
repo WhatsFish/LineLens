@@ -79,8 +79,6 @@ public partial class MainWindow : Window
         this.writeNotes = writeNotes ?? Clipboard.SetText;
         InitializeComponent();
         BindCard(Answer);
-        Page.SizeChanged += (_, _) => FitHomeCard();
-        Editor.SizeChanged += (_, _) => FitHomeCard();
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         SizeChanged += (_, e) => Result.MaxLines = e.NewSize.Height < 680 ? 3 : 5;
         ResetWindowMenu();
@@ -237,6 +235,14 @@ public partial class MainWindow : Window
             else if (SourceButton.ContextMenu.IsOpen) SourceButton.ContextMenu.IsOpen = false;
             else if (FollowToggle.ContextMenu is { IsOpen: true } picker) picker.IsOpen = false;
             else ReturnToVideo();
+            return true;
+        }
+        if (modifiers == ModifierKeys.None && key is Key.PageUp or Key.PageDown &&
+            studySession?.Card != null && (Reading != null || !Result.IsKeyboardFocusWithin))
+        {
+            var scroll = Reading?.Explanation.DetailScroll ?? Page;
+            if (key == Key.PageDown) scroll.PageDown();
+            else scroll.PageUp();
             return true;
         }
         if (operation != null) return false;

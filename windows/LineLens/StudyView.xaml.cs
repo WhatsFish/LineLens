@@ -9,12 +9,45 @@ public partial class StudyView : UserControl
 {
     private StudyCard? card;
     private string page = "";
-    private bool Dark => Window.GetWindow(this) is ReadingWindow;
+    private bool Dark => panelBody != null;
+    private StackPanel? panelBody;
+    internal ScrollViewer? DetailScroll { get; private set; }
     private Brush Accent => (Brush)FindResource(Dark ? "Mint" : "Accent");
     internal event Action<StudyTopic>? Chosen;
     internal event Action<string>? PageChanged;
 
     public StudyView() => InitializeComponent();
+
+    // The home already owns a page scroller. Only the compact window needs
+    // a separate detail viewport and a fallback for very short work areas.
+    internal void UsePanelLayout()
+    {
+        Translation.MaxLines = 3;
+        Layout.Children.Remove(Sections);
+        panelBody = new StackPanel { Children = { Sections } };
+        DetailScroll = new ScrollViewer
+        {
+            Content = panelBody, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false
+        };
+        Grid.SetRow(DetailScroll, 1);
+        Layout.Children.Add(DetailScroll);
+    }
+
+    internal void PinOverview(bool pin)
+    {
+        if (panelBody == null || pin == Layout.Children.Contains(Overview)) return;
+        if (pin)
+        {
+            panelBody.Children.Remove(Overview);
+            Layout.Children.Insert(0, Overview);
+        }
+        else
+        {
+            Layout.Children.Remove(Overview);
+            panelBody.Children.Insert(0, Overview);
+        }
+    }
 
     private Brush Badge(string kind) => (kind, Dark) switch
     {
@@ -70,7 +103,7 @@ public partial class StudyView : UserControl
         card = next;
         page = selectedPage;
         Visibility = card == null ? Visibility.Collapsed : Visibility.Visible;
-        if (reset || card == null) Scroll.ScrollToTop();
+        if (reset || card == null) DetailScroll?.ScrollToTop();
         Translation.Text = card?.Translation ?? "";
         Translation.Visibility = Translation.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         var topics = card?.Topics is { Count: > 1 } choices ? choices : [];
@@ -120,9 +153,8 @@ public partial class StudyView : UserControl
     {
         var line = new TextBox
         {
-            Text = text, IsReadOnly = true, IsTabStop = false, TextWrapping = TextWrapping.Wrap,
-            Foreground = Foreground, FontSize = 15, BorderThickness = new Thickness(0),
-            Background = Brushes.Transparent, Margin = new Thickness(-2, 0, 0, 2)
+            Text = text, Style = (Style)FindResource("Selectable"), TextWrapping = TextWrapping.Wrap,
+            FontSize = 15, Margin = new Thickness(-2, 0, 0, 2)
         };
         TextBlock.SetLineHeight(line, 23);
         Sections.Children.Add(line);

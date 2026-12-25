@@ -709,10 +709,10 @@ internal static class FollowCheck
             mock.FinishEntry.TrySetResult();
             await Until(() => main.CopyNotes.IsEnabled, "history word with context");
             Require(mock.Lookups.Single() == (chosen.Text, "reluctant"), "Wrong historical word");
-            await Until(() => card.Explanation.Scroll.ViewportHeight > 100, "reading expansion after rapid lookup");
+            await Until(() => card.Explanation.DetailScroll!.ViewportHeight > 30, "reading expansion after rapid lookup");
             await ShotAsync(card, directory, "Word");
             Click(card.Copy);
-            Require(copied().StartsWith(chosen.Text) && copied().Contains("派生词") && card.Explanation.Scroll.ViewportHeight > 100,
+            Require(copied().StartsWith(chosen.Text) && copied().Contains("派生词") && card.Explanation.DetailScroll!.ScrollableHeight < 2,
                 "Reading card clipped or copied incomplete notes");
             await ended.Task.WaitAsync(TimeSpan.FromSeconds(15));
             heartbeat.Stop();

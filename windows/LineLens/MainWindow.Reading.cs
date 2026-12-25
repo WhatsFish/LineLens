@@ -120,7 +120,7 @@ public partial class MainWindow
         bool opening = card != null && Answer.Visibility != Visibility.Visible;
         Answer.Display(card, selectedPage);
         UpdatePrivacy();
-        if (opening) Dispatcher.InvokeAsync(() => Answer.BringIntoView(), System.Windows.Threading.DispatcherPriority.Loaded);
+        if (opening) Page.ScrollToTop();
         Reading?.Explanation.Display(card, selectedPage);
         Reading?.ShowAnswer(card != null);
         notes = operation == null && studySession?.Retry == false && card != null ? card.Notes(Result.Text.Trim()) : "";
@@ -128,9 +128,4 @@ public partial class MainWindow
         RefreshReading();
     }
 
-    private void FitHomeCard()
-    {
-        var margin = PageContent.Margin;
-        Answer.MaxHeight = Math.Max(265, Page.ActualHeight - Editor.ActualHeight - margin.Top - margin.Bottom);
-    }
 }

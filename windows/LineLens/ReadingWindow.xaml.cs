@@ -17,6 +17,7 @@ public partial class ReadingWindow : Window
     {
         this.follow = follow;
         InitializeComponent();
+        Explanation.UsePanelLayout();
         SourceInitialized += (_, _) =>
         {
             var area = Overlay.WorkArea(this, target.Handle);
@@ -61,7 +62,7 @@ public partial class ReadingWindow : Window
     internal static double ReadingHeight(double required, double available) =>
         Math.Min(Math.Ceiling(Math.Max(260, required)), Math.Min(760, Math.Floor(available * .78)));
 
-    private double NaturalHeight(double width)
+    internal double FitContent(double width, double availableHeight)
     {
         var pad = Surface.Padding;
         var border = Surface.BorderThickness;
@@ -73,8 +74,11 @@ public partial class ReadingWindow : Window
             block.Measure(constraint);
             return block.DesiredSize.Height;
         }
-        return pad.Top + pad.Bottom + border.Top + border.Bottom + gap.Top + gap.Bottom +
-            Measure(Header) + Measure(Explanation.Overview) + Measure(Explanation.Body) + Measure(Activity) + Measure(Footer);
+        double pinned = pad.Top + pad.Bottom + border.Top + border.Bottom + gap.Top + gap.Bottom +
+            Measure(Header) + Measure(Explanation.Overview) + Measure(Activity) + Measure(Footer);
+        double height = ReadingHeight(pinned + Measure(Explanation.Sections), availableHeight);
+        Explanation.PinOverview(ReadingHeight(double.PositiveInfinity, availableHeight) - pinned >= 80);
+        return height;
     }
 
     private void ResizeCard()
@@ -83,7 +87,7 @@ public partial class ReadingWindow : Window
         UpdateLayout();
         var area = Overlay.WorkArea(this);
         double width = Math.Min(388, area.Width - 16);
-        var height = ready ? ReadingHeight(NaturalHeight(width), area.Height - 16) : Cancel.IsVisible ? 180 : 216;
+        var height = ready ? FitContent(width, area.Height - 16) : Cancel.IsVisible ? 180 : 216;
         var frame = Overlay.Frame(this, width, height);
         Width = frame.Width;
         Left = frame.Left;

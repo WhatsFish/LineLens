@@ -12,16 +12,31 @@ internal static class CardUiCheck
     private static void Choose(StudyView view, int index) => Click((Button)view.Choices.Children[index]);
     private static void Page(StudyView view, int index) => Click((Button)view.Pages.Children[index]);
 
+    private static void CheckSelection(StudyView view)
+    {
+        view.Translation.SelectAll();
+        Require(view.Translation.SelectedText == view.Translation.Text && ApplicationCommands.Copy.CanExecute(null, view.Translation),
+            "Translation is not selectable");
+        view.Translation.Select(0, 0);
+        view.Heading.SelectAll();
+        Require(view.Heading.Selection.Text.Contains("lukewarm") && view.Heading.Selection.Text.Contains("微温的") &&
+            ApplicationCommands.Copy.CanExecute(null, view.Heading), "Heading is not selectable");
+        view.Heading.Selection.Select(view.Heading.Document.ContentStart, view.Heading.Document.ContentStart);
+    }
+
     private static async Task Inspect(Window window, StudyView view, string? directory, string name)
     {
         await window.Dispatcher.InvokeAsync(window.UpdateLayout, DispatcherPriority.ApplicationIdle);
-        Require(view.IsVisible && view.Scroll.ViewportHeight > 50 && view.Scroll.ScrollableWidth == 0 &&
-            view.Translation.IsVisible, $"Clipped {name}: {view.ActualWidth} x {view.ActualHeight}, body {view.Scroll.ViewportHeight}");
+        Require(view.IsVisible && view.Translation.IsVisible, $"Missing translation for {name}");
+        if (window is MainWindow main)
+            Require(view.DetailScroll == null && main.Page.ScrollableWidth == 0, "Unexpected nested home scrolling");
         if (window is ReadingWindow panel)
         {
             var cap = ReadingWindow.ReadingHeight(2000, Overlay.WorkArea(panel).Height - 16);
-            Require(panel.ActualHeight <= cap + 1 && (panel.ActualHeight >= cap - 1 || view.Scroll.ScrollableHeight < 2),
-                $"Incorrect height for {name}: {panel.ActualHeight} with {view.Scroll.ScrollableHeight} overflow below {cap}");
+            var scroll = view.DetailScroll!;
+            Require(scroll.ViewportHeight > 50 && scroll.ScrollableWidth == 0 && panel.ActualHeight <= cap + 1 &&
+                (panel.ActualHeight >= cap - 1 || scroll.ScrollableHeight < 2),
+                $"Incorrect height for {name}: {panel.ActualHeight} with {scroll.ScrollableHeight} overflow below {cap}");
         }
         foreach (var control in view.Choices.Children.Cast<Button>().Concat(view.Pages.Children.Cast<Button>()).Where(b => b.IsVisible))
         {
@@ -64,7 +79,11 @@ internal static class CardUiCheck
             Require(home.Choices.Children.Count == 4 && home.Pages.Children.Count == 3 && mock.Requests.Count == 1 &&
                 home.Sections.Children.OfType<TextBlock>().First().Text == "一句话记住", "Home choices or memory cue");
             await Inspect(main, home, directory, "Home");
-            Page(home, 1);
+            CheckSelection(home);
+            var tab = (Button)home.Pages.Children[1];
+            Require(tab.Focus(), "Cannot reach the page selector");
+            tab.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(tab), 0, Key.Enter)
+            { RoutedEvent = Keyboard.KeyDownEvent });
             Require(Answer(main).Contains("派生词") && !Answer(main).Contains("常见搭配"), "Word pages mixed");
             await Inspect(main, home, directory, "Home-forms");
             main.Width = main.MinWidth;
@@ -117,8 +136,9 @@ internal static class CardUiCheck
             var panel = main.Reading!;
             var compact = panel.Explanation;
             Require(main.Result.Text == Coffee && mock.Requests.Count == 9, "Wrong OCR or new source reused the editor");
-            await Until(() => compact.Scroll.ViewportHeight > 100, "initial panel layout");
+            await Until(() => compact.DetailScroll!.ViewportHeight > 100, "initial panel layout");
             await Inspect(panel, compact, directory, "Panel");
+            CheckSelection(compact);
             Page(compact, 2);
             await Inspect(panel, compact, directory, "Panel-examples");
             Choose(compact, 1);
@@ -146,6 +166,8 @@ internal static class CardUiCheck
             if (directory != null) await Program.ScreenshotAsync(report, Path.Combine(directory, "Timing.png"));
             report.Close();
             Console.WriteLine("PASS owned sample OCR, shared panel and home state, overflow, Esc and cached return");
+            await CheckLongHome(main, mock, directory);
+            await CheckPanelStreams(main, mock, video, directory);
         }
         finally
         {
@@ -154,5 +176,96 @@ internal static class CardUiCheck
             video.Close();
             temp.Delete(true);
         }
+    }
+
+    private static async Task CheckLongHome(MainWindow main, MockTutor mock, string? directory)
+    {
+        const string translation = "站在小店门口的朋友对我说，他想请我从那只放在窗边、已经没有多少热气的玻璃壶里取几液量盎司微温的咖啡，放进那个蓝色陶杯里，等店员回来以后再把壶放回原位，因为晚上还有客人会来这里喝咖啡。";
+        var answer = translation + CoffeeAnswer[CoffeeAnswer.IndexOf('\n')..];
+        mock.StudyReply = (_, _) => Task.FromResult(answer);
+        main.Result.Text = Coffee + " The blue mug is on the shelf.";
+        Click(main.Study);
+        await Until(() => main.CopyNotes.IsEnabled, "long translation");
+        var home = main.Answer;
+        await main.Dispatcher.InvokeAsync(main.UpdateLayout, DispatcherPriority.ApplicationIdle);
+        Require(home.Translation.Text == translation && home.Translation.LineCount > 3 &&
+            home.Translation.GetLastVisibleLineIndex() == home.Translation.LineCount - 1 &&
+            home.DetailScroll == null && main.Page.ScrollableHeight > 0, "Home truncated translation");
+        var choice = (Button)home.Choices.Children[0];
+        Require(choice.Focus(), "Cannot focus topic");
+        main.Page.ScrollToVerticalOffset(home.TranslatePoint(new Point(), main.Page).Y + main.Page.VerticalOffset);
+        await Inspect(main, home, directory, "Home-long");
+        Require(main.HandleShortcut(Key.PageDown, ModifierKeys.None), "PageDown unavailable");
+        await Until(() => main.Page.VerticalOffset == main.Page.ScrollableHeight, "home page down");
+        Require(main.HandleShortcut(Key.PageUp, ModifierKeys.None), "PageUp unavailable");
+        await Until(() => main.Page.VerticalOffset < main.Page.ScrollableHeight, "home page up");
+        main.Page.ScrollToTop();
+        Console.WriteLine("PASS single home scroll, selectable headword and full long translation, Enter and page keys");
+    }
+
+    private static async Task CheckPanelStreams(MainWindow main, MockTutor mock, SampleWindow video, string? directory)
+    {
+        var target = Program.Target(video);
+        int requests = mock.Requests.Count;
+        var longAnswer = CoffeeAnswer + "\n" + string.Join("\n", Enumerable.Range(1, 24)
+            .Select(i => $"常见搭配｜第 {i} 条补充说明：温度、语气和搭配随上下文而变化。"));
+        foreach (int delay in new[] { 0, 35, 125 })
+        {
+            for (int i = 0; i < 8; i++)
+            {
+                var answer = i % 2 == 0 ? longAnswer : CoffeeAnswer;
+                mock.StudyReply = (_, _) => Task.FromResult(answer);
+                mock.ChunkDelay = delay;
+                mock.StudyChunks = [answer[..5], answer[5..(answer.IndexOf('\n') + 1)],
+                        answer[(answer.IndexOf('\n') + 1)..answer.IndexOf("本句用法")],
+                        answer[answer.IndexOf("本句用法")..]];
+                main.OnShortcut(() => target);
+                var panel = main.Reading!;
+                var view = panel.Explanation;
+                if (delay == 125)
+                {
+                    await Until(() => view.Translation.IsVisible, "streamed translation");
+                    Require(panel.Cancel.IsVisible && !panel.Copy.IsVisible && !panel.Original.IsVisible &&
+                        panel.Activity.IsVisible, "Missing footer during streaming");
+                }
+                await Until(() => main.CopyNotes.IsEnabled, "stream finish");
+                await panel.Dispatcher.InvokeAsync(panel.UpdateLayout, DispatcherPriority.ApplicationIdle);
+                var edge = panel.Top + panel.ActualHeight;
+                int movements = 0;
+                panel.SizeChanged += (_, _) => movements++;
+                panel.LocationChanged += (_, _) => movements++;
+                await Task.Delay(300);
+                Require(movements == 0 && panel.Top + panel.ActualHeight == edge, "Unstable first opening after completion");
+                var scroll = view.DetailScroll!;
+                if (i % 2 == 0)
+                {
+                    Require(scroll.ScrollableHeight > 0 && Math.Abs(panel.Height -
+                        ReadingWindow.ReadingHeight(5000, Overlay.WorkArea(panel).Height - 16)) < 1, "Long card cap");
+                    var before = view.Pages.TranslatePoint(new Point(), panel);
+                    main.HandleShortcut(Key.PageDown, ModifierKeys.None);
+                    await Until(() => scroll.VerticalOffset > 0, "panel page down");
+                    Require(view.Pages.TranslatePoint(new Point(), panel) == before && view.Translation.IsVisible,
+                        "Panel overview moved with details");
+                    if (delay == 0 && i == 0) await Inspect(panel, view, directory, "Panel-long");
+                    Page(view, 2);
+                    await Until(() => scroll.VerticalOffset == 0 && panel.ActualHeight < edge - panel.Top, "short page did not reset");
+                    Page(view, 0);
+                    await Until(() => panel.Top + panel.ActualHeight == edge, "long page did not recover");
+                    if (i == 0)
+                    {
+                        panel.Height = panel.FitContent(panel.Width, 300);
+                        await panel.Dispatcher.InvokeAsync(panel.UpdateLayout, DispatcherPriority.ApplicationIdle);
+                        Require(panel.Height <= 234 && scroll.ScrollableHeight > 0 && !view.Layout.Children.Contains(view.Overview)
+                            && panel.Footer.TranslatePoint(new Point(0, panel.Footer.ActualHeight), panel).Y <= panel.ActualHeight,
+                            "Small work area hid actions");
+                    }
+                }
+                else Require(scroll.ScrollableHeight < 2 || panel.Height >=
+                    ReadingWindow.ReadingHeight(5000, Overlay.WorkArea(panel).Height - 16) - 1, "Short panel clipped");
+                main.HandleShortcut(Key.Escape, ModifierKeys.None);
+            }
+        }
+        Require(mock.Requests.Count == requests + 24, "Page switches submitted another study");
+        Console.WriteLine("PASS 24 fresh WPF panel streams (0/35/125 ms chunks), stable edge, pinned controls, scroll reset and small area");
     }
 }

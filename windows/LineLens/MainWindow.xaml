@@ -88,8 +88,7 @@
         </Border>
         <ScrollViewer x:Name="Page" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       Focusable="False">
-            <StackPanel x:Name="PageContent" Margin="20,16,20,10">
-            <StackPanel x:Name="Editor">
+            <StackPanel Margin="20,16,20,10">
                 <DockPanel>
                     <TextBlock Text="英文台词" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
                     <Button x:Name="ModelButton" Style="{StaticResource Link}" Click="Configure"
@@ -206,7 +205,6 @@
                     <TextBlock x:Name="GuideText"
                                TextWrapping="Wrap" LineHeight="23" Foreground="{StaticResource Secondary}" Margin="0,16,0,0"/>
                 </StackPanel>
-            </StackPanel>
                 <local:StudyView x:Name="Answer" Visibility="Collapsed"/>
             </StackPanel>
         </ScrollViewer>

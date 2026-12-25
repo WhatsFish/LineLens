@@ -151,8 +151,7 @@ internal static class WordCheck
         double readingHeight = page.ViewportHeight - main.Answer.TranslatePoint(new Point(), page).Y;
         Console.WriteLine($"{name}: {main.ActualWidth}x{main.ActualHeight}, reading height {readingHeight:F0}, page height {page.ExtentHeight:F0}");
         if (directory != null) await Program.ScreenshotAsync(main, Path.Combine(directory, name + ".png"));
-        var scroll = main.Answer.Scroll;
-        Require(readingHeight >= 175 && page.ScrollableWidth == 0 && scroll.ExtentWidth <= scroll.ViewportWidth + 2,
+        Require(readingHeight >= 175 && page.ScrollableWidth == 0 && main.Answer.DetailScroll == null,
             "Reading pane clipped or too short");
         foreach (var button in new[] { main.Lookup, main.Study, main.CopyNotes, main.SourceButton })
         {
@@ -160,18 +159,18 @@ internal static class WordCheck
             Require(button.IsVisible && button.IsEnabled && pos.X >= 0 && pos.X + button.ActualWidth <= main.ActualWidth,
                 $"Control clipped: {button.Name}");
         }
-        scroll.ScrollToBottom();
+        page.ScrollToBottom();
         await main.Dispatcher.InvokeAsync(main.UpdateLayout, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         Require(main.Answer.TranslatePoint(new Point(0, main.Answer.ActualHeight), page).Y <= page.ViewportHeight + 2 &&
-            scroll.VerticalOffset >= scroll.ScrollableHeight - 2, "Last section unreachable");
-        if (scroll.ScrollableHeight > 0)
+            page.VerticalOffset >= page.ScrollableHeight - 2, "Last section unreachable");
+        if (page.ScrollableHeight > 0)
         {
             var host = main.Answer.Sections.Children.OfType<TextBox>().Last();
             host.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, 120) { RoutedEvent = Mouse.MouseWheelEvent });
             await main.Dispatcher.InvokeAsync(main.UpdateLayout, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-            Require(scroll.VerticalOffset < scroll.ScrollableHeight, "The answer swallowed the page scroll");
+            Require(page.VerticalOffset < page.ScrollableHeight, "The answer swallowed the page scroll");
         }
-        scroll.ScrollToTop();
+        page.ScrollToTop();
     }
 
     private static void Require(bool condition, string reason)
