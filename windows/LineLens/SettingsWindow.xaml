@@ -18,8 +18,19 @@
             <Setter Property="Padding" Value="12,7"/>
         </Style>
     </Window.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="24,20">
-        <TextBlock Text="模型服务" FontSize="19" FontWeight="SemiBold" Margin="0,0,0,10"/>
+        <DockPanel Margin="0,0,0,10">
+            <Button x:Name="Diagnostics" Content="性能诊断" DockPanel.Dock="Right" Click="ToggleDiagnostics"/>
+            <TextBlock x:Name="SectionTitle" Text="模型服务" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        </DockPanel>
+        <TextBlock x:Name="Build" Foreground="#456460" FontSize="12" Margin="0,0,0,12"/>
+        <StackPanel x:Name="Report" Visibility="Collapsed">
+            <TextBlock TextWrapping="Wrap" LineHeight="22" Foreground="#456460"
+                       Text="最近 10 次操作，仅在内存中保留。自发起操作计时，截图精读含取帧与识别；不含屏幕绘制。缓存复用不发请求。"/>
+            <TextBlock x:Name="Entries" TextWrapping="Wrap" LineHeight="22" Margin="0,12,0,0"/>
+        </StackPanel>
+        <StackPanel x:Name="Configuration">
         <ComboBox x:Name="Service" AutomationProperties.Name="服务商">
             <ComboBoxItem Content="OpenAI"/>
             <ComboBoxItem Content="DeepSeek"/>
@@ -51,5 +62,7 @@
             <Button DockPanel.Dock="Right" Content="取消" IsCancel="True" Margin="0,0,8,0"/>
             <Button Content="清除配置" Click="Forget" HorizontalAlignment="Left"/>
         </DockPanel>
+        </StackPanel>
     </StackPanel>
+    </ScrollViewer>
 </Window>

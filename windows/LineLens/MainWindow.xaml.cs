@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     private bool configuring;
     private bool quitting;
     internal TrayIcon? Tray { get; private set; }
+    internal StudyTimings Timings { get; } = new();
 
     [STAThread]
     public static void Main() => new Application { ShutdownMode = ShutdownMode.OnMainWindowClose }.Run(new MainWindow());
@@ -274,7 +275,7 @@ public partial class MainWindow : Window
         configuring = true;
         try
         {
-            var dialog = new SettingsWindow(store, settings, models) { Owner = this };
+            var dialog = new SettingsWindow(store, settings, models, Timings) { Owner = this };
             if (dialog.ShowDialog() != true) return;
             Follow.Learning.Disable();
             FollowPanel?.DismissConsent();
@@ -501,6 +502,7 @@ public partial class MainWindow : Window
         var previous = operation;
         operation = null;
         previous.Cancel();
+        Timings.Finish("已取消");
         studySession?.Interrupt();
         DisplayCard();
         SetBusy(false);
@@ -526,6 +528,8 @@ public partial class MainWindow : Window
         using var current = new CancellationTokenSource();
         var token = current.Token;
         var service = settings;
+        request ??= new();
+        if (study && service != null) Timings.Begin(request, target != null, service.Chat);
         if (target != null)
         {
             ClearContext();
@@ -536,7 +540,6 @@ public partial class MainWindow : Window
         CopyStatus.Text = "";
         selectedPage = "";
         SetBusy(true);
-        request ??= new();
         string stage = "本地识别英文字幕";
         try
         {
@@ -568,10 +571,12 @@ public partial class MainWindow : Window
             bool reused = await studySession.LoadAsync(request, token, card =>
             {
                 if (operation != current || token.IsCancellationRequested) return;
+                Timings.Observe(request, card);
                 DisplayCard();
                 if (card != null) Notice(request.Word.Length > 0 ? "正在补充词条…" : "正在生成讲解…");
             });
             token.ThrowIfCancellationRequested();
+            Timings.Finish(reused ? "缓存复用" : "完成", reused);
             Notice(reused ? "已复用本句讲解 · 未重新发送" : $"{stage}完成", showOnHome: false);
         }
         catch (Exception ex) when (ex is OperationCanceledException or COMException or Win32Exception
@@ -579,6 +584,7 @@ public partial class MainWindow : Window
                                    or ArgumentException or TimeoutException or StudyException)
         {
             if (operation != current || token.IsCancellationRequested) return;
+            Timings.Finish("失败");
             studySession?.Interrupt();
             ShowError(ex switch
             {

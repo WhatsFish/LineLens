@@ -9,7 +9,7 @@
     <Window.Resources>
         <ResourceDictionary Source="Overlay.xaml"/>
     </Window.Resources>
-    <Border Style="{StaticResource Surface}">
+    <Border x:Name="Surface" Style="{StaticResource Surface}">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -33,7 +33,7 @@
                            Background="Transparent" Foreground="{StaticResource Mint}" Padding="0,4"
                            Cursor="SizeAll" MouseLeftButtonDown="MoveCard"/>
             </DockPanel>
-            <Grid Grid.Row="1" Margin="0,7" ClipToBounds="True">
+            <Grid x:Name="ContentArea" Grid.Row="1" Margin="0,7" ClipToBounds="True">
                 <TextBlock x:Name="Original" FontSize="17" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
                            VerticalAlignment="Center" LineHeight="22" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                 <local:StudyView x:Name="Explanation" Visibility="Collapsed" Foreground="{StaticResource Ink}"/>
@@ -41,7 +41,7 @@
             <TextBlock Grid.Row="2" x:Name="Activity" FontSize="12" TextTrimming="CharacterEllipsis"
                        TextWrapping="Wrap" MaxHeight="36" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                        AutomationProperties.LiveSetting="Polite" Margin="0,0,0,7"/>
-            <DockPanel Grid.Row="3" LastChildFill="False">
+            <DockPanel x:Name="Footer" Grid.Row="3" LastChildFill="False">
                 <Button DockPanel.Dock="Right" Content="收起  Esc" x:Name="Dismiss" Padding="8,5" ToolTip="返回视频"/>
                 <Button x:Name="Cancel" Content="取消" Padding="10,5" Margin="0,0,6,0"/>
                 <Button x:Name="Retry" Content="重试" Padding="10,5" Margin="0,0,6,0" Visibility="Collapsed"/>

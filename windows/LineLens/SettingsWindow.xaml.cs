@@ -9,9 +9,12 @@ public partial class SettingsWindow : Window
     internal string[] Models { get; private set; } = [];
     private CancellationTokenSource? refresh;
 
-    internal SettingsWindow(SettingsStore store, ModelSettings? current, string[]? models = null)
+    internal SettingsWindow(SettingsStore store, ModelSettings? current, string[]? models = null, StudyTimings? timings = null)
     {
         InitializeComponent();
+        MaxHeight = SystemParameters.WorkArea.Height - 20;
+        Build.Text = $"LineLens · Windows · 构建 {typeof(SettingsWindow).Module.ModuleVersionId.ToString("N")[..10]}";
+        Entries.Text = timings?.Entries.Count > 0 ? string.Join("\n\n", timings.Entries) : "还没有精读或查词记录。";
         this.store = store;
         Closed += (_, _) => refresh?.Cancel();
         Address.TextChanged += (_, _) =>
@@ -40,6 +43,16 @@ public partial class SettingsWindow : Window
             Model.ItemsSource = Models = models ?? [];
             Model.Text = current.Model;
         }
+
+    }
+
+    private void ToggleDiagnostics(object sender, RoutedEventArgs e)
+    {
+        bool show = Report.Visibility != Visibility.Visible;
+        Configuration.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+        Report.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        SectionTitle.Text = show ? "性能诊断" : "模型服务";
+        Diagnostics.Content = show ? "返回设置" : "性能诊断";
     }
 
     private void ResetModels()

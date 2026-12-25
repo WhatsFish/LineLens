@@ -35,6 +35,9 @@ internal static class CardCheck
 
     public static void CheckRules()
     {
+        Require(ReadingWindow.ReadingHeight(489.3, 830) == 490 && ReadingWindow.ReadingHeight(1300, 800) == 624 &&
+            ReadingWindow.ReadingHeight(1300, 1600) == 760 && ReadingWindow.ReadingHeight(50, 300) == 234,
+            "Panel height, rounding or small work area");
         const string settlement = "They reached an amicable settlement.";
         const string reply = """
             他们友好地达成和解。

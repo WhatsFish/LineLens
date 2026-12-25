@@ -33,7 +33,7 @@ internal static class TrayCheck
         if (!condition) throw new InvalidOperationException(reason);
     }
 
-    public static async Task RunAsync()
+    public static async Task RunAsync(bool registerShortcut = true)
     {
         await using var mock = new MockTutor();
         await mock.StartAsync();
@@ -57,7 +57,7 @@ internal static class TrayCheck
             Require(menu.Length == 2, "Tray menu actions");
             const char f24 = (char)0x87;
             var source = Program.Target(video);
-            main.BindStudyShortcut(f24, true, () => source);
+            if (registerShortcut) main.BindStudyShortcut(f24, true, () => source);
             const string edit = "Keep this sentence.";
             main.Result.Text = edit;
             void Hide()
@@ -89,27 +89,27 @@ internal static class TrayCheck
             bool ownsForeground = VideoWindow.GetForegroundWindow() == source.Handle;
             Hide();
             // Dispatch only to this fixture's registered HWND. No key input is synthesized.
-            SendMessage(hwnd, 0x0312, f24, (f24 << 16) | 7);
-            await Until(() => Answer(main).Contains("我们决定"), "shortcut study after hiding");
+            if (registerShortcut) SendMessage(hwnd, 0x0312, f24, (f24 << 16) | 7);
+            else main.OnShortcut(() => source);
+            await Until(() => mock.Lines.Count == 1, "shortcut study after hiding");
             var card = main.Reading ?? throw new InvalidOperationException("Missing reading card");
             await Task.Delay(300);
             double top = card.Top, left = card.Left, height = card.Height;
-            Require(card.Original.IsVisible && !card.Explanation.IsVisible && card.Cancel.IsVisible &&
+            Require(card.Original.IsVisible && !card.Explanation.IsVisible && Answer(main).Length == 0 && card.Cancel.IsVisible &&
                 !main.IsVisible && card.IsActive, "Partial translation opened the full editor or expanded too soon");
             var heights = new List<double>();
             card.SizeChanged += (_, e) => heights.Add(e.NewSize.Height);
             mock.RevealTranslation.SetResult();
             await Until(() => card.Explanation.IsVisible, "first usable translation");
             await Task.Delay(450);
-            double middle = (height + card.ActualHeight) / 2;
-            double intermediate = heights.Where(h => h > height + 3 && h < card.ActualHeight - 3)
-                .OrderBy(h => Math.Abs(h - middle)).FirstOrDefault();
-            Require(Math.Abs(card.ActualHeight - 376) < 1 && (intermediate != 0) == SystemParameters.ClientAreaAnimation,
-                $"Frame animation did not follow system motion preference: {height} -> {string.Join(", ", heights)}");
+            Require(card.ActualHeight > height && heights.Distinct().Count() == 1,
+                $"Unstable first translation: {height} -> {string.Join(", ", heights)}");
             Require(card.Top == top && card.Left == left && !card.Copy.IsVisible && card.Cancel.IsVisible &&
                 Answer(main).Contains("今天就到这里。"), "Streaming expansion lost the anchor or exposed incomplete notes");
             mock.ContinueStream.SetResult();
             await Until(() => card.Copy.IsVisible, "completed reading");
+            await card.Dispatcher.InvokeAsync(card.UpdateLayout, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            double finished = card.ActualHeight;
             heights.Clear();
             await Task.Delay(280);
             Require(heights.Count == 0, "Final answer restarted the same expansion");
@@ -117,19 +117,19 @@ internal static class TrayCheck
             await Task.Delay(80);
             card.ShowAnswer(true);
             await Task.Delay(300);
-            Require(Math.Abs(card.ActualHeight - 376) < 1, "Interrupted resize landed at a stale destination");
+            Require(Math.Abs(card.ActualHeight - finished) < 1, "Interrupted resize landed at a stale destination");
             card.AllowMotion = false;
             card.ShowAnswer(false);
-            card.UpdateLayout();
+            await card.Dispatcher.InvokeAsync(card.UpdateLayout, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             Require(card.Height == 216, "Reduced motion still interpolated collapse");
             var area = Overlay.WorkArea(card);
             card.Top = area.Bottom - card.Height;
             card.ShowAnswer(true);
-            card.UpdateLayout();
-            Require(card.Height == 376 && card.Top + card.Height <= area.Bottom &&
+            await card.Dispatcher.InvokeAsync(card.UpdateLayout, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            Require(Math.Abs(card.Height - finished) < 1 && card.Top + card.Height <= area.Bottom &&
                 card.Explanation.Opacity == 1 && !card.Explanation.HasAnimatedProperties,
                 "Reduced motion left an animation active or went off-screen");
-            Console.WriteLine($"PASS WPF height: {height:F0} -> {intermediate:F0} -> {card.ActualHeight:F0} DIP; rapid reversal, reduced motion and work area");
+            Console.WriteLine($"PASS WPF height: {height:F0} -> {card.ActualHeight:F0} DIP; rapid reversal, reduced motion and work area");
             Require(card.IsActive && mock.Lines.Single() == "We decided to call it a day." &&
                 HasPhrase(main), "Restored study did not activate");
             var answer = Answer(main);
@@ -165,7 +165,7 @@ internal static class TrayCheck
             Hide();
             await mock.Aborted.Task.WaitAsync(TimeSpan.FromSeconds(3));
             Require(main.Result.Text == "Wait." && !main.CopyNotes.IsEnabled, "Close did not cancel cleanly");
-            Console.WriteLine("PASS registered shortcut -> anchored card, first streamed meaning, full view, hidden follow teardown, cancel");
+            Console.WriteLine("PASS shortcut handler -> anchored card, first streamed meaning, full view, hidden follow teardown, cancel");
             main.OnFollowShortcut(source);
             await Until(() => main.Follow.History.Current != null, "follow from tray");
             Require(main.FollowPanel?.IsVisible == true, "Follow must not run invisibly");
@@ -173,8 +173,9 @@ internal static class TrayCheck
             await Until(() => !IconPresent() && !Application.Current.Windows.Cast<Window>().Contains(main), "tray quit");
             await main.Follow.Completion.WaitAsync(TimeSpan.FromSeconds(3));
             Require(!main.Follow.Live && main.FollowPanel == null, "Tray quit left capture running");
-            using var released = new StudyShortcut((HwndSource)PresentationSource.FromVisual(video), f24, () => { }, true);
-            Console.WriteLine("PASS quit from hidden state, shell icon removed, registration reacquired");
+            using var released = registerShortcut ? new StudyShortcut((HwndSource)PresentationSource.FromVisual(video), f24, () => { }, true) : null;
+            Console.WriteLine("PASS quit from hidden state, shell icon removed; " +
+                (registerShortcut ? "registration reacquired" : "no global registration"));
         }
         finally
         {

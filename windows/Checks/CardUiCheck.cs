@@ -17,6 +17,12 @@ internal static class CardUiCheck
         await window.Dispatcher.InvokeAsync(window.UpdateLayout, DispatcherPriority.ApplicationIdle);
         Require(view.IsVisible && view.Scroll.ViewportHeight > 50 && view.Scroll.ScrollableWidth == 0 &&
             view.Translation.IsVisible, $"Clipped {name}: {view.ActualWidth} x {view.ActualHeight}, body {view.Scroll.ViewportHeight}");
+        if (window is ReadingWindow panel)
+        {
+            var cap = ReadingWindow.ReadingHeight(2000, Overlay.WorkArea(panel).Height - 16);
+            Require(panel.ActualHeight <= cap + 1 && (panel.ActualHeight >= cap - 1 || view.Scroll.ScrollableHeight < 2),
+                $"Incorrect height for {name}: {panel.ActualHeight} with {view.Scroll.ScrollableHeight} overflow below {cap}");
+        }
         foreach (var control in view.Choices.Children.Cast<Button>().Concat(view.Pages.Children.Cast<Button>()).Where(b => b.IsVisible))
         {
             var at = control.TranslatePoint(new Point(), window);
@@ -129,6 +135,16 @@ internal static class CardUiCheck
             Page(compact, 1);
             Click(panel.Full);
             Require(main.Reading == null && Answer(main).Contains("派生词") && mock.Requests.Count == 10, "Lost page on full view");
+            var report = new SettingsWindow(store, null, timings: main.Timings);
+            report.Show();
+            Click(report.Diagnostics);
+            var entries = report.Entries.Text;
+            Require(main.Timings.Entries.Count == 10 && report.Report.IsVisible && report.Build.Text.Contains("构建") &&
+                new[] { "首译", "首个重点", "首段详解", "切换重点", "缓存复用", "已取消", "截图精读" }.All(entries.Contains) &&
+                !new[] { "coffee", "lukewarm", mock.Address, mock.Key, "派生词" }.Any(entries.Contains),
+                "Missing or sensitive timing fields");
+            if (directory != null) await Program.ScreenshotAsync(report, Path.Combine(directory, "Timing.png"));
+            report.Close();
             Console.WriteLine("PASS owned sample OCR, shared panel and home state, overflow, Esc and cached return");
         }
         finally
