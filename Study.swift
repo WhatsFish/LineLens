@@ -17,7 +17,10 @@ struct StudyView: View {
         scheme == .dark ? Color(red: 0.37, green: 0.87, blue: 0.78) : Color(red: 0.02, green: 0.43, blue: 0.41)
     }
     var body: some View {
-        if compact { readingCard.tint(accent) } else { home }
+        Group {
+            if compact { readingCard.tint(accent) } else { home }
+        }
+        .onChange(of: state.displayedTopic?.id) { _, _ in page = "释义与用法" }
     }
     @ViewBuilder private var lookup: some View {
         let words = LookupWords.candidates(in: state.line)
@@ -43,7 +46,9 @@ struct StudyView: View {
                         if !selected || state.needsRetry { state.choose(topic) }
                     } label: {
                         HStack(spacing: 5) {
-                            Circle().fill(topicColor(topic.kind)).frame(width: 6, height: 6)
+                            Text(topic.kind).font(.system(size: 10, weight: .medium))
+                                .padding(.horizontal, 4).padding(.vertical, 2).fixedSize()
+                                .background(topicColor(topic.kind).opacity(0.2), in: RoundedRectangle(cornerRadius: 4))
                             Text(topic.expression).font(.system(size: 13, weight: selected ? .semibold : .regular))
                                 .lineLimit(2).minimumScaleFactor(0.88).multilineTextAlignment(.leading)
                         }.padding(.horizontal, 8).padding(.vertical, 3).frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
@@ -65,23 +70,46 @@ struct StudyView: View {
         }
     }
 
+    @State private var page = "释义与用法"
+
+    private func pageTitle(_ section: LearningCard.Section) -> String {
+        switch section.title {
+        case "词形变化", "派生词", "词源": return "词形与词源"
+        case "近义词辨析", "例句", "搭配与例句": return "辨析与例句"
+        default: return "释义与用法"
+        }
+    }
+
     @ViewBuilder private func detail(_ card: LearningCard) -> some View {
         if let topic = state.displayedTopic {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(topic.expression).font(.system(size: 21, weight: .semibold, design: .serif))
-                Text(topic.meaning).font(.system(size: 17, weight: .semibold))
-                ForEach(card.sections.filter { $0.title == "音标与词性" }) { section in
-                    Text(section.rows.joined(separator: "  ")).foregroundStyle(.secondary)
+            let sections = card.sections.filter { $0.title != "音标与词性" && !$0.rows.isEmpty }
+            let pages = ["释义与用法", "词形与词源", "辨析与例句"].filter { name in
+                sections.contains { pageTitle($0) == name }
+            }
+            let selected = pages.contains(page) ? page : (pages.first ?? "释义与用法")
+            VStack(alignment: .leading, spacing: 7) {
+                let term = Text(topic.expression).font(.system(size: 20, weight: .semibold, design: .serif))
+                Text("\(term)  \(topic.meaning)").font(.system(size: 16, weight: .semibold))
+                    .lineSpacing(3).textSelection(.enabled)
+                if let form = card.sections.first(where: { $0.title == "音标与词性" }) {
+                    Text(form.rows.joined(separator: "  ")).foregroundStyle(.secondary).textSelection(.enabled)
                 }
-                ForEach(card.sections.filter { $0.title != "音标与词性" && !$0.rows.isEmpty }) { section in
-                    if ["核心含义", "本句用法", "常见搭配", "关键结构"].contains(section.title) {
-                        Text(section.title).font(.headline).foregroundStyle(accent).padding(.top, 4)
-                        rows(section)
-                    } else {
-                        DisclosureGroup(section.title) { rows(section) }.padding(.vertical, 3)
-                    }
+                if pages.count > 1 && topic.kind == "词汇" {
+                    Picker("词汇详情", selection: Binding(get: { selected }, set: { page = $0 })) {
+                        ForEach(pages, id: \.self) { name in Text(name).tag(name) }
+                    }.pickerStyle(.segmented).labelsHidden().controlSize(.small)
                 }
-            }.textSelection(.enabled).id(topic.id)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            let visible = sections.filter { topic.kind != "词汇" || pages.count <= 1 || pageTitle($0) == selected }
+            let content = VStack(alignment: .leading, spacing: 6) {
+                ForEach(visible.sorted { $0.title == "一句话记住" && $1.title != "一句话记住" }) { section in
+                    Text(section.title).font(.headline).foregroundStyle(accent).padding(.top, 4)
+                    rows(section)
+                }
+            }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            if compact {
+                ScrollView { content }.id(topic.id + selected)
+            } else { content }
         }
     }
 
@@ -103,9 +131,7 @@ struct StudyView: View {
                 }
             } else if let card = state.card {
                 overview(card)
-                ScrollView {
-                    detail(card).frame(maxWidth: .infinity, alignment: .leading)
-                }.id(state.displayedTopic?.id)
+                detail(card)
             } else {
                 ScrollView {
                     explanation.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 6)
@@ -233,7 +259,7 @@ struct StudyView: View {
                             lookup
                             Spacer()
                             if state.line.isEmpty {
-                                Button("试一句") { state.line = "His reluctance was palpable." }
+                                Button("试一句") { state.line = "I am asking you to take a few ounces of lukewarm coffee" }
                                     .buttonStyle(.plain).foregroundStyle(accent)
                             }
                         }

@@ -111,6 +111,35 @@ import Foundation
         precondition(lookup?.translation.isEmpty == true && lookup?.topics.first?.meaning == "友好的")
         print("PASS overlapping topics, streaming boundaries, language fallback and word mode")
 
+        let coffee = "I am asking you to take a few ounces of lukewarm coffee"
+        let multiple = """
+        我请你取几盎司微温的咖啡。
+        词汇｜lukewarm｜微温的
+        词汇｜ounces｜盎司
+        搭配｜take a few ounces｜取几盎司
+        搭配｜lukewarm coffee｜微温的咖啡
+        句式｜asking you to take｜请你拿
+        本句用法｜修饰 coffee。
+        词形变化｜形容词
+        派生词｜lukewarmness
+        词源｜luke + warm
+        近义词辨析｜warm 温暖的
+        一句话记住｜只有一点温度。
+        """
+        let coffeeCard = LearningCard.parse(multiple, source: coffee, streaming: false)
+        precondition(coffeeCard?.topics.map(\.expression) == ["lukewarm", "a few ounces of", "I am asking you to", "lukewarm coffee"])
+        precondition(coffeeCard?.sections.count == 6)
+        let minimal = "译文\n词汇｜lukewarm｜微温的\n本句用法｜形容咖啡。"
+        let rescued = LearningCard.parse(minimal, source: coffee, streaming: false)
+        precondition(rescued?.topics.map(\.kind) == ["词汇", "搭配", "句式"])
+        let entry = LearningCard.parse("lukewarm\n微温的\n本句用法\n修饰 coffee", source: coffee, streaming: false, word: true)
+        precondition(entry?.topics.count == 1)
+        let badForm = LearningCard.parse("lukewarm\n微温的\nadj.\n词形变化\n不可数，无复数", source: coffee, streaming: false, word: true)
+        precondition(badForm?.sections.map(\.title) == ["音标与词性"])
+        let idiom = LearningCard.parse("她退缩了。\n短语｜got cold feet｜临阵退缩\n词汇｜cold｜冷\n本句用法｜失去勇气", source: "She got cold feet.", streaming: false)
+        precondition(idiom?.topics.count == 1)
+        print("PASS measurement and request coverage, vocabulary sections, idioms and focused lookup")
+
         var api = Service(provider: .custom, address: "http://localhost:11434/v1", model: "sample", chat: true)
         precondition((try? api.url()) != nil)
         for address in ["http://example.com", "https://example.com/?key=test", "https://user@example.com"] {
