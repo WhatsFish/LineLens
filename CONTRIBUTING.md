@@ -1,8 +1,14 @@
 # 开发与发布
 
-## 本地检查
+macOS 客户端位于仓库根目录，Windows 客户端位于 `windows/`。提交时请说明涉及的平台、用户会看到的变化、复现步骤和验证结果。
 
-在 Apple 芯片 Mac 的项目根目录执行下方命令。提交前请说明用户会看到什么变化，并提供复现步骤和验证结果。
+## Windows 本地检查
+
+请参阅 [Windows 环境准备](windows/README.md#在另一台开发机上准备)、[复现检查](windows/README.md#复现检查) 和 [Windows 打包说明](windows/packaging/README.md)。
+
+## macOS 本地检查
+
+在 Apple 芯片 Mac 的项目根目录执行下方命令。
 
 | 命令 | 用途 |
 | --- | --- |
@@ -21,7 +27,7 @@
 
 修改 `scripts/Screenshots.swift` 的示例可重新拍摄。`docs/assets/study.png` 是 README 的折叠示例，`docs/assets/icon.png` 是共用图标。替换图标时同步更新 `Icon.swift` 和 `Icon.png`。所有公开图片请使用可分享的数据。
 
-## 发预览版
+## 发布 macOS 预览版
 
 1. 更新 `Info.plist` 中的版本号及递增的构建号，并在 `CHANGELOG.md` 顶部新增同版本的 `## x.y.z` 小节。公开发布说明直接取该小节，需写清安装包签名状态。
 2. 合并到 `main` 后，确认将要发布的提交和更新记录，运行 `python3 scripts/release.py` 预览正文。推送 `v*` 标签仍会自动运行 macOS CI，只有 `verify` 通过后才会发布预览版。
@@ -37,7 +43,7 @@ git push origin "v$version"
 
 `docs/` 合入主分支后由 Website 工作流部署到 GitHub Pages。项目启用 Issues，提供缺陷与建议模板。Dependabot 每月检查工作流依赖。
 
-## 正式分发与更新
+## macOS 正式分发与更新
 
 正式版由维护者在自己的 Mac 上签发。GitHub 的 `v*` 预览工作流始终独立，预览包不会写入更新清单。应用从 `docs/appcast.xml` 检查新版本。每次递增构建号，更新日志中明确标出该次分发状态。
 

@@ -7,19 +7,76 @@ import Foundation
         precondition(Reader.englishRow("感觉就像是从瓶底爬出来") == nil)
         precondition(Reader.englishRow("‡ž‡ùAJıðŁÆÎ1†4#ÉJ Doesn't help much.") == "Doesn't help much.")
         precondition(Reader.englishRow("tens ¿of thousands") == "tens of thousands")
+        for code in ["TIN6-518)", "TR6-518)", "RTS-94", "TING -51N", "TIG - 51N", "RTS -944", "ABC–123"] {
+            precondition(Reader.englishRow(code) == nil)
+        }
+        for dialogue in ["No!", "Call 911!", "We're on I-95.", "The plate is RTS-94.", "I'M 25."] {
+            precondition(Reader.englishRow(dialogue) == dialogue)
+        }
         print("PASS caption cleanup and lookup")
 
+        let heading = CGRect(x: 0.07, y: 0.22, width: 0.31, height: 0.03)
+        let band = Reader.webBand([(heading, "A conversation about technology")],
+                                  title: "(2) A conversation about technology - YouTube")
+        precondition(!band.contains(0.76) && !band.contains(0.19) && !band.contains(heading.midY))
+        let first = CGRect(x: 0.271, y: 0.318, width: 0.414, height: 0.028)
+        let second = CGRect(x: 0.270, y: 0.284, width: 0.202, height: 0.031)
+        precondition(band.contains(first.midY) && band.contains(second.midY))
+        precondition(Reader.leftAligned(first, second) && Reader.leftAligned(second, first))
+        precondition(!Reader.leftAligned(first, second.offsetBy(dx: 0.08, dy: 0)))
+        let clock = CGRect(x: 0.11, y: 0.24, width: 0.09, height: 0.02)
+        let controls = Reader.webBand([(clock, "5:53 / 30:59")], title: "")
+        precondition(!controls.contains(0.13) && controls.contains(0.33))
+        print("PASS web player bounds and left-aligned captions")
+
         let session = FollowSession()
+        precondition(session.expanded)
+        precondition(CaptionHint.local("Let's call it a day.") == "call it a day")
+        precondition(CaptionHint.local("Sleep deprivation.") == "deprivation")
+        precondition(CaptionHint.local("She was there.") == nil)
+        let stream = #"[{"quote":"call it a day","index":0,"kind":"短"#
+        precondition(CaptionHint.streamed(stream, in: "Let's call it a day.") == "call it a day")
+        precondition(CaptionHint.streamed(stream, in: "Another sentence") == nil)
         session.record("We decided to call")
         session.record("We decided to call it a day.")
         session.record("We decided to call it a day!")
         precondition(session.lines.count == 1 && session.latest?.text == "We decided to call it a day.")
+        precondition(session.latest?.hint == nil)
         session.record("")
         precondition(session.latest == nil && !session.lines[0].pending)
         session.record("I have been waiting for 12 days.")
         session.record("I have been waiting for 13 days.")
         precondition(session.lines.count == 3)
         print("PASS follow history, deduplication and opt-in")
+
+        let rolling = FollowSession()
+        rolling.record("factors, right? Whether it be chat or co-work or autopilot, it gives")
+        let utteranceID = rolling.latest?.id
+        rolling.record("co-work or autopilot, it gives you all the models, whether it be OpenAI,")
+        rolling.record("the models, whether it be OpenAI, • Claude, or us.")
+        precondition(rolling.latest?.id == utteranceID)
+        rolling.record("Claude, or us. * >> Right.")
+        rolling.record(">> Right. *>> And")
+        rolling.record(">> Right. *>> And")
+        rolling.record(">> And that's it.")
+        precondition(rolling.lines.map(\.text) == ["factors, right?",
+            "Whether it be chat or co-work or autopilot, it gives you all the models, whether it be OpenAI, Claude, or us.",
+            "Right.", "And that's it."])
+        let movie = FollowSession()
+        let start = Date()
+        movie.record("I called Dr. Smith", at: start)
+        movie.record("", at: start.addingTimeInterval(0.4))
+        movie.record("about the 3.5 million dollars. Did he reply?", at: start.addingTimeInterval(1))
+        movie.record("Not yet", at: start.addingTimeInterval(2))
+        movie.record("another scene", at: start.addingTimeInterval(8))
+        precondition(movie.lines.map(\.text) == ["I called Dr. Smith about the 3.5 million dollars.",
+            "Did he reply?", "Not yet", "another scene"])
+        let delayed = FollowSession()
+        delayed.record("I finally got home")
+        delayed.record("got home. Then I called Dr.")
+        delayed.record("Smith for help.")
+        precondition(delayed.lines.map(\.text) == ["I finally got home.", "Then I called Dr. Smith for help."])
+        print("PASS rolling caption overlap, speaker changes and movie sentence boundaries")
 
         let json = #"[{"index":0,"kind":"短语","quote":"call it a day","meaning":"收工"},{"index":1,"kind":"词汇","quote":"invented","meaning":"虚构"}]"#
         let points = try StudyPoint.parse(json, captions: session.lines)
