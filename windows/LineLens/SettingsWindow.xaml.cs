@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Windows;
 
 namespace LineLens;
@@ -13,7 +14,10 @@ public partial class SettingsWindow : Window
     {
         InitializeComponent();
         MaxHeight = SystemParameters.WorkArea.Height - 20;
-        Build.Text = $"LineLens · Windows · 构建 {typeof(SettingsWindow).Module.ModuleVersionId.ToString("N")[..10]}";
+        var assembly = typeof(SettingsWindow).Assembly;
+        var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+', 2);
+        var revision = version.Length == 2 ? version[1] : assembly.ManifestModule.ModuleVersionId.ToString("N");
+        Build.Text = $"LineLens · Windows {version[0]} · 构建 {revision[..Math.Min(10, revision.Length)]}";
         Entries.Text = timings?.Entries.Count > 0 ? string.Join("\n\n", timings.Entries) : "还没有精读或查词记录。";
         this.store = store;
         Closed += (_, _) => refresh?.Cancel();
@@ -43,7 +47,6 @@ public partial class SettingsWindow : Window
             Model.ItemsSource = Models = models ?? [];
             Model.Text = current.Model;
         }
-
     }
 
     private void ToggleDiagnostics(object sender, RoutedEventArgs e)

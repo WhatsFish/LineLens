@@ -19,10 +19,12 @@ NuGet access; add `-Offline` once the Windows reference and runtime packs are ca
 ```
 
 Each build publishes into a fresh directory, verifies the archive and replaces
-`windows\packaging\out\LineLens-win-x64-dev.zip` and its `.sha256` sidecar.
+`windows\packaging\out\LineLens-0.6.0-trial-win-x64.zip` and its `.sha256` sidecar.
+The project version determines the filename. Settings shows the version and the
+first ten characters of the source revision (or a module ID for source archives).
 Only use outputs from a successful run. Verification checks the digest, extracts
 into a new path with spaces, and checks the launcher, x64 host and CLR, WPF,
-WinRT, dependency files and notices against the expected layout. Run the verifier
+WinRT, application version, dependency files and notices against the expected layout. Run the verifier
 from the matching checkout. A checksum detects corruption, not publisher identity.
 
 Local offline builds produced identical ZIPs on repeat runs. The verifier rejected
