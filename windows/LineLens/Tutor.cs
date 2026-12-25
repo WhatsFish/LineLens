@@ -76,7 +76,7 @@ internal static class Tutor
         return focus.Length == 0 ? answer : WordLookup.Render(answer, focus, final: true)!;
     }
 
-    public static async Task<IReadOnlyList<StudyPoint>> ExtractAsync(ModelSettings settings,
+    public static async Task<(IReadOnlyList<StudyPoint> Points, IReadOnlySet<int> Unmatched)> ExtractAsync(ModelSettings settings,
         IReadOnlyList<string> captions, CancellationToken cancellation, Action<string>? preview = null)
     {
         if (captions.Count is < 1 or > 4 || captions.Any(string.IsNullOrWhiteSpace))
@@ -89,7 +89,8 @@ internal static class Tutor
         bool stream = settings.Provider == Provider.Magpie && !settings.Chat;
         var answer = await CompleteAsync(settings, input, cancellation, stream, preview);
         cancellation.ThrowIfCancellationRequested();
-        return StudyPoint.Parse(answer, captions);
+        var points = StudyPoint.Parse(answer, captions, out var unmatched);
+        return (points, unmatched);
     }
 
     private static async Task<string> CompleteAsync(ModelSettings settings, string input, CancellationToken cancellation,

@@ -199,7 +199,7 @@ internal sealed class LearningSession
                 retryBatch = batch;
                 var newest = batch[0];
                 foreach (var row in batch) submitted[row.Caption] = row.Source;
-                var points = await Tutor.ExtractAsync(settings, batch.Select(row => row.Source).ToArray(), token, partial =>
+                var (points, unmatched) = await Tutor.ExtractAsync(settings, batch.Select(row => row.Source).ToArray(), token, partial =>
                 {
                     if (worker != owner || token.IsCancellationRequested || newest.Caption.Text != newest.Source) return;
                     var hint = StudyPoint.StreamHint(partial, newest.Source);
@@ -214,6 +214,11 @@ internal sealed class LearningSession
                     string source = caption.Text;
                     if (!approved.Contains(caption) || submitted.GetValueOrDefault(caption) != source ||
                         !pending.Contains((caption, source))) continue;
+                    if (unmatched.Contains(i))
+                    {
+                        ungrounded.Add((caption, source));
+                        continue;
+                    }
                     var confirmed = points.Where(point => point.Index == i).ToArray();
                     if (row.Source != source)
                     {

@@ -65,7 +65,11 @@ internal sealed record StudyPoint(int Index, string Kind, string Quote, string M
         return match.Success ? match.Value : null;
     }
 
-    public static IReadOnlyList<StudyPoint> Parse(string response, IReadOnlyList<string> captions)
+    public static IReadOnlyList<StudyPoint> Parse(string response, IReadOnlyList<string> captions) =>
+        Parse(response, captions, out _);
+
+    public static IReadOnlyList<StudyPoint> Parse(string response, IReadOnlyList<string> captions,
+        out HashSet<int> unmatched)
     {
         var json = response.Trim();
         int start = json.IndexOf('\n');
@@ -78,7 +82,7 @@ internal sealed record StudyPoint(int Index, string Kind, string Quote, string M
             var rows = document.RootElement;
             if (rows.ValueKind != JsonValueKind.Array) throw new JsonException();
             var points = new List<StudyPoint>();
-            bool unmatched = false;
+            unmatched = [];
             foreach (var row in rows.EnumerateArray())
             {
                 if (row.ValueKind != JsonValueKind.Object ||
@@ -98,7 +102,7 @@ internal sealed record StudyPoint(int Index, string Kind, string Quote, string M
                 var match = Match(captions[index], quote);
                 if (!match.Success)
                 {
-                    unmatched = true;
+                    unmatched.Add(index);
                     continue;
                 }
                 var point = new StudyPoint(index, kind, match.Value, meaning);
@@ -108,9 +112,10 @@ internal sealed record StudyPoint(int Index, string Kind, string Quote, string M
             }
             if (rows.GetArrayLength() > 0 && points.Count == 0)
             {
-                if (unmatched) throw new UnmatchedQuoteException();
+                if (unmatched.Count != 0) throw new UnmatchedQuoteException();
                 throw new StudyException("提取结果格式不正确，未添加重点。");
             }
+            unmatched.ExceptWith(points.Select(point => point.Index));
             return points;
         }
         catch (JsonException) { throw new StudyException("提取格式异常，请重试。"); }

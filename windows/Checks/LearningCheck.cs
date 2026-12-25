@@ -81,7 +81,8 @@ internal static class LearningCheck
         })
         {
             var result = await Tutor.ExtractAsync(service, lines, default);
-            Require(result.Count == 2 && mock.Batches.TryDequeue(out var batch) && batch.SequenceEqual(lines),
+            Require(result.Points.Count == 2 && result.Unmatched.Count == 0 &&
+                mock.Batches.TryDequeue(out var batch) && batch.SequenceEqual(lines),
                 "Expected only the exact caption text array, never metadata or instructions");
         }
         Require(mock.Lines.IsEmpty && mock.Lookups.IsEmpty && mock.CatalogRequests == 0, "Extraction must be separate from study");
@@ -195,6 +196,28 @@ internal static class LearningCheck
             mock.Batches.ElementAt(1).SequenceEqual(mock.Batches.First()) && mock.Batches.Last().Single() == history.Current!.Text,
             "Manual retry did not resolve the failed batch ahead of newer captions");
         Console.WriteLine("PASS unmatched quotes pause with exact pending rows, no automatic resend, retry then drain");
+
+        learning.Reset();
+        mock.Batches.Clear();
+        var barrier = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        mock.Extract = (_, _) => mock.Batches.Count == 1 ? barrier.Task : Task.FromResult("""
+            [{"index":0,"kind":"短语","quote":"pick up","meaning":"取回"},
+             {"index":1,"kind":"词汇","quote":"absent","meaning":"缺席"}]
+            """);
+        learning.Enable(model, history.Current);
+        await StudyCheck.Until(() => mock.Batches.Count == 1, "delayed first request");
+        Frame("I left the brushes outside.");
+        Frame("Let's pick up the paint.");
+        barrier.SetResult("[]");
+        await learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+        Require(learning.Unmatched && learning.PendingCount == 1 && learning.Review.Single().Point.Quote == "pick up" &&
+            mock.Batches.Count == 2, "A mixed response must retain its valid rows and pause only unresolved rows");
+        mock.Extract = (_, _) => Task.FromResult("[]");
+        learning.Retry();
+        await learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+        Require(mock.Batches.Count == 3 && mock.Batches.Last().Single() == "I left the brushes outside." &&
+            learning.PendingCount == 0 && learning.Review.Count == 1, "Retry billed a confirmed row again");
+        Console.WriteLine("PASS mixed grounded and unmatched results: only the unresolved sentence retried");
 
         foreach (var (original, revised, quote, valid) in new[]
         {
