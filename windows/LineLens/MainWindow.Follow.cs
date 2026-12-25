@@ -158,7 +158,7 @@ public partial class MainWindow
         ContextCount.Text = $"已结合前 {count} 句";
         if (Follow.Learning.Enabled)
         {
-            Privacy.Text = Follow.Live ? "AI 学习提取已开启，新句和修正会发送，可能逐句计费。点读另附最多 8 句前文。"
+            Privacy.Text = Follow.Live ? "AI 学习提取按句发送新句和修正。点读、切换重点或查词另附最多 8 句前文，可能收费。"
                 : "正在整理学习小结，待处理的台词可能继续发送并计费。";
             return;
         }

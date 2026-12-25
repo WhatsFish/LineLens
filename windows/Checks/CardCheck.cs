@@ -59,7 +59,14 @@ internal static class CardCheck
             StudyCard.Parse("翻译\n词汇｜amicable｜友好", settlement) == null, "Invalid first topic or missing details");
         Require(StudyCard.Parse("词汇｜settlement｜和解\n本句用法｜错挂", settlement, target: card.Selected) == null &&
             StudyCard.Parse("本句用法｜settlement｜错挂", settlement, target: card.Selected) == null &&
+            StudyCard.Parse("本句用法｜invented｜错挂", settlement, target: card.Selected) == null &&
+            StudyCard.Parse("词汇｜invented｜虚构\n词汇｜amicable｜友好\n本句用法｜错挂", settlement) == null &&
             StudyCard.Parse("未按要求回答", settlement, target: card.Selected) == null, "Mismatched detail");
+        var legacy = StudyCard.Parse("他们和解了。\n重点词汇｜amicable｜友好的\n本句用法\n修饰 settlement。", settlement);
+        Require(legacy is { Translation: "他们和解了。", Selected: null } && legacy.Notes(settlement).Contains("修饰 settlement。"),
+            "Legacy translation lost");
+        Check(settlement, "译文\n搭配｜amicable settlement｜和解\n词汇｜amicable｜友好的\n词汇｜amicable｜友好的\n本句用法｜修饰 settlement。",
+            "amicable", "amicable settlement");
         Check(Coffee, CoffeeAnswer, "lukewarm", "a few ounces of", "I am asking you to", "lukewarm coffee");
         Check(Coffee, "译文\n词汇｜lukewarm｜微温的\n本句用法｜形容咖啡。", "lukewarm", "a few ounces of", "I am asking you to");
         var corrected = Check(Coffee, "译文\n搭配｜a few ounces of｜几盎司\n搭配｜lukewarm｜微温的\n本句用法｜lukewarm｜修饰 coffee",

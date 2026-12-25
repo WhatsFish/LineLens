@@ -551,6 +551,7 @@ internal static class FollowCheck
             Click(button);
             await Until(() => main.CopyNotes.IsEnabled, "anchored history study");
             Require(mock.Lines.TryDequeue(out var sent) && sent == older.Text && mock.Lines.IsEmpty, "Studied the wrong row");
+            await CheckCardContext(main, mock, panel, lines[9]);
             mock.ExpectedPrevious = "";
             var scroll = Child<ScrollViewer>(panel.HistoryList) ?? throw new InvalidOperationException("Missing history scroll");
             scroll.ScrollToTop();
@@ -857,6 +858,43 @@ internal static class FollowCheck
         await session.Completion.WaitAsync(TimeSpan.FromSeconds(2));
         Require(!session.Live && main.FollowPanel == null && mock.Lines.Count == requests + 1, "Background capture after app close");
         Console.WriteLine("PASS 133 rows, edited/unrelated context, title, hide, minimize, restore, target close, cancellation, restart, panel and app shutdown");
+    }
+
+    private static async Task CheckCardContext(MainWindow main, MockTutor mock, FollowWindow panel, Caption caption)
+    {
+        var preceding = main.Follow.History.Preceding(caption);
+        var snapshot = main.Follow.History.Context(caption);
+        var original = preceding[0].Text;
+        Require(preceding.Count == 8, "Expected eight earlier captions");
+        mock.Requests.Clear();
+        mock.StudyReply = (input, _) => Task.FromResult(input switch
+        {
+            { Focus: "train" } => """{"meaning":"列车","usage":"这里指交通工具。"}""",
+            { Expression: "Take the train" } => "本句用法｜乘火车。\n关键结构｜take + 交通工具",
+            _ => "乘火车去九号站台。\n词汇｜platform｜站台\n搭配｜Take the train｜乘火车\n本句用法｜这里指车站的站台。"
+        });
+        try
+        {
+            SelectHistory(panel, caption);
+            await Until(() => main.CopyNotes.IsEnabled, "structured history");
+            preceding[0].Improve("A later correction.");
+            var card = main.Reading!;
+            Click((Button)card.Explanation.Choices.Children[1]);
+            await Until(() => main.CopyNotes.IsEnabled, "history detail");
+            WordCheck.Choose(main, "train");
+            await Until(() => main.CopyNotes.IsEnabled, "history dictionary");
+            Click(card.Back);
+            SelectHistory(panel, caption);
+            Require(card.Explanation.Term.Text == "Take the train" && mock.Requests.Count == 3 &&
+                mock.Requests.All(input => input.Previous == snapshot && input.Line == caption.Text),
+                "Changed context, lost selection or resubmitted a historical card");
+            Console.WriteLine("PASS structured history, unchanged eight-line snapshot through correction, switch, lookup and return");
+        }
+        finally
+        {
+            preceding[0].Improve(original);
+            mock.StudyReply = null;
+        }
     }
 
     private static void SelectHistory(FollowWindow panel, Caption caption) => Click(HistoryButton(panel, caption));

@@ -338,7 +338,7 @@ internal static class StudyCheck
     internal static bool HasPhrase(MainWindow main) =>
         Answer(main).Contains("短语｜call it a day");
 
-    private static void Configure(MainWindow main, MockTutor mock)
+    internal static void Configure(MainWindow main, MockTutor mock)
     {
         main.Dispatcher.InvokeAsync(() =>
         {

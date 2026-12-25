@@ -33,7 +33,7 @@ internal sealed record StudyCard(string Translation, IReadOnlyList<StudyTopic> T
 
     public string Notes(string source)
     {
-        if (Selected == null) return source + "\n\n" + Plain;
+        if (Selected == null) return source + "\n\n" + (Translation.Length == 0 ? Plain : Translation + "\n" + Plain);
         var lines = new List<string> { Selected.Expression, Selected.Meaning };
         if (Translation.Length > 0) lines.Insert(0, Translation);
         foreach (var section in Sections)
@@ -63,7 +63,14 @@ internal sealed record StudyCard(string Translation, IReadOnlyList<StudyTopic> T
             topics.Add(new("词汇", word, lines[1]));
             start = 2;
         }
-        else translation = lines[start++];
+        else
+        {
+            translation = lines[start++];
+            if (TopicLine.IsMatch(translation)) return null;
+            if (!streaming && lines.Length > 1 && Regex.IsMatch(lines[1], @"^(重点词汇|谚语|语法|短语|语境)[｜|]") &&
+                !TopicLine.IsMatch(lines[1]))
+                return new(translation, [], null, [], string.Join('\n', lines.Skip(1)));
+        }
 
         string? title = word.Length == 0 ? null : "音标与词性";
         void Append(string value)
@@ -97,8 +104,10 @@ internal sealed record StudyCard(string Translation, IReadOnlyList<StudyTopic> T
                     if (topics.Count < 12) topics.Add(topic);
                     continue;
                 }
-                if (meaning == topics[repeated].Meaning || meaning.Length <= 20 && !Heading.IsMatch(meaning)) continue;
+                bool paragraph = meaning != topics[repeated].Meaning && (meaning.Length > 20 || Heading.IsMatch(meaning));
+                if (!paragraph && !(topic.Kind == "词汇" && topics[0].Kind != "词汇")) continue;
                 if (repeated != 0) (topics[0], topics[repeated]) = (topics[repeated], topics[0]);
+                if (!paragraph) continue;
                 text = meaning;
                 title = "本句用法";
             }
@@ -106,24 +115,32 @@ internal sealed record StudyCard(string Translation, IReadOnlyList<StudyTopic> T
             if (text.StartsWith("详解对象"))
             {
                 var owner = text[4..].Trim(' ', '：', ':', '｜', '|');
-                if (owner != topics[0].Expression && owner != topics[0].Label) return null;
+                int index = topics.FindIndex(t => owner == t.Expression || owner == t.Label);
+                if (index < 0 || index > 0 && sections.Count > 0) return null;
+                if (index > 0) (topics[0], topics[index]) = (topics[index], topics[0]);
                 continue;
             }
             var markers = Heading.Matches(text);
             if (markers.Count == 0 && text.IndexOfAny(['｜', '|']) >= 0) continue;
             if (title == null && target == null) title = "本句用法";
             int offset = 0;
-            foreach (Match marker in markers)
+            for (int i = 0; i < markers.Count; i++)
             {
+                var marker = markers[i];
                 Append(text[offset..marker.Index]);
                 var key = marker.Groups[1].Value;
                 title = Aliases.GetValueOrDefault(key, key);
                 offset = marker.Index + marker.Length;
-                if (title == "本句用法" && text[offset..].IndexOfAny(['｜', '|']) is int separator && separator > 0)
+                if (title != "本句用法") continue;
+                int end = i + 1 == markers.Count ? text.Length : markers[i + 1].Index;
+                int separator = text.AsSpan(offset, end - offset).IndexOfAny('｜', '|');
+                if (separator > 0)
                 {
                     var owner = text.Substring(offset, separator).Trim();
                     int index = topics.FindIndex(t => t.Expression.Equals(owner, StringComparison.OrdinalIgnoreCase) || t.Label == owner);
-                    if (index > 0 && sections.Count > 0 || index < 0 && StudyPoint.Match(source, owner).Success) return null;
+                    if (index > 0 && sections.Count > 0) return null;
+                    if (index < 0 && Regex.IsMatch(owner, @"^[A-Za-z'’ -]+$") &&
+                        !StudyPoint.Match(owner, topics[0].Expression).Success) return null;
                     if (index >= 0)
                     {
                         (topics[0], topics[index]) = (topics[index], topics[0]);

@@ -419,6 +419,7 @@ public partial class MainWindow : Window
         bool canRestore = studySession?.CanRestore == true;
         bool hasSentence = studySession?.HasSentence == true;
         Study.IsEnabled = idle && hasLine && !hasSentence;
+        Study.Content = studySession is { Retry: true, Request.IsSentence: true } ? "重试精读" : "精读整句";
         Study.Visibility = hasSentence ? Visibility.Collapsed : Visibility.Visible;
         Lookup.IsEnabled = idle && hasLine && WordLookup.Candidates(Result.Text).Any();
         Lookup.Visibility = Lookup.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
@@ -536,7 +537,7 @@ public partial class MainWindow : Window
         var service = settings;
         request ??= new();
         if (study && service != null) Timings.Begin(request, target != null, service.Chat);
-        if (target != null)
+        if (target != null && !study)
         {
             ClearContext();
             ClearAnswer();

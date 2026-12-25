@@ -127,5 +127,4 @@ public partial class MainWindow
         UpdateActions();
         RefreshReading();
     }
-
 }

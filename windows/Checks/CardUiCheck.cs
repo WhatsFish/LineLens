@@ -168,6 +168,14 @@ internal static class CardUiCheck
             Console.WriteLine("PASS owned sample OCR, shared panel and home state, overflow, Esc and cached return");
             await CheckLongHome(main, mock, directory);
             await CheckPanelStreams(main, mock, video, directory);
+            main.WindowState = WindowState.Normal;
+            int sent = mock.Requests.Count;
+            Configure(main, mock);
+            Require(main.Study.IsEnabled && !main.CopyNotes.IsEnabled && !home.IsVisible && mock.Requests.Count == sent,
+                "Switching service retained or submitted a study");
+            Click(main.Study);
+            await Until(() => main.CopyNotes.IsEnabled, "same line after service change");
+            Require(mock.Requests.Count == sent + 1 && mock.Requests.Last().Line == Coffee, "New service reused prior answer");
         }
         finally
         {
