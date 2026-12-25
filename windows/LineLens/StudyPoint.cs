@@ -14,6 +14,12 @@ internal sealed record StudyPoint(int Index, string Kind, string Quote, string M
         Regex.Match(source, @"(?<![\p{L}\d])" + Regex.Escape(quote) + @"(?![\p{L}\d]|['’]\p{L})",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    internal StudyPoint? Revalidate(string source)
+    {
+        var match = Match(source, Quote);
+        return match.Success ? new StudyPoint(Index, Kind, match.Value, Meaning) : null;
+    }
+
     public static string? LocalHint(string text)
     {
         var phrase = Regex.Match(text, @"\b(?:call it a day|out of the blue|take .{1,24} for granted|keep an eye on|come up with|put up with|get away with|as (?:if|though)|even though|in spite of|end up|turns? out|figure out|run into|look forward to|make sure|shut down|deal with|on behalf of|in particular)\b",

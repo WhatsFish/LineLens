@@ -196,6 +196,38 @@ internal static class LearningCheck
             "Manual retry did not resolve the failed batch ahead of newer captions");
         Console.WriteLine("PASS unmatched quotes pause with exact pending rows, no automatic resend, retry then drain");
 
+        foreach (var (original, revised, quote, valid) in new[]
+        {
+            ("We can call it a day", "We can call it a day.", "call it a day", true),
+            ("We can call it a day after-painting.", "We can call it a day after painting.", "call it a day", true),
+            ("We can call it a day after-painting.", "We can call it a day after painting.", "after-painting", false)
+        })
+        {
+            learning.Reset();
+            history.Clear();
+            mock.Batches.Clear();
+            var response = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            mock.Extract = (_, _) => response.Task;
+            Frame(original);
+            var caption = history.Current!;
+            learning.Enable(model, caption);
+            await StudyCheck.Until(() => mock.Batches.Count == 1, "delayed cosmetic revision");
+            Frame(revised);
+            Require(history.Current == caption && caption.Text == revised, "Expected an in-place cosmetic correction");
+            response.SetResult($$"""[{"quote":"{{quote}}","index":0,"kind":"短语","meaning":"结束工作"}]""");
+            await learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+            learning.Finish();
+            Require(mock.Batches.Count == 1 && !learning.Busy && caption.Display.Hint == null,
+                "A cosmetic edit triggered a paid resend or retained a provisional highlight");
+            if (valid)
+                Require(learning.End == ExtractionEnd.Completed && learning.Review.Single().Source == revised &&
+                    caption.Display.Points.Single().Quote == quote, "A grounded delayed quote was lost");
+            else
+                Require(learning.Unmatched && learning.PendingCount == 1 && learning.Review.Count == 0 &&
+                    caption.Display.Points.Count == 0, "An invalidated quote was accepted or silently discarded");
+        }
+        Console.WriteLine("PASS in-flight punctuation and hyphen revisions: exact quotes retained, invalid spans paused, no resend");
+
         foreach (var action in new[] { "disable", "pause", "reset", "cancel-finish" })
         {
             learning.Reset();
@@ -234,9 +266,9 @@ internal static class LearningCheck
         learning.Enable(model, null);
         Frame("Pending line 0.");
         await StudyCheck.Until(() => mock.Batches.Count == 1, "first delayed batch");
-        var revised = new Caption("An approved fragment", now);
-        learning.Observe(revised);
-        revised.Improve("Private earlier words. An approved fragment");
+        var fragment = new Caption("An approved fragment", now);
+        learning.Observe(fragment);
+        fragment.Improve("Private earlier words. An approved fragment");
         for (int i = 1; i < 25; i++) Frame($"Pending line {i}.");
         Require(mock.Batches.Count == 1, "Concurrent extraction");
         learning.Finish();

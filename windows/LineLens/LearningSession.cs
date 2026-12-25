@@ -117,9 +117,12 @@ internal sealed class LearningSession
                 CaptionHistory.SameWords(prior, current.Text))
             {
                 submitted[current] = current.Text;
+                int index = pending.IndexOf((current, prior));
+                if (index >= 0 && approved.Contains(current)) pending[index] = (current, current.Text);
                 for (int i = 0; i < results.Count; i++)
-                    if (results[i].Caption == current && StudyPoint.Match(current.Text, results[i].Point.Quote).Success)
-                        results[i] = results[i] with { Source = current.Text };
+                    if (results[i].Caption == current && results[i].Source == prior &&
+                        results[i].Point.Revalidate(current.Text) is { } point)
+                        results[i] = new ReviewItem(point, current, current.Text);
                 current.Highlight(null, results.Where(item => item.Caption == current && item.Source == current.Text)
                     .Select(item => item.Point).ToArray());
                 refresh = true;
@@ -189,7 +192,8 @@ internal sealed class LearningSession
                 // The latest row goes first. Fill spare slots from the oldest backlog to avoid starvation.
                 pending.RemoveAll(row => row.Caption.Text != row.Source);
                 if (pending.Count == 0) break;
-                var batch = retryBatch.Where(pending.Contains).ToArray();
+                var batch = retryBatch.Select(row => (row.Caption, Source: row.Caption.Text))
+                    .Where(pending.Contains).ToArray();
                 if (batch.Length == 0)
                     batch = pending.Take(Math.Min(3, pending.Count - 1)).Prepend(pending[^1]).ToArray();
                 retryBatch = batch;
@@ -202,15 +206,32 @@ internal sealed class LearningSession
                     if (hint != null && hint != newest.Caption.Display.Hint) newest.Caption.Highlight(hint);
                 });
                 token.ThrowIfCancellationRequested();
-                retryBatch = [];
+                var ungrounded = new List<(Caption Caption, string Source)>();
                 for (int i = 0; i < batch.Length; i++)
                 {
                     var row = batch[i];
-                    if (!pending.Remove(row) || row.Caption.Text != row.Source) continue;
+                    var caption = row.Caption;
+                    string source = caption.Text;
+                    if (!approved.Contains(caption) || submitted.GetValueOrDefault(caption) != source ||
+                        !pending.Contains((caption, source))) continue;
                     var confirmed = points.Where(point => point.Index == i).ToArray();
-                    row.Caption.Highlight(null, confirmed);
-                    results.AddRange(confirmed.Select(point => new ReviewItem(point, row.Caption, row.Source)));
+                    if (row.Source != source)
+                    {
+                        if (!CaptionHistory.SameWords(row.Source, source)) continue;
+                        var valid = confirmed.Select(point => point.Revalidate(source)).OfType<StudyPoint>().ToArray();
+                        if (confirmed.Length != 0 && valid.Length == 0)
+                        {
+                            ungrounded.Add((caption, source));
+                            continue;
+                        }
+                        confirmed = valid;
+                    }
+                    pending.Remove((caption, source));
+                    caption.Highlight(null, confirmed);
+                    results.AddRange(confirmed.Select(point => new ReviewItem(point, caption, source)));
                 }
+                retryBatch = ungrounded.ToArray();
+                if (retryBatch.Length != 0) throw new UnmatchedQuoteException();
                 Changed?.Invoke();
             }
             while (pending.Count > 0);
