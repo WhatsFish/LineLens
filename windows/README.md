@@ -5,11 +5,16 @@
 1. **只试本机识别**：点「本地取句」→「打开示例」，再点「本地取句」→「识别字幕」，应读出 **We decided to call it a day.**。也可用「本地取句」→「选择视频窗口」选定播放器或浏览器。即使已配置模型，「识别字幕」也不会发送文字。
 2. **启用精读**：已有设置会继续使用。首次启动会在后台查找本机 Magpie。「英文台词」右侧显示当前模型，点模型名、「连接模型」或页头「设置」均可打开模型设置。若连接失败，请启动 Magpie，刷新列表、选择或手填模型，再点「保存并启用」。粘贴或修正英文台词，也可点「试一句」填入示例；点「精读整句」或按 **Ctrl+Enter** 才会提交。
 3. **从视频取句**：让视频窗口位于前台，暂停在英文字幕处，按主页「看视频时」显示的组合键。默认 **Ctrl+Alt+L**，冲突时自动改用 **Shift+Ctrl+Alt+L**，均被占用时仍可手动选窗。模型就绪后，热键会自动发送本次识别出的原句；**正在跟看同一窗口时，会使用拼合后的当前句和最多 8 句前文**。没有可用设置时只识别。热键不会捕获 LineLens 自己的窗口，内置示例请用第 1 步。
-4. **指定查词**：在主页或浮窗按 **Ctrl+D** 或点「指定查词」，用方向键和 Enter 选词。打开菜单不会发请求，选定后才会发送当前原句、所选单词和已关联的前文。列表按首次出现顺序去重，略过常见虚词。修正原句后，列表会随之更新。已有整句讲解时，点「返回整句」直接恢复，不会再次发送。
-5. **复制笔记**：讲解完成后，点「复制笔记」或按 **Ctrl+Shift+C** 复制原句和整份词条或讲解，包括滚动区域里的内容。编辑原句后需重新精读或查词。
-6. 浮窗中点「取消」可终止等待，按 **Esc** 可先收起选词菜单；菜单关闭时，Esc 会取消操作、最小化浮窗并尝试返回视频。已发出的文字无法撤回，服务可能仍计费。
+4. **切换重点**：先看译文，再选词汇、短语、搭配或句式。最多四项，只有一项时直接显示讲解。首次只详解第一项，不预取。**点开尚未加载的重点会另发请求，可能计费。** 例如「试一句」里的 *lukewarm* 是温度，*a few ounces of* 是数量，*I am asking you to* 是请求。模型给出的重点和释义可能有误，也可能只返回普通文字。
+5. **指定查词**：主页点「指定查词」，浮窗点「…」→「指定查词」，或按 **Ctrl+D**，用方向键和 Enter 选词。列表按首次出现顺序去重，略过常见虚词。打开菜单不发送。选定新词才会发送原句、选词和已关联的前文。点「返回整句」恢复查词前的重点，不重复发送。
+6. **复制笔记**：讲解完成后，点「复制笔记」或按 **Ctrl+Shift+C** 复制原句、可用的译文和所选卡片的全部分区，不混入其他重点。也可选中译文、词头或正文后用 **Ctrl+C** 单独复制。
+7. **取消或重试**：点「取消」停止等待。点「重试」或「重试精读」会重新提交刚才失败或取消的操作，可能收费。按 **Esc** 先收起打开的菜单；菜单关闭时，Esc 会取消等待、关闭精读浮窗并尝试返回视频。已发出的文字无法撤回，服务可能仍计费。
 
-视频热键和跟看点读都会打开独立的随看精读卡。拖动标题可移动，翻译或词义出现时卡片会展开。点「完整精读」可切回编辑窗口查看原句、修正或设置模型，不会重复提交。从浮窗的「前文」或主页的「回看前文」选定另一句，或直接点「上一句」，会发起新的精读请求。
+视频热键和跟看点读都会打开独立的随看精读卡。拖动标题可移动，翻译或词义出现时按内容展开。点「…」→「查看原句与完整精读」回到主页，不会重复提交。词汇按实际内容显示「释义与用法」「词形与词源」「辨析与例句」；其他表达侧重结构、变体和例句。用 Tab 和 Enter 选重点或分页，长内容可用滚轮或 Page Up / Page Down。主页整页滚动，浮窗优先固定译文和选项，空间很小时整张卡片在操作栏之间滚动。
+
+同句中切换分页、回到已完成的重点、重复查同一个词都直接复用内存结果。编辑台词、重新取句、换来源、开始新一轮跟看或保存模型设置会清除讲解缓存。从浮窗「前文」或主页「回看前文」选定另一句，或点「上一句」，会发起新的精读请求。切换重点和查词沿用点读时的前文快照，之后的字幕不会加入。
+
+「设置」显示当前构建标识。「性能诊断」只在内存展示最近十次操作的类型、接口、结果状态和阶段耗时，不记录原句、选词、回答、地址或密钥。首译、首个重点、首段详解按解析出可用内容的时间记录；一次性返回时可能同时出现。截图精读包含取帧和 OCR，文本精读、切换和查词从发起该操作算起，均不等待屏幕绘制。缓存复用单独标注。
 
 ## 系统托盘
 
@@ -97,17 +102,24 @@ dotnet run --project .\windows\Checks -c Release --no-build -- --live
 dotnet run --project .\windows\Checks -c Release --no-build -- --video
 dotnet run --project .\windows\Checks -c Release --no-build -- --magpie
 dotnet run --project .\windows\Checks -c Release --no-build -- --words
+dotnet run --project .\windows\Checks -c Release --no-build -- --cards
+dotnet run --project .\windows\Checks -c Release --no-build -- --cards-ui
 dotnet run --project .\windows\Checks -c Release --no-build -- --follow
 dotnet run --project .\windows\Checks -c Release --no-build -- --learning
 dotnet run --project .\windows\Checks -c Release --no-build -- --learning-ui
 dotnet run --project .\windows\Checks -c Release --no-build -- --density
 dotnet run --project .\windows\Checks -c Release --no-build -- --tray
+dotnet run --project .\windows\Checks -c Release --no-build -- --tray-local
 dotnet run --project .\windows\Checks -c Release --no-build -- --study
 dotnet run --project .\windows\Checks -c Release --no-build -- --browser chrome
 dotnet run --project .\windows\Checks -c Release --no-build -- --browser edge
 ```
 
-不带参数只测文本、布局与服务地址规则。`--live` 只捕获检查程序自己的窗口，覆盖单行、双行、中英上下两种排列、纯中文、空白、播放器控件、主界面示例和窗口改名/关闭；可追加一个不存在的 PNG 路径保存主界面截图。`--video` 用系统媒体组件把两张自制字幕图编码成 8 秒 720p H.264 MP4，在 WPF 播放中两次截帧，结束后清理临时素材。
+不带参数只测文本、精读解析与选题、布局与服务地址规则。`--live` 只捕获检查程序自己的窗口，覆盖单行、双行、中英上下两种排列、纯中文、空白、播放器控件、主界面示例和窗口改名/关闭；可追加一个不存在的 PNG 路径保存主界面截图。`--video` 用系统媒体组件把两张自制字幕图编码成 8 秒 720p H.264 MP4，在 WPF 播放中两次截帧，结束后清理临时素材。
+
+`--cards` sends nine synthetic requests per loopback protocol (Chat and streaming Responses), checking exact payloads, context, on-demand details, cache hits, failure, retry, cancellation and copy boundaries. `StudyCard` parses complete lines; `StudyTopic` preserves source spelling and selects up to four choices. `StudySession` holds a single sentence snapshot, independent of live `LearningSession` extraction.
+
+`--cards-ui` needs an interactive desktop. It uses an owned WPF caption source, a temporary settings store, an in-memory copy sink and a loopback mock. Pass an existing empty directory for app-only screenshots. It checks the single home scroll region, selectable text, keyboard paging, invalidation, diagnostics and 24 fresh panel openings (eight per 0/35/125 ms chunk interval). The check observes the bottom edge for 300 ms after final layout and exercises long/short pages and a simulated small work area. The height budget is 78% of the inset work area or 760 DIP, whichever is smaller. Measure the header, overview, detail content and footer at the panel width, not the last scroll viewport. Mock timings are not model benchmarks.
 
 The offline checks replay adjacent OCR readings in both orders, including damaged starts, split words, a missed frame, and distinct names, numbers and negations. The rolling fixtures cover repeated multi-sentence screens, temporary row loss, overlap, delayed punctuation, speaker markers, abbreviations and gaps. Corrections retain each row's identity and first timestamp. Without overlap, a lowercase start alone is not sufficient to join two adjacent readings. Two blank samples or a gap over two seconds allow an identical line to appear again. Severe OCR errors can still produce extra rows.
 
@@ -117,7 +129,7 @@ The offline checks replay adjacent OCR readings in both orders, including damage
 
 `--words` exercises the WPF sample, editing, contextual lookup menu, streamed and non-streamed mock responses, invalid entries, cancellation, copying, scrolling, and returning to the sample with Esc. It uses an in-memory copy target, not the system clipboard. Pass an existing empty directory to save app-only screenshots at the default and minimum window sizes. Run this check separately on an interactive desktop.
 
-`--tray` registers a temporary notification icon and checks its presence through the Windows shell. It routes click and registered hotkey notifications directly to the test window, using Ctrl+Alt+Shift+F24 to avoid the user's shortcuts. It uses a synthetic source and loopback model mock, checks cancellation and resource cleanup, and does not send keyboard input or edit user settings.
+`--tray` registers a temporary notification icon and checks its presence through the Windows shell. It routes click and registered hotkey notifications directly to the test window, using Ctrl+Alt+Shift+F24 to avoid the user's shortcuts. `--tray-local` instead invokes the handler directly without registering any global shortcut. Both use a synthetic source and loopback mock, check cancellation and cleanup, and do not send keyboard input or edit user settings.
 
 `--learning` covers grounded quotes, provisional and streaming hints, malformed versus empty replies, Chat and Responses, immediate dispatch, backlog ordering, retries, corrections and cancellation using loopback mocks. `--learning-ui` requires an interactive desktop. It exercises the actual follow UI and an owned sample window, including consent during a caption change, live and historical highlights, history navigation, an in-memory copy target, isolated settings and tray shutdown. Pass an empty directory to save synthetic WPF client-area previews. Neither check calls an external model or changes the system clipboard.
 
