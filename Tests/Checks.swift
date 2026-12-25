@@ -189,7 +189,8 @@ import Foundation
         precondition(intact?.topics.last?.meaning == "后勤")
         print("PASS paragraph recovery, phrase boundaries and independent topic selection")
 
-        await checkMissingDetail()
+        try await checkMissingDetail()
+        try checkNotebook()
 
         let audit = "One thing I know about Germans is they love a good audit."
         precondition(LearningCard.objectHint(in: audit) == "audit")
@@ -213,8 +214,11 @@ import Foundation
         print("PASS API address rules")
     }
 
-    @MainActor private static func checkMissingDetail() async {
+    @MainActor private static func checkMissingDetail() async throws {
         let state = Controller()
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        state.notebook = Notebook(url: folder.appending(path: "study.sqlite"))
         state.line = "We started digging into regulations."
         let brief = "我们开始仔细研究法规。\n短语｜digging into｜深入研究"
         let detail = "本句用法｜digging into regulations 指仔细查阅法规。\n关键结构｜dig into + 话题\n例句｜Let's dig into the data. 我们来深入分析数据。"
@@ -229,6 +233,10 @@ import Foundation
             requests.append(topic?.expression ?? "sentence")
             if topic != nil { return detailReply }
             event("", brief + "\n")
+            if state.notebook.entries.isEmpty {
+                guard let draft = state.currentEntry, draft.pending else { preconditionFailure("Missing draft") }
+                try state.notebook.save(draft)
+            }
             return sentenceReply
         }
         func checkRequests(_ expected: [String]) async {
@@ -243,9 +251,12 @@ import Foundation
         precondition(!state.needsRetry && card.translation == "我们开始仔细研究法规。")
         precondition(card.topics.map(\.expression) == ["digging into", "regulations"])
         precondition(card.sections.map(\.title) == ["本句用法", "关键结构", "例句"])
+        precondition(state.notebook.entries.first?.sections == card.sections)
+        precondition(state.notebook.entries.first?.pending == false)
         state.choose(card.topics[1])
         await checkRequests(["regulations"])
         precondition(state.displayedTopic?.meaning == "法规")
+        precondition(state.currentEntry?.meaning == "法规" && state.notebook.entries.first?.meaning == "深入研究")
         state.choose(first)
         await checkRequests([])
         precondition(state.card?.sections.count == 3)
@@ -264,5 +275,53 @@ import Foundation
         await checkRequests(["sentence"])
         precondition(!state.needsRetry)
         print("PASS missing detail recovery, bounded retries and completed answer reuse")
+    }
+    @MainActor private static func checkNotebook() throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "notebook.sqlite")
+        let book = Notebook(url: url)
+        let coffee = NotebookEntry(kind: "词汇", expression: "lukewarm", meaning: "微温的", sentence: "Lukewarm coffee.", translation: "温咖啡。", sections: [])
+        try book.save(coffee)
+        var response = coffee
+        response.id = UUID()
+        do {
+            try book.save(response)
+            preconditionFailure("Duplicate entry")
+        } catch is Issue {}
+        response.sentence = "A lukewarm response."
+        response.meaning = "冷淡的"
+        response.note = "A & B\t<test>\n第二行"
+        try book.save(response)
+        var phrase = NotebookEntry(kind: "短语", expression: "consult on", meaning: "提供咨询", sentence: "We consult on logistics.", translation: "", sections: [])
+        try book.save(phrase)
+        var pattern = phrase
+        pattern.id = UUID()
+        pattern.kind = "句式"
+        pattern.expression = "We consult on"
+        try book.save(pattern)
+        precondition(book.data.terms(book.entries, newOnly: true) == ["consult on", "lukewarm"])
+        try book.mark(["Lukewarm"], imported: true)
+        let reopened = Notebook(url: url)
+        precondition(reopened.entries.count == 4 && reopened.data.terms(reopened.entries, newOnly: true) == ["consult on"])
+        precondition(reopened.entries.filter { $0.matches("冷淡") }.count == 1)
+        let text = NotebookExport.anki([response])
+        precondition(text.contains("A &amp; B &lt;test&gt;<br>第二行"))
+        precondition(text.split(separator: "\n").last?.split(separator: "\t").count == 3)
+        let backup = try book.backup()
+        try book.remove([phrase.id, coffee.id])
+        book.complete(phrase)
+        precondition(book.entries.count == 2)
+        let added = try book.restore(backup)
+        let repeated = try book.restore(backup)
+        precondition(added == 2 && repeated == 0 && book.entries.count == 4)
+        phrase.note = "edited"
+        try book.save(phrase)
+        do {
+            try reopened.remove([phrase.id])
+            preconditionFailure("Stale write")
+        } catch is Issue {}
+        precondition(reopened.entries.first { $0.id == phrase.id }?.note == "edited")
+        print("PASS notebook persistence, context deduplication, partial export, restore and stale writes")
     }
 }

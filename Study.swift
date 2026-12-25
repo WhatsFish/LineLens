@@ -106,8 +106,14 @@ struct StudyView: View {
             let selected = pages.contains(page) ? page : (pages.first ?? "释义与用法")
             let heading = VStack(alignment: .leading, spacing: 7) {
                 let term = Text(topic.label).font(.system(size: 20, weight: .semibold, design: .serif))
-                Text("\(term)  \(topic.meaning)").font(.system(size: 16, weight: .semibold))
-                    .lineSpacing(3).textSelection(.enabled)
+                HStack(alignment: .firstTextBaseline) {
+                    Text("\(term)  \(topic.meaning)").font(.system(size: 16, weight: .semibold))
+                        .lineSpacing(3).textSelection(.enabled)
+                    Spacer(minLength: 2)
+                    if let entry = state.currentEntry {
+                        BookmarkButton(book: state.notebook, entry: entry)
+                    }
+                }
                 if let form = card.sections.first(where: { $0.title == "音标与词性" }) {
                     Text(form.rows.joined(separator: "  ")).foregroundStyle(.secondary).textSelection(.enabled)
                 }
@@ -248,22 +254,50 @@ struct StudyView: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(nsImage: NSApplication.shared.applicationIconImage).resizable().frame(width: 40, height: 40)
-                Text("LineLens").font(.system(size: 21, weight: .bold, design: .rounded))
+                ViewThatFits(in: .horizontal) {
+                    Text("LineLens").font(.system(size: 21, weight: .bold, design: .rounded)).fixedSize()
+                    Color.clear.frame(width: 0, height: 0)
+                }.layoutPriority(-1)
                 Spacer()
-                if follow.live {
-                    Button("● 跟看中") { follow.present(controller: state) }.foregroundStyle(accent)
+                if state.showingNotebook {
+                    Button { state.showingNotebook = false } label: {
+                        Label("返回精读", systemImage: "chevron.left")
+                    }.keyboardShortcut(.cancelAction)
                 } else {
-                    if !follow.lines.isEmpty {
-                        Button(follow.usedExtraction ? "学习小结" : "历史") { follow.expanded = true; follow.showReview = follow.usedExtraction; follow.present(controller: state) }
+                    if !state.settings {
+                        Button { state.showingNotebook = true } label: {
+                            Label("单词本", systemImage: "book.closed")
+                        }
                     }
-                    Button(state.finding ? "正在查找窗口…" : "跟看视频") { Task { await state.chooseWindow() } }
-                        .disabled(state.finding || state.busy)
+                    if follow.live {
+                        Button("● 跟看中") { follow.present(controller: state) }.foregroundStyle(accent)
+                    } else {
+                        if !follow.lines.isEmpty {
+                            Button(follow.usedExtraction ? "学习小结" : "历史") { follow.expanded = true; follow.showReview = follow.usedExtraction; follow.present(controller: state) }
+                        }
+                        Button(state.finding ? "正在查找窗口…" : "跟看视频") { Task { await state.chooseWindow() } }
+                            .disabled(state.finding || state.busy)
+                    }
+                    Button { state.settings.toggle() } label: {
+                        Label(state.settings ? "返回精读" : "设置", systemImage: state.settings ? "chevron.left" : "gearshape")
+                    }.disabled(state.busy)
                 }
-                Button { state.settings.toggle() } label: {
-                    Label(state.settings ? "返回精读" : "设置", systemImage: state.settings ? "chevron.left" : "gearshape")
-                }.disabled(state.busy)
             }.padding(.horizontal, 20).padding(.vertical, 10)
             Divider()
+            if state.showingNotebook {
+                NotebookView(book: state.notebook)
+            } else {
+                studyBody
+            }
+        }
+        .sheet(isPresented: $state.picking, onDismiss: { state.sources = [] }) {
+            WindowPicker(state: state)
+        }
+        .sheet(isPresented: $reviewing) { previousCaptions }
+        .frame(minWidth: 465, idealWidth: 520, minHeight: 540, idealHeight: 680).tint(accent)
+    }
+
+    @ViewBuilder private var studyBody: some View {
             ScrollView {
                 if state.settings {
                     SettingsView(state: state).padding(24)
@@ -344,11 +378,9 @@ struct StudyView: View {
                 }
                 Button("退出") { NSApp.terminate(nil) }
             }.padding(14)
-        }
-        .sheet(isPresented: $state.picking, onDismiss: { state.sources = [] }) {
-            WindowPicker(state: state)
-        }
-        .sheet(isPresented: $reviewing) {
+    }
+
+    private var previousCaptions: some View {
             VStack(alignment: .leading) {
                 Text("此前的字幕").font(.title2.bold())
                 List(state.preceding.reversed()) { caption in
@@ -359,8 +391,6 @@ struct StudyView: View {
                 }
                 Button("返回") { reviewing = false }.keyboardShortcut(.cancelAction)
             }.padding(18).frame(width: 450, height: 380)
-        }
-        .frame(minWidth: 465, idealWidth: 520, minHeight: 540, idealHeight: 680).tint(accent)
     }
     func shortcut(_ label: String, _ keys: String) -> some View {
         HStack {

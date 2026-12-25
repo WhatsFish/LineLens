@@ -37,6 +37,14 @@ private final class ReadingPanel: NSPanel {
         }
     }
     let follow = FollowSession()
+    lazy var notebook = Notebook()
+    @Published var showingNotebook = false
+    var currentEntry: NotebookEntry? {
+        guard let card, let topic = displayedTopic, !topic.meaning.isEmpty else { return nil }
+        return NotebookEntry(kind: topic.kind, expression: topic.label, meaning: topic.meaning,
+                             sentence: line, translation: wordMode ? sentenceCard?.translation ?? "" : card.translation,
+                             sections: card.sections, pending: busy || needsRetry)
+    }
     @Published private(set) var selected: Caption?
     @Published var sources: [VideoSource] = []
     @Published var picking = false
@@ -277,8 +285,8 @@ private final class ReadingPanel: NSPanel {
         main.addItem(withTitle: "编辑", action: nil, keyEquivalent: "").submenu = edit
         NSApp.mainMenu = main
     }
-    @objc func openStudy() { settings = false; show() }
-    @objc func openSettings() { settings = true; show() }
+    @objc func openStudy() { showingNotebook = false; settings = false; show() }
+    @objc func openSettings() { showingNotebook = false; settings = true; show() }
     func updateIcon() {
         item.isVisible = menuVisible || tracking
         NSApp.dockTile.badgeLabel = tracking ? "ON" : nil
@@ -402,6 +410,7 @@ private final class ReadingPanel: NSPanel {
         }
     }
     func study(_ caption: Caption) {
+        showingNotebook = false
         settings = false
         line = caption.text
         selected = caption
@@ -441,6 +450,7 @@ private final class ReadingPanel: NSPanel {
     func readLine() {
         guard let pid = frontPID() else { return }
         cancel()
+        showingNotebook = false
         settings = false
         beginTiming("截图精读")
         activity = "正在识别英文字幕…"
@@ -541,6 +551,10 @@ private final class ReadingPanel: NSPanel {
                     sentenceAnswer = result
                     needsRetry = card == nil
                 }
+            }
+            if !needsRetry, var entry = currentEntry {
+                entry.pending = false
+                notebook.complete(entry)
             }
             progress("结果就绪", nil)
         } catch {

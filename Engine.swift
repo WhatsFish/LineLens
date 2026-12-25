@@ -270,7 +270,7 @@ struct LearningCard {
         }
         var id: String { kind + "｜" + expression.lowercased() }
     }
-    struct Section: Identifiable {
+    struct Section: Identifiable, Codable, Equatable {
         let title: String
         var rows: [String]
         var id: String { title }
