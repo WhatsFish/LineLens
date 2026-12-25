@@ -4,10 +4,12 @@
 
 1. **只试本机识别**：点「打开示例」→「识别字幕」，应读出 **We decided to call it a day.**。也可在下拉框选择播放器或浏览器窗口后点「识别字幕」。即使已经配置模型，这个按钮也不会发送文字。
 2. **启用精读**：已有设置会继续使用。首次启动会在后台查找本机 Magpie。看到「Magpie · 模型 ID」即可使用；若连接失败，请启动 Magpie，在「模型设置」中刷新列表、选择或手填模型，再点「保存并启用」。也可直接粘贴或修正英文台词，点「AI 精读」提交。
-3. **从视频取句**：让视频窗口位于前台，暂停在英文字幕处，按窗口上方显示的组合键。默认 **Ctrl+Alt+L**，冲突时自动改用 **Shift+Ctrl+Alt+L**，均被占用时仍可手动选窗。模型就绪后，热键会自动发送本次识别出的原句；没有可用设置时只识别。热键不会捕获 LineLens 自己的窗口，内置示例请用第 1 步。
-4. **指定查词**：在浮窗按 **Ctrl+D** 或点「指定查词」，用方向键和 Enter 选词。打开菜单不会发请求，选定后才会发送当前原句和所选单词。列表按首次出现顺序去重，略过常见虚词。修正原句后，列表会随之更新。按 **Ctrl+Enter** 可改为精读整句。
+3. **从视频取句**：让视频窗口位于前台，暂停在英文字幕处，按窗口上方显示的组合键。默认 **Ctrl+Alt+L**，冲突时自动改用 **Shift+Ctrl+Alt+L**，均被占用时仍可手动选窗。模型就绪后，热键会自动发送本次识别出的原句；**正在跟看同一窗口时，会使用拼合后的当前句和最多 8 句前文**。没有可用设置时只识别。热键不会捕获 LineLens 自己的窗口，内置示例请用第 1 步。
+4. **指定查词**：在浮窗按 **Ctrl+D** 或点「指定查词」，用方向键和 Enter 选词。打开菜单不会发请求，选定后才会发送当前原句、所选单词和已关联的前文。列表按首次出现顺序去重，略过常见虚词。修正原句后，列表会随之更新。按 **Ctrl+Enter** 可重新精读整句。
 5. **复制笔记**：讲解完成后，点「复制笔记」或按 **Ctrl+Shift+C** 复制原句和整份词条或讲解，包括滚动区域里的内容。编辑原句后需重新精读或查词。
 6. 浮窗中点「取消」可终止等待，按 **Esc** 可先收起选词菜单；菜单关闭时，Esc 会取消操作、最小化浮窗并尝试返回视频。已发出的文字无法撤回，服务可能仍计费。
+
+视频热键和跟看点读都会打开独立的随看精读卡。拖动标题可移动，翻译或词义出现时卡片会展开。整句精读完成后再查词，点「返回整句」即可恢复原讲解，不会再次发送。「前文」可另选之前的台词精读，选定后会发起新请求。点「完整精读」可切回编辑窗口查看原句、修正或设置模型，不会重复提交。
 
 ## 系统托盘
 
@@ -19,19 +21,25 @@
 
 选定播放器后点「跟看视频」，或在前台视频窗口按 **Ctrl+Alt+K**。如果热键被占用，请用按钮。主窗口会最小化，浮窗在本地持续识别同一窗口。快捷键选中的窗口也会用于后续手动识别和重新跟看，已手动编辑的台词会保留。切换应用不会切换来源。原窗口隐藏、最小化或标题改变时暂停，恢复后继续；窗口关闭时停止。
 
-点「历史」查看字幕，新句在上。向下翻看旧句时列表保持原位，滚回顶部即可看到新句。点「精读当前句」或任意历史行才会精读。**从跟看浮窗点读时会附带该句之前最多 8 句台词**，对这句继续查词也使用同一段前文，绝不包含后来的句子。修改原句、重新取句或更换来源后不再带前文。
+跟看浮窗置顶，拖动顶部可移动。历史默认展开，按「历史」收起或展开。当前句单独显示，换句后才加入历史，新句在上。向下翻看旧句时列表保持原位，滚回顶部即可看到新句。点击当前句、「精读当前句」或任意历史行才会精读。**从跟看浮窗点读时会附带该句之前最多 8 句台词**，对这句继续查词也使用同一段前文，绝不包含后来的句子。修改原句、重新取句或更换来源后不再带前文。
+
+滚动长句在浮窗中优先显示最新的三行，悬停可看完整原句，点读也使用完整原句。换句才会滑动，续句和高亮更新不会重播动画。关闭 Windows 的动画效果后，字幕和精读卡会直接切换。
 
 再按 **Ctrl+Alt+K** 或点「停止跟看」结束。关闭跟看浮窗也会停止识别。可从主窗口重新打开历史；字幕和小结只保存在内存，开始新一轮或退出应用时清空。
 
 ## AI 学习提取与学习小结
 
-每次开始跟看时，**AI 学习提取默认关闭**。只想保留本地字幕时不用勾选。要提取学习重点，请先配置模型，再点跟看浮窗的「AI 学习提取」。核对弹出的模型、服务地址和费用提示，点「确认开启」后，才会把**确认时正在显示的台词和之后的字幕文字**分批发给所选服务。不会补发此前的历史，也不会发送截图、窗口标题或时间。服务可能收费。
+每次开始跟看时，**AI 学习提取默认关闭**。只想保留本地字幕时不用开启。要提取学习重点，请先配置模型，再点跟看浮窗的「AI 学习提取」。核对模型、服务地址和费用提示，点「确认开启」后，才会把**确认时正在显示的台词和之后的字幕文字**发给所选服务。不会补发此前的历史，也不会发送截图、窗口标题或时间。新句和修正可能逐句计费。
 
 确认时如果没有字幕，之后只读到旧句的片段，历史仍可能显示较完整的旧句，但不会因此发送旧句。只有再次读到整句或识别出修正后的新内容，才会将这条记录加入提取队列。
 
-通常收集到 8 句或等候约 15 秒开始提取，每批最多 12 句。跟看过程中点「重点」查看结果；正常点「停止跟看」或再按快捷键会整理剩余字幕。遇到错误不会自动重试，点「重试」才会重新提交。原窗口暂时不可用时暂停提取。
+连续滚动的字幕会根据相邻画面的重叠、标点、说话人标记和时间间隔拼合。同屏多句反复出现时，尽量在原位置保留较清晰的读数，不因细小变化反复换句。授权前的旧句若只在新画面中露出结尾，即使接上了新内容也不会自动发送拼合结果。手动点读和精读热键是独立操作，会按上面的规则发送所选句及前文。
 
-停止跟看后，整理中或等待重试时不显示「收起」。点「取消提取」会丢弃未完成的批次，保留已完成的重点并标明取消状态。提取完成或取消后，可以点「收起」关闭浮窗。
+空闲时立即发送。有提取正在进行时，新字幕排队；下一次先发最新一句，再带最多三条最早等待的字幕，不并发提取。下划线是本地或流式预标，并非最终结论。确认后的词汇、短语和句式分别用薄荷绿、青蓝和橙色粗体标出。空结果、出错和取消都会清除对应的预标。点「重点」查看结果；正常点「停止跟看」或再按快捷键会整理剩余字幕。遇到错误不会自动重试，点「重试」才会重新提交。原窗口暂时不可用时暂停提取。
+
+「未匹配到原句」表示模型返回的表达无法在对应字幕中定位，不会当作已确认重点。未匹配或提取失败时，浮窗显示待处理句数，悬停可看原因。提取暂停，本地跟看继续。点「重试」会先重新提交仍有效的失败批次，再处理排队的字幕，可能收费。只有标点、连字符等变化时不会自动重复提交，仍能匹配原句的重点会保留。
+
+停止跟看后，整理中或等待重试时不显示「收起」。点「取消提取」会丢弃未完成的批次并保留已有重点。浮窗会区分主动取消和来源中断；正常完成不显示取消提示。提取完成或取消后，可以点「收起」关闭浮窗。
 
 点「学习小结」可查看按词汇、短语和句式分类的重点、释义和原句。每批最多 4 项，每句最多 2 项；只保留能在对应字幕中找到的表达，跨批次去重。点任意卡片可以精读原句（这会另发精读请求和最多 8 句前文），点「历史」返回字幕列表。停止后点「复制小结」复制分组笔记，开始下一次跟看前请保存想保留的内容。
 
@@ -43,7 +51,7 @@
 
 OpenAI 使用 `https://api.openai.com/v1` 的 Responses 接口；DeepSeek 使用 `https://api.deepseek.com` 的 Chat Completions 接口。自定义兼容服务可选这两种协议，填基础地址（例如 `http://127.0.0.1:8080/v1`），不要附带 `/responses` 或 `/chat/completions`。仅本机地址允许 HTTP；远程地址须用 HTTPS。兼容服务若不需要鉴权，密钥可留空。手动刷新列表使用当前地址和输入的密钥，不发送台词。请求不跟随重定向。
 
-保存不发请求。一次只保存一组配置，含密钥的配置由 Windows DPAPI 按当前用户加密，写入 `%LOCALAPPDATA%\LineLens\model.dat`，在「模型设置」中可清除。清除后本次运行仅本地识别，下次启动会重新发现 Magpie。更换服务或编辑地址会清空密钥输入框。模型就绪后，主动精读或查词会把原句、选词、提示和模型 ID 发给所选服务；只有从跟看点读的原句会带上文。不会发送窗口标题、时间或截图。若想先确认 OCR 文字，请先用「识别字幕」。
+保存不发请求。一次只保存一组配置，含密钥的配置由 Windows DPAPI 按当前用户加密，写入 `%LOCALAPPDATA%\LineLens\model.dat`，在「模型设置」中可清除。清除后本次运行仅本地识别，下次启动会重新发现 Magpie。更换服务或编辑地址会清空密钥输入框。模型就绪后，主动精读或查词会把原句、选词、提示和模型 ID 发给所选服务；从跟看点读或在同一跟看窗口按精读热键时还会附带前文。不会发送窗口标题、时间或截图。若想先确认 OCR 文字，请先用「识别字幕」。
 
 ## 工作范围
 
@@ -90,6 +98,7 @@ dotnet run --project .\windows\Checks -c Release --no-build -- --words
 dotnet run --project .\windows\Checks -c Release --no-build -- --follow
 dotnet run --project .\windows\Checks -c Release --no-build -- --learning
 dotnet run --project .\windows\Checks -c Release --no-build -- --learning-ui
+dotnet run --project .\windows\Checks -c Release --no-build -- --density
 dotnet run --project .\windows\Checks -c Release --no-build -- --tray
 dotnet run --project .\windows\Checks -c Release --no-build -- --study
 dotnet run --project .\windows\Checks -c Release --no-build -- --browser chrome
@@ -98,7 +107,7 @@ dotnet run --project .\windows\Checks -c Release --no-build -- --browser edge
 
 不带参数只测文本、布局与服务地址规则。`--live` 只捕获检查程序自己的窗口，覆盖单行、双行、中英上下两种排列、纯中文、空白、播放器控件、主界面示例和窗口改名/关闭；可追加一个不存在的 PNG 路径保存主界面截图。`--video` 用系统媒体组件把两张自制字幕图编码成 8 秒 720p H.264 MP4，在 WPF 播放中两次截帧，结束后清理临时素材。
 
-The offline checks also replay adjacent OCR readings in both orders, including damaged starts, split words, a missed frame, and distinct names, numbers and negations. History only revises the latest row with an observed reading, keeping its first timestamp. Two blank samples or a gap over two seconds allow an identical line to appear again. Severe OCR errors can still produce extra rows.
+The offline checks replay adjacent OCR readings in both orders, including damaged starts, split words, a missed frame, and distinct names, numbers and negations. The rolling fixtures cover repeated multi-sentence screens, temporary row loss, overlap, delayed punctuation, speaker markers, abbreviations and gaps. Corrections retain each row's identity and first timestamp. Without overlap, a lowercase start alone is not sufficient to join two adjacent readings. Two blank samples or a gap over two seconds allow an identical line to appear again. Severe OCR errors can still produce extra rows.
 
 `--live` also checks outlined bilingual captions on a bright background, a playlist, and an empty frame. For a local fixture, use `--image <path> "<expected text>"` for an exact match or `--image-prefix <path> "<expected opening>"` for a split-line regression. These checks compare text in memory and print only the outcome and lengths. Never commit private fixtures.
 
@@ -108,7 +117,9 @@ The offline checks also replay adjacent OCR readings in both orders, including d
 
 `--tray` registers a temporary notification icon and checks its presence through the Windows shell. It routes click and registered hotkey notifications directly to the test window, using Ctrl+Alt+Shift+F24 to avoid the user's shortcuts. It uses a synthetic source and loopback model mock, checks cancellation and resource cleanup, and does not send keyboard input or edit user settings.
 
-`--learning` covers grounded quotes, malformed versus empty replies, non-streaming Chat and Responses, batch limits, retries, corrections and cancellation using loopback mocks. `--learning-ui` requires an interactive desktop. It exercises the actual follow UI and an owned sample window, including consent during a caption change, history navigation, an in-memory copy target, isolated settings and tray shutdown. Pass an empty directory to save synthetic WPF client-area previews. Neither check calls an external model or changes the system clipboard.
+`--learning` covers grounded quotes, provisional and streaming hints, malformed versus empty replies, Chat and Responses, immediate dispatch, backlog ordering, retries, corrections and cancellation using loopback mocks. `--learning-ui` requires an interactive desktop. It exercises the actual follow UI and an owned sample window, including consent during a caption change, live and historical highlights, history navigation, an in-memory copy target, isolated settings and tray shutdown. Pass an empty directory to save synthetic WPF client-area previews. Neither check calls an external model or changes the system clipboard.
+
+`--density` renders the WPF panel using synthetic history and a loopback service. It measures the actual tab text at 376 and 356 DIP, including a stopped session with 17 points / 113 rows, an unmatched reply, cancellation and a completed 125-point / 1,234-row session. Pass an existing empty directory for app-only PNGs.
 
 `--follow` switches between two controlled windows and checks the minimum-size shortcut labels, edits, and scrolled history. It plays a generated muted MP4 with 16 segments at 1.2 seconds each: 13 intended lines, one partial, one blank and one control label. It pauses for five seconds, resumes at a different size, compares ordered captions, measures dispatcher and stop latency, and checks bounded context, cancellation and shutdown. It uses only its own windows and a loopback model mock. Run it by itself; an optional empty directory receives app-only screenshots. It invokes the shortcut handler directly and simulates registration results without global input. The no-argument checks also cover deduplication, changed numbers, delayed captures and rapid restarts without a desktop.
 

@@ -62,7 +62,7 @@ internal static class SystemOcr
                 row.Text.Where(c => !char.IsPunctuation(c)).SequenceEqual(local.Where(c => !char.IsPunctuation(c)))))
                 return local;
         }
-        var original = Subtitles.Select(captions, width, height, title, web);
+        var original = Subtitles.Select(captions, width, height, title, web, landmarks: rows);
         if (web) return original;
         if (retry == Ink.None && mixed.IsEmpty && original.Length > 0)
         {

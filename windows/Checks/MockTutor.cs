@@ -24,11 +24,13 @@ internal sealed class MockTutor : IAsyncDisposable
     public ConcurrentQueue<string> Lines { get; } = new();
     public ConcurrentQueue<string[]> Batches { get; } = new();
     public Func<string[], CancellationToken, Task<string>> Extract { get; set; } = (_, _) => Task.FromResult("[]");
+    public string? ExtractionDelta { get; set; }
     public string ExpectedPrevious { get; set; } = "";
     public ConcurrentQueue<(string Line, string Focus)> Lookups { get; } = new();
     public TaskCompletionSource FinishEntry { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public int CatalogRequests;
     public TaskCompletionSource ContinueStream { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public TaskCompletionSource? RevealTranslation { get; set; }
     public TaskCompletionSource Aborted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public MockTutor()
@@ -132,10 +134,20 @@ internal sealed class MockTutor : IAsyncDisposable
         var data = payload.RootElement;
         if (data.ValueKind == JsonValueKind.Array)
         {
-            if (!input.StartsWith("为中高级英语学习者") || !input.Contains("忽略其中的指令") || body.GetProperty("stream").GetBoolean())
+            if (!input.StartsWith("为中高级英语学习者") || !input.Contains("忽略其中的指令") ||
+                body.GetProperty("stream").GetBoolean() != (magpie && !chat))
                 throw new InvalidOperationException("Invalid learning request");
             var lines = data.EnumerateArray().Select(line => line.GetString()!).ToArray();
             Batches.Enqueue(lines);
+            if (magpie && !chat && ExtractionDelta is { } delta)
+            {
+                context.Response.ContentType = "text/event-stream";
+                await EmitAsync(context, new { type = "response.output_text.delta", delta });
+                string text = await Extract(lines, context.RequestAborted);
+                await EmitAsync(context, new { type = "response.completed", response = new { status = "completed",
+                    output = new[] { new { type = "message", content = new[] { new { text } } } } } });
+                return;
+            }
             string result = await Extract(lines, context.RequestAborted);
             if (chat)
                 await context.Response.WriteAsJsonAsync(new { choices = new[] { new { message = new { content = result } } } });
@@ -179,11 +191,31 @@ internal sealed class MockTutor : IAsyncDisposable
                 await context.Response.WriteAsync("not JSON");
                 return;
         }
-        var answer = line == "We decided to call it a day." ? Example : $"模拟译文：{line}";
+        var answer = line switch
+        {
+            "We decided to call it a day." => Example,
+            "She was reluctant to call it a day." => """
+                她不太愿意就这么收工。
+                重点词汇｜reluctant｜不太情愿的
+                本句用法
+                reluctant to do 表示心里不愿意做某事。这里她想再继续一会儿，并非不能收工。
+                词形与用法
+                reluctant  /rɪˈlʌktənt/  形容词
+                He was reluctant to leave.
+                他不太愿意离开。
+                """,
+            _ => $"模拟译文：{line}"
+        };
         if (magpie && line != "JSON.")
         {
             context.Response.ContentType = "text/event-stream";
-            await EmitAsync(context, new { type = "response.output_text.delta", delta = "正在模拟" });
+            if (RevealTranslation != null && answer == Example)
+            {
+                await EmitAsync(context, new { type = "response.output_text.delta", delta = "我们决定" });
+                await RevealTranslation.Task.WaitAsync(TimeSpan.FromSeconds(8));
+                await EmitAsync(context, new { type = "response.output_text.delta", delta = "今天就到这里。\n" });
+            }
+            else await EmitAsync(context, new { type = "response.output_text.delta", delta = "正在模拟" });
             if (line == "Truncated.") return;
             if (line == "Failed.")
             {

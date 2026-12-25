@@ -183,6 +183,7 @@ internal static class StudyCheck
             await HotkeyAsync(target!, alternate);
             await Until(() => main.Status.Text.Contains("未发送") && main.Result.Text.Length > 0, "unconfigured OCR");
             Require(mock.Lines.IsEmpty && main.Result.Text == "We decided to call it a day.", "Unconfigured study");
+            Click(main.Reading!.Full);
             Configure(main, mock);
             Require(store.Load()?.Key == mock.Key && File.ReadAllBytes(path).AsSpan().IndexOf(Encoding.UTF8.GetBytes(mock.Key)) < 0,
                 "DPAPI round-trip or key protection failed.");
@@ -199,7 +200,7 @@ internal static class StudyCheck
             Require(mock.Lines.SequenceEqual(["We decided to call it a day."]) && Answer(main).Contains("短语｜call it a day"),
                 "Hotkey did not send exactly the OCR caption and render its study.");
             Require(VideoWindow.Foreground() == null, "The app must not target itself.");
-            Press(panel.Handle, 0x1B);
+            Press(Program.Target(main.Reading!).Handle, 0x1B);
             await Until(() => main.WindowState == WindowState.Minimized && VideoWindow.GetForegroundWindow() == target!.Handle, "Esc return");
             Console.WriteLine($"PASS {main.ShortcutLabel.Text} -> foreground WGC -> OCR -> loopback Chat -> Chinese study -> Esc");
 
@@ -242,7 +243,7 @@ internal static class StudyCheck
             await Until(() => main.Status.Text.StartsWith("精读完成"), "Magpie final");
             Require(Answer(main).Contains("短语｜call it a day") && mock.Lines.Last() == "We decided to call it a day.",
                 "Automatic Magpie hotkey request");
-            if (screenshot != null) await Program.ScreenshotAsync(main, screenshot);
+            if (screenshot != null) await Program.ScreenshotAsync(main.Reading!, screenshot);
             Console.WriteLine("PASS hotkey release/reacquire -> default Magpie -> OCR -> streamed study (mock)");
         }
         finally

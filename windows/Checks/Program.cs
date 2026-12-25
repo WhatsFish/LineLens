@@ -28,9 +28,9 @@ internal static class Program
         if (args.Length == 0) return 0;
         if (args is not (["--live"] or ["--live", _] or ["--video"] or ["--browser", "chrome" or "edge"]
             or ["--study"] or ["--study", _] or ["--image" or "--image-prefix", _, _] or ["--magpie"] or ["--discover"]
-            or ["--words" or "--follow" or "--learning-ui"] or ["--words" or "--follow" or "--learning-ui", _] or ["--tray"]))
+            or ["--words" or "--follow" or "--learning-ui" or "--density"] or ["--words" or "--follow" or "--learning-ui" or "--density", _] or ["--tray"]))
         {
-            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --image-prefix file.png prefix | --magpie | --discover | --words [screenshot directory] | --follow [screenshot directory] | --tray | --learning | --learning-ui [screenshot directory]]");
+            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --image-prefix file.png prefix | --magpie | --discover | --words [screenshot directory] | --follow [screenshot directory] | --tray | --learning | --learning-ui [screenshot directory] | --density [screenshot directory]]");
             return 2;
         }
 
@@ -49,6 +49,7 @@ internal static class Program
                 "--follow" => FollowCheck.RunAsync(args.ElementAtOrDefault(1)),
                 "--tray" => TrayCheck.RunAsync(),
                 "--learning-ui" => LearningUiCheck.RunAsync(args.ElementAtOrDefault(1)),
+                "--density" => LearningUiCheck.DensityAsync(args.ElementAtOrDefault(1)),
                 "--discover" => StudyCheck.CheckDiscoveryAsync(),
                 _ => CheckWindowsAsync(args.ElementAtOrDefault(1))
             };
@@ -83,6 +84,10 @@ internal static class Program
         Expect("Doesn't help much.", Subtitles.EnglishRow("‡ž‡ùAJıðŁÆÎ1†4#ÉJ Doesn't help much."));
         Expect("tens of thousands", Subtitles.EnglishRow("tens ¿of thousands"));
         Expect("", Subtitles.EnglishRow("01:24 / 23:04"));
+        foreach (var code in new[] { "TIN6-518)", "TR6-518)", "RTS-94", "TING -51N", "TIG - 51N", "RTS -944", "ABC–123" })
+            Expect("", Subtitles.EnglishRow(code));
+        foreach (var line in new[] { "No!", "Call 911!", "We're on I-95.", "The plate is RTS-94.", "I'M 25." })
+            Expect(line, Subtitles.EnglishRow(line));
         static Row Line(string text, int y, int x = 400) => new(text, new Rect(x, y, 200, 24));
         static string Read(params Row[] rows) => Subtitles.Select(rows, 1000, 200, "A walk in the park - Browser");
         Expect("We decided to call it a day.", Read(Line("it a day.", 96), Line("We decided to call", 58),
@@ -95,6 +100,12 @@ internal static class Program
         Expect("", Web(page));
         Expect("We decided to call it a day.", Web([.. page, Line("it a day.", 320, 230), Line("We decided to call", 280, 230)]));
         Expect("See you tomorrow.", Web(Line("See you tomorrow.", 635)));
+        var first = new Row("We decided to call", new Rect(271, 450, 414, 28));
+        var second = new Row("it a day.", new Rect(270, 484, 202, 31));
+        var metadata = Line("Discover more videos", 655, 400);
+        Expect("We decided to call it a day.", Web(first, second, metadata, Line("5:53 / 30:59", 510, 110)));
+        Expect("We decided to call it a day.", Web(first, second, metadata, Line("A walk in the park", 540, 70)));
+        Expect(first.Text, Web(first, second with { Box = new Rect(155, 484, 202, 31) }));
         Expect("", Read(Line("Off center", 130, 230)));
         var lead = new Row("Wait --", new Rect(170, 100, 90, 20));
         var sentence = new Row("Did we leave the light on?", new Rect(280, 100, 410, 26));

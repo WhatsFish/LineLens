@@ -135,7 +135,7 @@ internal static class WordCheck
     internal static void Choose(MainWindow main, string word)
     {
         Require(main.HandleShortcut(Key.D, ModifierKeys.Control), "Lookup shortcut disabled");
-        var menu = main.Lookup.ContextMenu ?? throw new InvalidOperationException("Lookup menu missing");
+        var menu = (main.Reading?.Lookup ?? main.Lookup).ContextMenu ?? throw new InvalidOperationException("Lookup menu missing");
         var item = menu.Items.Cast<MenuItem>().Single(i => Equals(i.Header, word));
         item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
     }

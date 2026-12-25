@@ -58,28 +58,27 @@ public partial class MainWindow
             ShowError(ex.Message);
             return;
         }
+        CloseReading();
         if (historyContext != null) Result.Clear();
         SetSource(target);
         bool returnFocus = IsActive;
         Follow.Start(target);
-        ShowPanel(expanded: false);
+        ShowPanel();
         Topmost = false;
         WindowState = WindowState.Minimized;
         if (returnFocus) target.Activate();
     }
 
-    private void ShowHistory(object sender, RoutedEventArgs e) => ShowPanel(expanded: true);
+    private void ShowHistory(object sender, RoutedEventArgs e) => ShowPanel();
 
-    private void ShowPanel(bool expanded)
+    private void ShowPanel()
     {
         if (FollowPanel == null)
         {
             FollowPanel = new FollowWindow(Follow, StudyCaption, () => settings, writeNotes);
-            FollowPanel.Resources.MergedDictionaries.Add(Resources);
             FollowPanel.Closed += (_, _) => FollowPanel = null;
         }
-        if (expanded) FollowPanel.ShowHistory();
-        else FollowPanel.SetExpanded(false);
+        FollowPanel.ShowHistory();
         FollowPanel.Show();
     }
 
@@ -99,16 +98,23 @@ public partial class MainWindow
         if (!Follow.History.Lines.Contains(caption)) return;
         CancelOperation();
         Select(Follow.Target);
+        SelectCaption(caption);
+        PresentReading(Follow.Target);
+        await RunAsync(null, study: true);
+    }
+
+    private void SelectCaption(Caption caption)
+    {
         Result.Text = caption.Text;
+        historySelection = caption;
         historyContext = Follow.History.Context(caption);
         UpdatePrivacy();
-        RestoreWindow();
-        await RunAsync(null, study: true);
     }
 
     private void ClearContext()
     {
         if (historyContext == null) return;
+        historySelection = null;
         historyContext = null;
         UpdatePrivacy();
     }
@@ -117,12 +123,13 @@ public partial class MainWindow
     {
         if (Follow.Learning.Enabled)
         {
-            Privacy.Text = "AI 学习提取已开启 · 跟看字幕将分批发送。点读还会附带最多 8 句前文。";
+            Privacy.Text = "AI 学习提取已开启 · 新句和修正会立即或排队发送，可能逐句计费。点读另附最多 8 句前文。";
             return;
         }
         Privacy.Text = settings == null ? "未配置模型时只在本机识别，不会发送台词。"
             : !string.IsNullOrEmpty(historyContext)
                 ? $"精读和查词会发送本句、选词及前 {historyContext.Count(c => c == '\n') + 1} 句。编辑后不带前文。"
+                : Follow.Live ? "跟看同一窗口时，精读热键会附带最多 8 句前文。截图不上传。"
                 : "仅发送原句和选词，截图不上传。模型可能收费。";
     }
 }

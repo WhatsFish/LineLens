@@ -17,6 +17,8 @@ internal static class FollowCheck
     public static async Task CheckCoreAsync()
     {
         CheckReadingChanges();
+        CheckRolling();
+        CheckScreenRevisions();
         await CheckLiveCorrectionAsync();
         var history = new CaptionHistory();
         var now = DateTimeOffset.Now;
@@ -81,6 +83,126 @@ internal static class FollowCheck
         Require(!session.Live && session.History.Current == null && session.History.Lines.Single().Text == "Second session"
             && pending == 0 && calls == 2, "Stale result or a capture after stop");
         Console.WriteLine("PASS partial and noisy frames, changed numbers, strict context, delayed restart and cancellation");
+    }
+
+    private static void CheckScreenRevisions()
+    {
+        const string first = "We'll Gather soon.";
+        const string second = "Please bring brushes.";
+        const string screen = first + " " + second;
+        const string noisy = "We'll Cáther soon.\nPlease bring-brushes.";
+        var time = DateTimeOffset.UtcNow;
+        int extras = 0, missing = 0, wrong = 0, unstable = 0;
+        foreach (var (clean, damaged) in new[]
+        {
+            ("Ah, you're nearly ready.", "Anr you're nearly ready."),
+            ("I'm packing all the maps before we leave.", "Tm packing all the maps before we leave."),
+            ("Ah, you're nearly ready.", "Ahr you’re nearly ready."),
+            (screen, noisy),
+            (screen, "We'll Gather soon! Please bring-brushes."),
+            (screen, "We'll Gather soon. Please bring bruhes."),
+            (screen, "We'll Gather soon. Please bring brushes!")
+        })
+        {
+            foreach (bool cleanFirst in new[] { true, false })
+            {
+                var history = new CaptionHistory();
+                string a = cleanFirst ? clean : damaged, b = cleanFirst ? damaged : clean;
+                history.Record(a, time);
+                var original = history.Lines.ToArray();
+                history.Record(b, time.AddMilliseconds(470));
+                history.Record("", time.AddMilliseconds(940));
+                history.Record(a, time.AddMilliseconds(1410));
+                if (!history.Lines.SequenceEqual(original) || history.Current != original[^1]) unstable++;
+                var expected = clean == screen ? new[] { first, second } : [clean];
+                extras += Math.Max(0, history.Lines.Count - expected.Length);
+                missing += Math.Max(0, expected.Length - history.Lines.Count);
+                if (!history.Lines.Select(c => c.Text.TrimEnd('.', '!')).SequenceEqual(expected.Select(s => s.TrimEnd('.','!'))))
+                    wrong++;
+            }
+        }
+        Console.WriteLine($"Adjacent screen replay: 14 sequences, extras={extras}, missing={missing}, wrong={wrong}, identity changes={unstable}");
+        Require(extras + missing + wrong + unstable == 0, "Unstable adjacent screen revisions");
+        var replay = new CaptionHistory();
+        replay.Record(screen, time);
+        var originalTail = replay.Current;
+        replay.Record(first, time.AddMilliseconds(450));
+        replay.Record(screen, time.AddMilliseconds(900));
+        replay.Record(second, time.AddMilliseconds(1350));
+        replay.Record(screen, time.AddMilliseconds(1800));
+        Require(replay.Lines.Count == 2 && replay.Current == originalTail && replay.Context(originalTail!) == first,
+            "A temporarily missing line was replayed as a new screen");
+        replay.Record(screen, time.AddSeconds(5));
+        Require(replay.Lines.Count == 4, "A genuine repetition after a gap was suppressed");
+        foreach (var (before, after) in new[]
+        {
+            ("We can paint here.", "We can't paint here."),
+            ("Meet Jo at the corner.", "Meet Bo at the corner."),
+            ("Save 12 seats.", "Save 13 seats."),
+            ("No!", "Go!"), ("Oh, you're nearly ready.", "Or you're nearly ready.")
+        })
+        {
+            replay.Clear();
+            replay.Record(first + " " + before, time);
+            replay.Record(first + " " + after, time.AddMilliseconds(450));
+            Require(replay.Current?.Text == after && replay.Lines.Select(c => c.Text).SequenceEqual([first, before, after]),
+                "A changed turn was mistaken for a noisy screen");
+        }
+        replay.Clear();
+        replay.Record("Wait by the gate.", time);
+        replay.Record(">> Wait by the gate.", time.AddMilliseconds(470));
+        Require(replay.Lines.Count == 2, "A new speaker repeating a line was suppressed");
+    }
+
+    private static void CheckRolling()
+    {
+        var history = new CaptionHistory();
+        var time = DateTimeOffset.UtcNow;
+        void Frame(string screen, double seconds = 0.5)
+        {
+            time = time.AddSeconds(seconds);
+            history.Record(screen, time);
+        }
+        void Expect(params string[] lines)
+        {
+            Require(history.Lines.Select(c => c.Text).SequenceEqual(lines),
+                $"Unexpected rolling history: {string.Join(" / ", history.Lines.Select(c => c.Text))}");
+            history.Clear();
+        }
+        Frame("factors, right? Whether it be chat or co-work or autopilot, it gives");
+        var row = history.Current;
+        Frame("co-work or autopilot, it gives you all the models, whether it be OpenAI,");
+        Frame("the models, whether it be OpenAI, • Claude, or us.");
+        Require(history.Current == row, "A rolling continuation changed sentence identity");
+        Frame("Claude, or us. * >> Right.");
+        Frame(">> Right. *>> And");
+        Frame(">> Right. *>> And");
+        Frame(">> And that's it.");
+        Expect("factors, right?",
+            "Whether it be chat or co-work or autopilot, it gives you all the models, whether it be OpenAI, Claude, or us.",
+            "Right.", "And that's it.");
+        Frame("I called Dr. Smith");
+        Frame("", 0.4);
+        Frame("about the 3.5 million dollars. Did he reply?", 0.6);
+        Frame("Not yet", 1);
+        Frame("another scene", 6);
+        Expect("I called Dr. Smith about the 3.5 million dollars.", "Did he reply?", "Not yet", "another scene");
+        Frame("I finally got home");
+        Frame("got home. Then I called Dr.");
+        Frame("Smith for help.");
+        Expect("I finally got home.", "Then I called Dr. Smith for help.");
+        Frame("We waited at the gate");
+        Frame("at the gate. >> Not for long!");
+        Frame(">> Not for long! - Did you?");
+        Expect("We waited at the gate.", "Not for long!", "Did you?");
+        Frame("we can leave now");
+        Frame("");
+        Frame("we can't leave now");
+        Expect("we can leave now", "we can't leave now");
+        Frame("take bus 12,");
+        Frame("take bus 13,");
+        Expect("take bus 12,", "take bus 13,");
+        Console.WriteLine("PASS rolling screens, punctuation, stable identity, speaker changes, abbreviations and real gaps");
     }
 
     private static void CheckReadingChanges()
@@ -256,15 +378,16 @@ internal static class FollowCheck
         await using var mock = new MockTutor();
         await mock.StartAsync();
         mock.ContinueStream.TrySetResult();
-        mock.FinishEntry.TrySetResult();
         var folder = Directory.CreateTempSubdirectory("LineLens-Follow-");
-        var main = new MainWindow(new SettingsStore(Path.Combine(folder.FullName, "settings.dat")), null, mock.Address);
+        string copied = "";
+        var main = new MainWindow(new SettingsStore(Path.Combine(folder.FullName, "settings.dat")), null, mock.Address,
+            value => copied = value);
         try
         {
             main.Show();
             await Until(() => main.ModelName.Text.Contains(ModelSettings.DefaultModel), "mock discovery");
             await CheckSourceSwitchAsync(main, mock, directory);
-            await CheckPlaybackAsync(main, mock, folder.FullName, directory);
+            await CheckPlaybackAsync(main, mock, folder.FullName, directory, () => copied);
             await CheckLifecycleAsync(main, mock);
         }
         finally
@@ -310,7 +433,7 @@ internal static class FollowCheck
             await ShotAsync(main, directory, "Shortcut-conflict");
             CheckMinimumControls(main);
             Require(main.ShortcutError.IsVisible && main.FollowHint.IsVisible, "Shortcut conflict not visible");
-            Click(panel.Expand);
+            Require(panel.HistoryList.IsVisible && panel.HistoryList.Items.Count == 0, "Expected open history without current");
             panel.Width = panel.MinWidth;
             panel.Height = panel.MinHeight;
             var lines = main.Follow.History.Lines;
@@ -338,9 +461,31 @@ internal static class FollowCheck
             mock.ExpectedPrevious = "";
             var scroll = Child<ScrollViewer>(panel.HistoryList) ?? throw new InvalidOperationException("Missing history scroll");
             scroll.ScrollToTop();
-            await Until(() => panel.HistoryList.Items.Count == lines.Count, "return to latest history");
-            Require(panel.HistoryList.Items[0] == lines[^1], "New lines did not appear at the top");
+            await Until(() => panel.HistoryList.Items.Count == lines.Count - 1, "return to latest history");
+            Require(panel.HistoryList.Items[0] == lines[^2], "New lines did not appear at the top");
             Console.WriteLine($"PASS A -> B while minimized; edited sentence intact; scrolled history drift={drift:F1} DIP, exact row and context");
+            sourceB.Captions.Text = "We waited at the station";
+            await Until(() => lines[^1].Text == sourceB.Captions.Text, "rolling prefix before shortcut");
+            var rolling = lines[^1];
+            mock.ExpectedPrevious = main.Follow.History.Context(rolling);
+            sourceB.Captions.Text = "at the station for hours.";
+            await Task.Delay(180);
+            main.OnShortcut(() => target);
+            await Until(() => main.CopyNotes.IsEnabled, "same-window shortcut with previous captions");
+            Require(mock.Lines.TryDequeue(out var assembled) && assembled == "We waited at the station for hours." &&
+                rolling == lines[^1] && main.Reading!.Previous.IsVisible, "Hotkey lost the assembled sentence or context");
+            mock.ExpectedPrevious = "";
+            var unrelated = Program.Target(sourceA);
+            main.OnShortcut(() => unrelated);
+            await Until(() => main.CopyNotes.IsEnabled, "unrelated window shortcut");
+            Require(mock.Lines.TryDequeue(out var standalone) && standalone == "We decided to call it a day." &&
+                !main.Reading!.Previous.IsVisible && lines[^1] == rolling, "Carried context to a different video");
+            mock.ExpectedPrevious = main.Follow.History.Context(rolling);
+            Click(panel.LiveCard);
+            await Until(() => main.CopyNotes.IsEnabled, "return to followed source");
+            Require(mock.Lines.TryDequeue(out var restored) && restored == assembled, "Follow selection lost its original target");
+            mock.ExpectedPrevious = "";
+            Console.WriteLine("PASS same-target shortcut keeps rolling identity and eight prior lines; other window has none");
             main.OnFollowShortcut(null);
             await main.Follow.Completion.WaitAsync(TimeSpan.FromSeconds(2));
             Click(main.FollowToggle);
@@ -374,7 +519,7 @@ internal static class FollowCheck
             main.SourceLabel.ActualWidth >= 80 && main.Status.ActualHeight >= 14, "Small-window content clipped");
     }
 
-    private static async Task CheckPlaybackAsync(MainWindow main, MockTutor mock, string folder, string? directory)
+    private static async Task CheckPlaybackAsync(MainWindow main, MockTutor mock, string folder, string? directory, Func<string> copied)
     {
         string[] frames = ["Meet me at the station.", "We decided to call", "We decided to call\nit a day.",
             "", "Can we leave at noon?", "Please call the hotel.", "The train leaves at 12.", "The train leaves at 13.",
@@ -426,6 +571,7 @@ internal static class FollowCheck
             window.Height = 670;
             Console.WriteLine("PASS paused video remained current for 5 s; resuming at a new window size");
             await ShotAsync(panel, directory, "Follow-live");
+            Click(panel.Expand);
             panel.Width = panel.MinWidth;
             panel.Height = panel.MinHeight;
             await Until(() => lines.Count >= 4, "early history");
@@ -445,19 +591,47 @@ internal static class FollowCheck
             SelectHistory(panel, chosen);
             await Until(() => main.CopyNotes.IsEnabled || main.Status.Text.Contains("HTTP"), "history study");
             Require(main.CopyNotes.IsEnabled && mock.Lines.Single() == chosen.Text, "History sent incorrect context");
+            var card = main.Reading ?? throw new InvalidOperationException("Follow selection did not open reading card");
+            await ShotAsync(card, directory, "Sentence");
+            Require(card.IsActive && main.WindowState == WindowState.Minimized && panel.Topmost &&
+                !new Rect(panel.Left, panel.Top, panel.Width, panel.Height).IntersectsWith(
+                    new Rect(card.Left, card.Top, card.Width, card.Height)), "Reading and follow overlays collided");
+            string sentence = Answer(main);
+            Require(sentence.StartsWith("她不太愿意") && sentence.Contains("reluctant  不太情愿的") &&
+                sentence.IndexOf("不太情愿的") < sentence.IndexOf("本句用法") && card.Previous.IsVisible,
+                "Missing translation, gloss or preceding captions");
+            Click(card.Previous);
+            var previous = card.Previous.ContextMenu!;
+            Require(previous.Items.Count == 8 && ((MenuItem)previous.Items[0]).ToolTip as string == lines[7].Text,
+                "Previous menu included later captions or omitted the nearest one");
+            previous.IsOpen = false;
             WordCheck.Choose(main, "reluctant");
+            await Until(() => Answer(main).Contains("reluctant  不太情愿的"), "inline word gloss");
+            Require(card.Explanation.IsVisible && card.Cancel.IsVisible && card.Back.IsVisible && !card.Copy.IsVisible,
+                "Word preview lost return or exposed unfinished notes");
+            mock.FinishEntry.TrySetResult();
             await Until(() => main.CopyNotes.IsEnabled, "history word with context");
             Require(mock.Lookups.Single() == (chosen.Text, "reluctant"), "Wrong historical word");
-            Require(main.IsActive && !panel.Topmost, "Floating panel could cover the reading window");
-            await ShotAsync(main, directory, "Follow-reading");
-            main.Width = main.MinWidth;
-            main.Height = main.MinHeight;
-            await ShotAsync(main, directory, "Follow-reading-small");
-            Require(main.Answer.ViewportHeight >= 175 && main.Result.Text == chosen.Text, "Small reading window clipped");
+            await Until(() => card.Explanation.ViewportHeight > 175, "reading expansion after rapid lookup");
+            await ShotAsync(card, directory, "Word");
+            Click(card.Copy);
+            Require(copied().StartsWith(chosen.Text) && copied().Contains("同根词") && card.Explanation.ViewportHeight > 175,
+                "Reading card clipped or copied incomplete notes");
             await ended.Task.WaitAsync(TimeSpan.FromSeconds(15));
             heartbeat.Stop();
             Require(follow.Live && main.Result.Text == chosen.Text && Answer(main).Contains("本句用法"),
                 "New frames replaced a historical study");
+            Click(card.Back);
+            Click(card.Copy);
+            Require(Answer(main) == sentence && mock.Lines.Count == 1 && mock.Lookups.Count == 1 &&
+                copied().Contains("重点词汇") && !card.Back.IsVisible, "Returning to sentence resubmitted or lost notes");
+            Click(card.Full);
+            Require(main.IsActive && !panel.Topmost && main.Reading == null && Answer(main) == sentence,
+                "Full view did not retain the historical answer");
+            main.Width = main.MinWidth;
+            main.Height = main.MinHeight;
+            await ShotAsync(main, directory, "Follow-reading-small");
+            Require(main.Answer.ViewportHeight >= 175 && main.Result.Text == chosen.Text, "Small reading window clipped");
             clock.Restart();
             main.OnFollowShortcut(null);
             await follow.Completion.WaitAsync(TimeSpan.FromSeconds(2));
@@ -493,6 +667,7 @@ internal static class FollowCheck
         mock.ExpectedPrevious = string.Join("\n", lines.Take(3).Select(l => l.Text));
         SelectHistory(panel, lines[3]);
         await Until(() => main.CopyNotes.IsEnabled, "older line with context");
+        Click(main.Reading!.Full);
         mock.ExpectedPrevious = "";
         main.Result.Text = "I edited this sentence.";
         Click(main.Study);
@@ -511,6 +686,7 @@ internal static class FollowCheck
         SelectHistory(panel, lines[40]);
         await Until(() => main.CopyNotes.IsEnabled, "virtualized history selection");
         Require(mock.Lines.Last() == lines[40].Text, "Virtualized row lost its identity");
+        Click(main.Reading!.Full);
         mock.ExpectedPrevious = "";
         Click(main.Sample);
         var sample = Application.Current.Windows.OfType<SampleWindow>().Single();
