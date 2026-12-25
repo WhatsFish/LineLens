@@ -120,16 +120,14 @@
                     </Grid>
                 </Border>
                 <DockPanel x:Name="ContextActions" Visibility="Collapsed" Margin="0,12,0,0">
-                    <Button x:Name="Previous" Click="ChoosePrevious" Content="回看前文" Padding="10,4"
-                            ToolTip="选定台词后将发送该句和它之前最多 8 句，可能收费"/>
-                    <Button x:Name="Earlier" Click="StudyPrevious" Content="上一句" Margin="8,0,0,0" Padding="10,4"
-                            ToolTip="精读上一句，会发送该句和它之前最多 8 句，可能收费"/>
+                    <Button x:Name="Previous" Click="ChoosePrevious" Content="回看前文" Padding="10,4"/>
+                    <Button x:Name="Earlier" Click="StudyPrevious" Content="上一句" Margin="8,0,0,0" Padding="10,4"/>
                     <TextBlock x:Name="ContextCount" TextAlignment="Right" VerticalAlignment="Center"
                                Foreground="{StaticResource Secondary}" FontSize="13"/>
                 </DockPanel>
                 <DockPanel x:Name="Actions" Margin="0,15,0,0">
                     <Button x:Name="SourceButton" DockPanel.Dock="Right" Click="OpenLocal" Style="{StaticResource Link}"
-                            ToolTip="选择窗口、打开示例或识别字幕。仅在本机处理，不发送台词。"
+                            ToolTip="选择窗口、打开示例或识别字幕"
                             AutomationProperties.Name="本地取句">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="本地取句"/>
@@ -138,7 +136,7 @@
                         <Button.ContextMenu>
                             <ContextMenu Placement="Bottom" Closed="CloseLocal">
                                 <MenuItem x:Name="Capture" Click="ReadCaption" IsEnabled="False" Visibility="Collapsed"
-                                          ToolTip="只识别当前画面的英文字幕，不发送台词">
+                                          ToolTip="在本机识别当前画面的英文字幕">
                                     <MenuItem.Header>
                                         <StackPanel>
                                             <TextBlock Text="识别字幕"/>
@@ -153,11 +151,11 @@
                         </Button.ContextMenu>
                     </Button>
                     <Button x:Name="TryLine" DockPanel.Dock="Right" Click="FillExample" Content="试一句"
-                            ToolTip="填入一句示例台词，不会自动发送" Style="{StaticResource Link}" Margin="0,0,13,0"/>
+                            ToolTip="填入一句示例台词" Style="{StaticResource Link}" Margin="0,0,13,0"/>
                     <WrapPanel>
                         <Button x:Name="Retry" Click="RetryStudy" Content="重试" Margin="0,0,8,0" Visibility="Collapsed"/>
                         <Button x:Name="Back" Click="GoBack" Content="返回整句" Margin="0,0,8,0"
-                                Visibility="Collapsed" ToolTip="返回刚才的讲解，不重复发送"/>
+                                Visibility="Collapsed" ToolTip="返回刚才的讲解"/>
                         <Button x:Name="Study" Content="精读整句" Click="Submit" Margin="0,0,8,0"
                                 ToolTip="精读整句  Ctrl+Enter" AutomationProperties.AcceleratorKey="Ctrl+Enter"
                                 Foreground="White" Background="{StaticResource Accent}" IsEnabled="False"/>
@@ -173,7 +171,7 @@
                 </DockPanel>
                 <DockPanel x:Name="Feedback" Visibility="Collapsed" Margin="0,9,0,0">
                     <Button DockPanel.Dock="Right" x:Name="Stop" Content="取消" Click="Cancel" Margin="12,0,0,0"
-                            ToolTip="停止等待。已发送的文字无法撤回，可能仍会收费。" Visibility="Collapsed"/>
+                            Visibility="Collapsed"/>
                     <TextBlock x:Name="Status" Foreground="{StaticResource Secondary}" VerticalAlignment="Center"
                                TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                 </DockPanel>
@@ -181,8 +179,6 @@
                              Foreground="{StaticResource Accent}" IsIndeterminate="True"/>
                 <TextBlock x:Name="ConnectionError" TextWrapping="Wrap" Foreground="#A24224"
                            Margin="0,10,0,0" Visibility="Collapsed" FontSize="13"/>
-                <TextBlock x:Name="Privacy" Foreground="{StaticResource Secondary}" TextWrapping="Wrap"
-                           Margin="0,10,0,0" LineHeight="18" FontSize="12"/>
                 <Border Height="1" Background="{StaticResource Divider}" Margin="0,15,0,15"/>
                 <StackPanel x:Name="Guide">
                     <TextBlock Text="看视频时" FontSize="15" FontWeight="SemiBold"/>

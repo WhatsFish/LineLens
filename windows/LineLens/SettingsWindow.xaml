@@ -53,9 +53,7 @@
         <TextBlock Text="API Key（Magpie 和兼容服务可留空）"/>
         <PasswordBox x:Name="Secret" AutomationProperties.Name="API Key" Padding="8,6" Margin="0,5,0,10"/>
         <TextBlock TextWrapping="Wrap" Foreground="#456460" FontSize="13" LineHeight="21"
-                   Text="仅保存一组设置，由当前 Windows 用户加密保护。切换服务或修改地址会清空密钥。刷新列表使用当前密钥，不发送台词。"/>
-        <TextBlock TextWrapping="Wrap" Foreground="#19665D" Margin="0,8,0,0" LineHeight="22"
-                   Text="跟看默认仅在本机。精读和查词发送原句与选词，点读历史另带最多 8 句前文。保存设置会关闭 AI 学习提取。服务可能收费，不发送截图。"/>
+                   Text="密钥由当前 Windows 用户加密保护。切换服务或修改地址会清空密钥。保存设置会关闭 AI 学习提取。"/>
         <TextBlock x:Name="Error" Foreground="Firebrick" TextWrapping="Wrap" Margin="0,8"/>
         <DockPanel>
             <Button DockPanel.Dock="Right" x:Name="Enable" Content="保存并启用" Click="Save" IsDefault="True" Background="#176B60" Foreground="White"/>

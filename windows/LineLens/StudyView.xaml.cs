@@ -113,7 +113,6 @@ public partial class StudyView : UserControl
             foreach (var topic in topics) Choices.Children.Add(Choice(topic));
         }
         Choices.Visibility = topics.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        Charge.Visibility = Dark && topics.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         foreach (Button button in Choices.Children)
             SelectStyle(button, ((StudyTopic)button.Tag).Expression == card?.Selected?.Expression);
         var current = card?.Selected;

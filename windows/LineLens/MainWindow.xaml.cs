@@ -99,12 +99,10 @@ public partial class MainWindow : Window
         catch (StudyException ex) { ShowError(ex.Message); }
         UpdateModel();
         UpdateFollowControls();
-        Follow.Learning.Changed += UpdatePrivacy;
         Follow.Changed += () =>
         {
             if (!Follow.Live && historyContext != null) CancelOperation();
             UpdateFollowControls();
-            UpdatePrivacy();
         };
         Activated += (_, _) => { if (FollowPanel != null) FollowPanel.Topmost = false; };
         Deactivated += (_, _) => { if (!configuring && FollowPanel != null) FollowPanel.Topmost = true; };
@@ -284,13 +282,12 @@ public partial class MainWindow : Window
             var dialog = new SettingsWindow(store, settings, models, Timings) { Owner = this };
             if (dialog.ShowDialog() != true) return;
             Follow.Learning.Disable();
-            FollowPanel?.DismissConsent();
             discovery?.Cancel();
             models = dialog.Models;
             settings = dialog.Value;
             ClearContext();
             UpdateModel();
-            Notice(settings == null ? "已清除设置，仅本地识别。" : "已启用模型，未发送台词。");
+            Notice(settings == null ? "已清除设置，仅本地识别。" : "已启用模型。");
         }
         finally { configuring = false; }
     }
@@ -301,7 +298,7 @@ public partial class MainWindow : Window
         string provider = settings?.Provider == Provider.Custom ? "兼容服务" : settings?.Provider.ToString() ?? "";
         ModelName.Text = settings?.Model ?? "连接模型";
         ModelButton.ToolTip = settings == null ? "打开模型设置" : $"{provider} · {settings.Model}";
-        UpdatePrivacy();
+        FollowPanel?.RefreshLearning();
         if (operation != null) return;
         ClearAnswer();
     }
@@ -562,11 +559,11 @@ public partial class MainWindow : Window
                 else SetLine(text);
                 if (text.Length == 0)
                     throw new StudyException("未找到英文字幕，画面可能受保护。请重试或粘贴台词。");
-                Notice("已在本机识别，未发送台词。");
+                Notice("已在本机识别。");
             }
             if (!study) return;
             if (service == null)
-                throw new StudyException("未发送。请先连接模型，再重试。");
+                throw new StudyException("请先连接模型，再重试。");
 
             stage = request.Action;
             var line = Result.Text.Trim();
@@ -584,7 +581,7 @@ public partial class MainWindow : Window
             });
             token.ThrowIfCancellationRequested();
             Timings.Finish(reused ? "缓存复用" : "完成", reused);
-            Notice(reused ? "已复用本句讲解 · 未重新发送" : $"{stage}完成", showOnHome: false);
+            Notice(reused ? "已复用本句讲解" : $"{stage}完成", showOnHome: false);
         }
         catch (Exception ex) when (ex is OperationCanceledException or COMException or Win32Exception
                                    or InvalidOperationException or UnauthorizedAccessException or NotSupportedException

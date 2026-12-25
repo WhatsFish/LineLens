@@ -111,7 +111,7 @@ public partial class MainWindow
         studySession.Restore();
         selectedPage = "";
         DisplayCard();
-        Notice("已返回整句 · 未重新发送", showOnHome: false);
+        Notice("已返回整句", showOnHome: false);
     }
 
     private void DisplayCard()
@@ -119,7 +119,6 @@ public partial class MainWindow
         var card = studySession?.Card;
         bool opening = card != null && Answer.Visibility != Visibility.Visible;
         Answer.Display(card, selectedPage);
-        UpdatePrivacy();
         if (opening) Page.ScrollToTop();
         Reading?.Explanation.Display(card, selectedPage);
         Reading?.ShowAnswer(card != null);

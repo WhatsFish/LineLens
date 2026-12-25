@@ -103,7 +103,6 @@ public partial class FollowWindow : Window
         bool stopped = wasLive && !session.Live;
         if (stopped)
         {
-            DismissConsent();
             reviewing = session.Learning.Used;
             SetExpanded(true);
         }
@@ -127,8 +126,7 @@ public partial class FollowWindow : Window
         int count = HistoryCount;
         bool expanded = HistoryPanel.Visibility == Visibility.Visible;
         HistoryLabel.Text = $"历史 · {count}";
-        Hint.Text = "点读及同窗热键会发送本句与最多 8 句前文";
-        Hint.Visibility = session.Live ? Visibility.Visible : Visibility.Collapsed;
+        CopyFeedback.Visibility = Visibility.Collapsed;
         HistoryList.Visibility = reviewing ? Visibility.Collapsed : Visibility.Visible;
         ReviewPane.Visibility = reviewing ? Visibility.Visible : Visibility.Collapsed;
         var learning = session.Learning;
@@ -146,7 +144,6 @@ public partial class FollowWindow : Window
 
     internal void SetExpanded(bool expanded)
     {
-        DismissConsent();
         if (!expanded) ResumeHistory();
         HistoryPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
         UpdateLabels();

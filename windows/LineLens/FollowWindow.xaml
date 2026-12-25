@@ -121,22 +121,6 @@
                                        TextWrapping="Wrap" LineHeight="17" AutomationProperties.LiveSetting="Polite"/>
                         </DockPanel>
                     </Border>
-                    <Border x:Name="Consent" CornerRadius="10" Background="#14FFFFFF" Padding="10,8"
-                            Margin="0,6,0,0" Visibility="Collapsed">
-                        <StackPanel>
-                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="62">
-                                <TextBlock x:Name="Destination" FontWeight="SemiBold" TextWrapping="Wrap"
-                                           Foreground="{StaticResource Mint}" FontSize="13"/>
-                            </ScrollViewer>
-                            <TextBlock Text="仅本次跟看。确认后立即发送当前句，后续新句和修正会持续发送，可能逐句计费。停止时发完剩余队列。不会补发历史、截图或窗口信息。"
-                                       TextWrapping="Wrap" LineHeight="19" Margin="0,4,0,6" FontSize="13"/>
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                <Button Content="暂不开启" x:Name="Decline" Click="DeclineExtraction"/>
-                                <Button Content="确认开启" x:Name="Confirm" Click="ConfirmExtraction"
-                                        Style="{StaticResource Primary}" Margin="8,0,0,0"/>
-                            </StackPanel>
-                        </StackPanel>
-                    </Border>
                 </StackPanel>
                 <Grid x:Name="Actions" Margin="0,3,0,0">
                     <Grid.ColumnDefinitions>
@@ -159,7 +143,8 @@
                         </StackPanel>
                     </Border>
                 </Grid>
-                <TextBlock x:Name="Hint" Foreground="{StaticResource Secondary}" FontSize="12" TextWrapping="Wrap" Margin="0,7,0,0"/>
+                <TextBlock x:Name="CopyFeedback" Visibility="Collapsed" Foreground="{StaticResource Secondary}"
+                           FontSize="12" TextWrapping="Wrap" Margin="0,7,0,0" AutomationProperties.LiveSetting="Polite"/>
             </StackPanel>
             <Grid Grid.Row="1" x:Name="HistoryPanel" Margin="0,9,0,0">
                 <Border BorderThickness="0,1,0,0" BorderBrush="{StaticResource Rule}"/>
@@ -183,8 +168,7 @@
                     </ListBox.ItemContainerStyle>
                     <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <Button Style="{StaticResource CaptionRow}" PreviewMouseLeftButtonDown="RememberRow" Click="StudyPrevious"
-                                    ToolTip="精读会发送本句及最多 8 句前文">
+                            <Button Style="{StaticResource CaptionRow}" PreviewMouseLeftButtonDown="RememberRow" Click="StudyPrevious">
                                 <DockPanel>
                                     <TextBlock DockPanel.Dock="Left" Text="{Binding Time, StringFormat={}{0:HH:mm:ss}}"
                                                Margin="0,3,12,0" FontSize="12" Foreground="#9BACBF"/>
@@ -220,8 +204,7 @@
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
                                                 <Border BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1" Margin="0,0,6,0">
-                                                    <Button Click="StudyPointSource" Style="{StaticResource CaptionRow}" Padding="6,10"
-                                                            ToolTip="精读会发送本句及最多 8 句前文">
+                                                    <Button Click="StudyPointSource" Style="{StaticResource CaptionRow}" Padding="6,10">
                                                         <StackPanel>
                                                             <TextBlock Text="{Binding Point.Quote}" FontWeight="SemiBold"
                                                                        FontSize="16" TextWrapping="Wrap"/>

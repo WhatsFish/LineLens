@@ -140,7 +140,7 @@ public partial class MainWindow
         SetLine(caption.Text);
         historySelection = caption;
         historyContext = Follow.History.Context(caption);
-        UpdatePrivacy();
+        UpdateContext();
     }
 
     private void ClearContext()
@@ -148,26 +148,13 @@ public partial class MainWindow
         if (historyContext == null) return;
         historySelection = null;
         historyContext = null;
-        UpdatePrivacy();
+        UpdateContext();
     }
 
-    private void UpdatePrivacy()
+    private void UpdateContext()
     {
         int count = string.IsNullOrEmpty(historyContext) ? 0 : historyContext.Count(c => c == '\n') + 1;
         ContextActions.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
         ContextCount.Text = $"已结合前 {count} 句";
-        if (Follow.Learning.Enabled)
-        {
-            Privacy.Text = Follow.Live ? "AI 学习提取按句发送新句和修正。点读、切换重点或查词另附最多 8 句前文，可能收费。"
-                : "正在整理学习小结，待处理的台词可能继续发送并计费。";
-            return;
-        }
-        Privacy.Text = settings == null ? "未连接模型时仅在本机识别，不发送台词。"
-            : studySession?.Card?.Topics.Count > 1
-                ? (count > 0 ? "首次切换重点或查词会发送原句、所选内容和前文，可能收费。"
-                    : "首次切换重点或查词会发送原句和所选内容，可能收费。截图不上传。")
-            : count > 0 ? "精读和查词会发送原句、选词和前文，可能收费。编辑后不带前文。"
-            : Follow.Live ? "在跟看窗口按精读快捷键会发送本句和最多 8 句前文，可能收费。截图不上传。"
-            : "精读和查词会发送原句和选词，可能收费。截图不上传。";
     }
 }

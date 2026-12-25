@@ -26,7 +26,12 @@ internal static class LearningUiCheck
         if (!condition) throw new InvalidOperationException(reason);
     }
 
-    private static void Toggle(CheckBox button) => button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+    private static void Toggle(CheckBox button)
+    {
+        Require(button.IsEnabled && button.IsVisible, "Attempted to toggle unavailable extraction");
+        button.IsChecked = button.IsChecked != true;
+        button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+    }
 
     public static async Task DensityAsync(string? directory)
     {
@@ -63,9 +68,8 @@ internal static class LearningUiCheck
         {
             panel.Show();
             for (int i = 1; i <= 95; i++) session.RecordStudy(target, $"We still need {i} more sheets.");
-            Toggle(panel.OptIn);
             mock.Extract = (batch, _) => Task.FromResult("[]");
-            Click(panel.Confirm);
+            Toggle(panel.OptIn);
             await learning.Completion;
             foreach (var (quote, meaning, source) in examples)
             {
@@ -136,7 +140,8 @@ internal static class LearningUiCheck
         var model = ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address);
         Caption? selected = null;
         string copy = "";
-        var panel = new FollowWindow(session, line => selected = line, () => model, text => copy = text)
+        ModelSettings? configured = null;
+        var panel = new FollowWindow(session, line => selected = line, () => configured, text => copy = text)
             { ShowActivated = false, Topmost = false, Opacity = 0 };
         var learning = session.Learning;
         async Task Frame(string text, string? expected = null)
@@ -157,12 +162,11 @@ internal static class LearningUiCheck
             if (reenable)
             {
                 Toggle(panel.OptIn);
-                Click(panel.Confirm);
                 Toggle(panel.OptIn);
+                Require(!learning.Enabled && panel.OptIn.IsChecked == false, "Second click did not switch extraction off");
             }
             await Frame("");
             Toggle(panel.OptIn);
-            Click(panel.Confirm);
             await Frame("outside the old theatre.", earlier);
             Require(session.History.Lines.Count == 1, "Expected history to bridge the single blank");
             if (reenable)
@@ -174,7 +178,7 @@ internal static class LearningUiCheck
             }
             await Frame(later);
             Click(panel.Stop);
-            await Until(() => !learning.Enabled, "final batch after confirming on a blank");
+            await Until(() => !learning.Enabled, "final batch after enabling on a blank");
             string[] expected = reenable ? [correction, later] : [later];
             Require(mock.Batches.SelectMany(batch => batch).SequenceEqual(expected), "Unexpected text across a blank consent boundary");
             if (!reenable)
@@ -187,10 +191,9 @@ internal static class LearningUiCheck
             session.Start(target);
             panel.SetExpanded(false);
             await Frame("Let's call it a day.");
-            Toggle(panel.OptIn);
             var delayed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             mock.Extract = (_, token) => partial ? Task.FromResult(Summary) : delayed.Task.WaitAsync(token);
-            Click(panel.Confirm);
+            Toggle(panel.OptIn);
             await Until(() => mock.Batches.Count == 1 && (!partial || !learning.Busy), "initial batch");
             mock.Extract = (_, _) => Task.FromResult("invalid");
             await Frame("Do not resend this line.");
@@ -220,7 +223,6 @@ internal static class LearningUiCheck
             await Frame(privateStart);
             await Frame("");
             Toggle(panel.OptIn);
-            Click(panel.Confirm);
             await Frame("in the studio while we wait", privateStart + " while we wait");
             await Frame("while we wait. >> We decided to call", "We decided to call");
             await Until(() => !learning.Busy && mock.Batches.Count > 0, "fresh speaker after private overlap");
@@ -247,7 +249,6 @@ internal static class LearningUiCheck
                 panel.CurrentLine.RenderTransform == slide, "Growing a caption restarted its animation or changed identity");
             mock.Extract = Highlights;
             Toggle(panel.OptIn);
-            Click(panel.Confirm);
             await Until(() => learning.Review.Count == 1, "long sentence highlight");
             await Inspect(panel, directory, "Rolling", panel.LiveCard);
             var tail = panel.CurrentLine;
@@ -279,7 +280,6 @@ internal static class LearningUiCheck
                 mock.Extract = (_, _) => Task.FromResult("[]");
                 if (!enabledBefore) session.RecordStudy(target, noisy);
                 Toggle(panel.OptIn);
-                Click(panel.Confirm);
                 if (enabledBefore) session.RecordStudy(target, noisy);
                 await learning.Completion;
                 await Task.Delay(350);
@@ -313,22 +313,25 @@ internal static class LearningUiCheck
             Require(selected == session.History.Current, "Live caption is not directly readable");
             await Task.Delay(350);
             await Inspect(panel, directory, "Local", panel.Stop, panel.OptIn, panel.StudyCurrent, panel.Expand);
+            Require(!learning.Used && panel.OptIn.IsChecked == false && !panel.CopyFeedback.IsVisible &&
+                panel.LearningHint.Text.Length == 0 && mock.Batches.IsEmpty, "New session should start quietly and locally");
             double openHeight = panel.Height;
             Click(panel.Expand);
             Require(panel.Height < openHeight && !panel.HistoryList.IsVisible, "History did not collapse");
             Toggle(panel.OptIn);
-            await Inspect(panel, directory, "Consent", panel.Confirm, panel.Decline, panel.Stop);
-            Require(!learning.Enabled && panel.Destination.Text.Contains(model.Model) && mock.Batches.IsEmpty,
-                "The disclosure must identify the model before extraction");
-            Click(panel.Decline);
-            Require(!learning.Enabled && mock.Batches.IsEmpty, "Declining sent text");
+            Require(!learning.Enabled && panel.OptIn.IsChecked == false && panel.LearningHint.Text.Contains("设置模型") &&
+                mock.Batches.IsEmpty, "Missing model left switch on or sent a caption");
+            configured = model;
+            panel.RefreshLearning();
+            Require(!learning.Enabled && panel.LearningHint.Text.Length == 0 && mock.Batches.IsEmpty,
+                "Configuring a model enabled extraction");
             panel.Width = panel.MinWidth;
             panel.Height = panel.MinHeight;
-            Toggle(panel.OptIn);
-            await Inspect(panel, directory, "Consent-small", panel.Confirm, panel.Decline, panel.Stop);
             var first = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             mock.Extract = (_, _) => first.Task;
-            Click(panel.Confirm);
+            Toggle(panel.OptIn);
+            Require(learning.Enabled && panel.OptIn.IsChecked == true && learning.Busy && !panel.ExtractionNotice.IsVisible,
+                "One click must start extraction without a prompt");
             await Until(() => mock.Batches.Count == 1 && panel.CurrentLine.Inlines.OfType<Run>().Any(
                 r => r.Text == "call it a day" && r.TextDecorations.Count > 0), "first local underline");
             await Inspect(panel, directory, "Provisional", panel.LiveCard);
@@ -390,7 +393,7 @@ internal static class LearningUiCheck
             panel.Height = 660;
             await Inspect(panel, directory, "Summary", panel.Expand, panel.CopyReview, panel.ReviewButton);
             Click(panel.CopyReview);
-            Require(copy.Contains("【短语】call it a day") && copy.Contains("【词汇】reluctant") &&
+            Require(panel.CopyFeedback.IsVisible && copy.Contains("【短语】call it a day") && copy.Contains("【词汇】reluctant") &&
                 copy.Contains("【句式】If only we could") && copy.Contains(lines[2]) && !copy.Contains("studio lights"),
                 "Copied categories, original text and opt-in boundary");
             panel.Width = panel.MinWidth;
@@ -419,16 +422,14 @@ internal static class LearningUiCheck
             Require(!learning.Enabled && !learning.Used && panel.OptIn.IsVisible && panel.OptIn.IsChecked == false &&
                 !panel.ReviewButton.IsVisible && learning.Review.Count == 0, "New session should default off");
             Toggle(panel.OptIn);
-            model = ModelSettings.Magpie("changed-provider", mock.Address);
-            Click(panel.Confirm);
-            Require(!learning.Enabled, "Consent carried over to another model");
-            model = ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address);
             Toggle(panel.OptIn);
-            Click(panel.Confirm);
+            await learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+            Require(!learning.Enabled && mock.Batches.IsEmpty, "Immediate switch-off did not cancel dispatch");
+            Toggle(panel.OptIn);
             panel.Close();
             await session.Completion.WaitAsync(TimeSpan.FromSeconds(3));
             Require(!learning.Enabled && !session.Live && mock.Batches.IsEmpty, "Closing the panel flushed private text");
-            Console.WriteLine("PASS synthetic WPF disclosure, opt-in, grouped review, copy sink, history/source, retry, reset and close");
+            Console.WriteLine("PASS synthetic WPF single-click opt-in, missing model, grouped review, copy sink, history/source, retry, reset and close");
             await CheckTrayAsync(owner, model, mock);
         }
         finally
@@ -533,11 +534,15 @@ internal static class LearningUiCheck
             overlay.Topmost = false;
             await Until(() => window.Follow.History.Current?.Text == sample.Captions.Text, "live default");
             Require(mock.Batches.IsEmpty && mock.Lines.IsEmpty && mock.Lookups.IsEmpty, "Passive capture sent captions");
-            Toggle(overlay.OptIn);
             sample.Captions.Text = "We decided to call it a day.";
-            await Until(() => window.Follow.History.Current?.Text == sample.Captions.Text, "caption while deciding");
-            Require(mock.Batches.IsEmpty, "Clicked toggle without confirmation sent a request");
-            Click(overlay.Confirm);
+            await Until(() => window.Follow.History.Current?.Text == sample.Captions.Text, "next local caption");
+            Require(mock.Batches.IsEmpty && overlay.OptIn.IsChecked == false, "Discovery enabled extraction");
+            Toggle(overlay.OptIn);
+            await Until(() => mock.Batches.Count == 1 && !window.Follow.Learning.Busy, "one click processes current caption");
+            Toggle(overlay.OptIn);
+            await window.Follow.Learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+            Require(!window.Follow.Learning.Enabled && overlay.OptIn.IsChecked == false, "Switch-off failed");
+            Toggle(overlay.OptIn);
             Click(overlay.Stop);
             await Until(() => !window.Follow.Learning.Enabled, "short session finalization");
             Require(mock.Batches.Single().SequenceEqual([sample.Captions.Text]) &&
@@ -565,7 +570,7 @@ internal static class LearningUiCheck
             Require(reopened.HistoryList.IsVisible && !reopened.ReviewPane.IsVisible, "History lost after reopening");
             reopened.Close();
             mock.Batches.Clear();
-            Console.WriteLine("PASS owned WGC source -> OCR -> changed current at confirmation -> one opted-in caption only");
+            Console.WriteLine("PASS owned WGC source -> OCR -> one click on changed current, off/on without replay");
             await CheckShutdownAsync(window, model, mock, Program.Target(sample));
         }
         finally { sample.Close(); }

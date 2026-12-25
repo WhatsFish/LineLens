@@ -28,7 +28,7 @@
                     </Button.ContextMenu>
                 </Button>
                 <Button DockPanel.Dock="Right" x:Name="Previous" Content="前文  ▾" Padding="8,4" Margin="0,0,6,0"
-                        Visibility="Collapsed" ToolTip="选择前文精读，会另发请求及最多 8 句前文"/>
+                        Visibility="Collapsed" ToolTip="选择前文精读"/>
                 <TextBlock x:Name="TitleLabel" Text="台词精读" FontWeight="SemiBold" FontSize="14"
                            Background="Transparent" Foreground="{StaticResource Mint}" Padding="0,4"
                            Cursor="SizeAll" MouseLeftButtonDown="MoveCard"/>
@@ -46,7 +46,7 @@
                 <Button x:Name="Cancel" Content="取消" Padding="10,5" Margin="0,0,6,0"/>
                 <Button x:Name="Retry" Content="重试" Padding="10,5" Margin="0,0,6,0" Visibility="Collapsed"/>
                 <Button x:Name="Back" Content="返回整句" Padding="9,5" Margin="0,0,6,0" Visibility="Collapsed"
-                        ToolTip="返回已有的整句讲解，不再发请求"/>
+                        ToolTip="返回刚才的讲解"/>
                 <Button x:Name="Copy" Content="复制笔记" Padding="8,5" ToolTip="复制原句、译文和当前卡片的全部分区  Ctrl+Shift+C"/>
             </DockPanel>
         </Grid>

@@ -675,11 +675,9 @@ internal static class FollowCheck
             await Until(() => lines.Count >= 4, "early history");
             await ShotAsync(panel, directory, "Follow-small");
             var root = (FrameworkElement)panel.Content;
-            var hint = panel.Hint.TranslatePoint(new Point(), root);
-            Require(hint.Y + panel.Hint.ActualHeight <= root.ActualHeight + 1 && panel.Stop.IsEnabled &&
-                panel.Hint.ActualHeight + 1 >= panel.Hint.DesiredSize.Height - panel.Hint.Margin.Top &&
-                panel.CurrentLine.ActualHeight >= 20,
-                $"Compact hint or controls clipped: required {hint.Y + panel.Hint.ActualHeight}, available {root.ActualHeight}");
+            var bottom = panel.Actions.TranslatePoint(new Point(0, panel.Actions.ActualHeight), root).Y;
+            Require(bottom <= root.ActualHeight + 1 && panel.Stop.IsEnabled && !panel.CopyFeedback.IsVisible &&
+                panel.CurrentLine.ActualHeight >= 20, "Compact follow controls clipped");
             await Until(() => lines.Count >= 8, "midpoint history");
             await Until(() => lines.Count >= 10, "sufficient preceding lines");
             Require(mock.Lines.IsEmpty && mock.Lookups.IsEmpty, "Passive capture contacted the model");
