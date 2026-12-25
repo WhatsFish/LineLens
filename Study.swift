@@ -12,7 +12,10 @@ struct StudyView: View {
         self.follow = state.follow
     }
     let headings = ["本句用法", "搭配与例句", "语境与译意", "词形与用法", "构词与词源", "近义与反义", "同根词", "其他难词", "搭配与用法", "关键结构"]
-    let accent = Color(red: 0.04, green: 0.53, blue: 0.49)
+    @Environment(\.colorScheme) private var scheme
+    private var accent: Color {
+        scheme == .dark ? Color(red: 0.37, green: 0.87, blue: 0.78) : Color(red: 0.02, green: 0.43, blue: 0.41)
+    }
     var body: some View {
         if compact { readingCard.tint(accent) } else { home }
     }
@@ -26,6 +29,70 @@ struct StudyView: View {
             }.fixedSize()
         }
     }
+    @ViewBuilder private func overview(_ card: LearningCard) -> some View {
+        if !card.translation.isEmpty {
+            Text(card.translation).font(.system(size: 17, weight: .semibold))
+                .lineSpacing(3).lineLimit(compact ? 3 : nil).help(card.translation).textSelection(.enabled)
+        }
+        if card.topics.count > 1 {
+            let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 2)
+            LazyVGrid(columns: columns, spacing: 5) {
+                ForEach(card.topics) { topic in
+                    let selected = state.displayedTopic == topic
+                    Button {
+                        if !selected || state.needsRetry { state.choose(topic) }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Circle().fill(topicColor(topic.kind)).frame(width: 6, height: 6)
+                            Text(topic.expression).font(.system(size: 13, weight: selected ? .semibold : .regular))
+                                .lineLimit(2).minimumScaleFactor(0.88).multilineTextAlignment(.leading)
+                        }.padding(.horizontal, 8).padding(.vertical, 3).frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
+                        .background(selected ? accent.opacity(0.18) : Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
+                    }.buttonStyle(.plain).help("\(topic.kind) · \(topic.expression) · \(topic.meaning)")
+                    .foregroundStyle(selected ? accent : .primary)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+        }
+    }
+
+    private func topicColor(_ kind: String) -> Color {
+        switch kind {
+        case "词汇": return .mint
+        case "搭配": return .purple
+        case "句式": return .orange
+        default: return .cyan
+        }
+    }
+
+    @ViewBuilder private func detail(_ card: LearningCard) -> some View {
+        if let topic = state.displayedTopic {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(topic.expression).font(.system(size: 21, weight: .semibold, design: .serif))
+                Text(topic.meaning).font(.system(size: 17, weight: .semibold))
+                ForEach(card.sections.filter { $0.title == "音标与词性" }) { section in
+                    Text(section.rows.joined(separator: "  ")).foregroundStyle(.secondary)
+                }
+                ForEach(card.sections.filter { $0.title != "音标与词性" && !$0.rows.isEmpty }) { section in
+                    if ["核心含义", "本句用法", "常见搭配", "关键结构"].contains(section.title) {
+                        Text(section.title).font(.headline).foregroundStyle(accent).padding(.top, 4)
+                        rows(section)
+                    } else {
+                        DisclosureGroup(section.title) { rows(section) }.padding(.vertical, 3)
+                    }
+                }
+            }.textSelection(.enabled).id(topic.id)
+        }
+    }
+
+    private func rows(_ section: LearningCard.Section) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(section.rows.indices, id: \.self) { index in
+                Text(section.rows[index]).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private var readingCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             if !state.readingReady {
@@ -34,6 +101,11 @@ struct StudyView: View {
                         .lineLimit(3).help(state.line).textSelection(.enabled)
                         .transition(.offset(y: -18).combined(with: .opacity))
                 }
+            } else if let card = state.card {
+                overview(card)
+                ScrollView {
+                    detail(card).frame(maxWidth: .infinity, alignment: .leading)
+                }.id(state.displayedTopic?.id)
             } else {
                 ScrollView {
                     explanation.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 6)
@@ -52,8 +124,9 @@ struct StudyView: View {
                 HStack(spacing: 8) {
                     if state.canRestoreSentence {
                         Button("返回整句") { state.restoreSentence() }
-                    } else if state.answer.isEmpty && !state.line.isEmpty {
-                        Button("重试") { state.submit() }
+                    }
+                    if !state.busy && (state.needsRetry || state.answer.isEmpty) && !state.line.isEmpty {
+                        Button("重试") { state.retryStudy() }
                     }
                     if state.line.isEmpty {
                         Button("粘贴台词") { state.openStudy() }
@@ -87,7 +160,13 @@ struct StudyView: View {
     }
     private func copyNotes() {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(state.line + "\n\n" + state.answer, forType: .string)
+        let notes: String
+        if let card = state.card, let topic = state.displayedTopic {
+            let sections = card.sections.flatMap { [$0.title] + $0.rows }
+            notes = ([card.translation, topic.expression, topic.meaning] + sections)
+                .filter { !$0.isEmpty }.joined(separator: "\n")
+        } else { notes = state.answer }
+        NSPasteboard.general.setString(state.line + "\n\n" + notes, forType: .string)
     }
     private var home: some View {
         VStack(spacing: 0) {
@@ -142,6 +221,7 @@ struct StudyView: View {
                         StudyProgress(label: activity, waiting: state.answer.isEmpty, cancel: state.cancel)
                     } else {
                         HStack {
+                            if state.needsRetry && !state.line.isEmpty { Button("重试") { state.retryStudy() } }
                             if state.canRestoreSentence {
                                 Button("返回整句") { state.restoreSentence() }
                             } else if state.answer.isEmpty || state.wordMode {
@@ -168,6 +248,9 @@ struct StudyView: View {
                         shortcut("跟看当前窗口或停止", "⌥⌘K")
                         Text("点「跟看视频」选择窗口。点字幕可精读。开启「AI 学习提取」后，停止跟看即可回顾本次重点。")
                             .font(.callout).foregroundStyle(.secondary).lineSpacing(3)
+                    } else if let card = state.card {
+                        overview(card)
+                        detail(card)
                     } else if !state.answer.isEmpty {
                         explanation
                     }
@@ -381,7 +464,7 @@ private struct WindowTile: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(source.name).font(.headline).lineLimit(1)
                         Text(source.title.isEmpty ? "未命名窗口" : source.title).font(.caption)
-                            .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                            .foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.88).multilineTextAlignment(.leading)
                     }
                     Spacer(minLength: 0)
                 }

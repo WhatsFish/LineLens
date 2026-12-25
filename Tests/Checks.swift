@@ -85,6 +85,32 @@ import Foundation
         precondition(Tutor.wordPreview(#"{"meaning":"墨水","form":"/"#, focus: "ink") == "ink\n墨水")
         print("PASS grounded extraction and partial word streaming")
 
+        let source = "They reached an amicable settlement."
+        let structured = """
+        他们友好地达成和解。
+        词汇｜amicable｜友好的
+        搭配｜amicable settlement｜友好和解
+        词汇｜amicable｜和睦的
+        词汇｜invented｜虚构的
+        本句用法｜修饰 settlement。
+        常见搭配｜amicable agreement 友好协议
+        常见搭配｜amicable divorce 和平离婚
+        例句｜They parted amicably. 他们友好地分手了。
+        """
+        let full = LearningCard.parse(structured, source: source, streaming: false)
+        precondition(full?.topics.map(\.expression) == ["amicable", "amicable settlement"])
+        precondition(full?.sections.map(\.title) == ["本句用法", "常见搭配", "例句"])
+        precondition(full?.sections[1].rows.count == 2)
+        let streamed = LearningCard.parse(structured, source: source, streaming: true)
+        precondition(streamed?.sections.count == 2)
+        precondition(LearningCard.parse("翻译\n词汇｜amicable｜友", source: source, streaming: true)?.topics.isEmpty == true)
+        precondition(LearningCard.parse("普通文字", source: source, streaming: false) == nil)
+        let wrong = "翻译\n词汇｜able｜能\n词汇｜amicable｜友好\n本句用法｜错误匹配"
+        precondition(LearningCard.parse(wrong, source: source, streaming: false) == nil)
+        let lookup = LearningCard.parse("amicable\n友好的", source: source, streaming: true, word: true)
+        precondition(lookup?.translation.isEmpty == true && lookup?.topics.first?.meaning == "友好的")
+        print("PASS overlapping topics, streaming boundaries, language fallback and word mode")
+
         var api = Service(provider: .custom, address: "http://localhost:11434/v1", model: "sample", chat: true)
         precondition((try? api.url()) != nil)
         for address in ["http://example.com", "https://example.com/?key=test", "https://user@example.com"] {
