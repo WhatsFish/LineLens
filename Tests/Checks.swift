@@ -2,6 +2,28 @@ import Foundation
 
 @main enum Checks {
     @MainActor static func main() async throws {
+        let markdown = """
+        你把自己的需求放在首位。
+        搭配｜**put your needs first**｜把你的需求放在首位
+        **一句话记住**｜**put A first** 就是优先考虑 A。
+        关键结构｜原句中的**’ve put**是现在完成时。
+        相似表达｜**put your needs before others’** 和 **put your needs first**
+        """
+        let expected = ["put A first 就是优先考虑 A。", "原句中的’ve put是现在完成时。", "put your needs before others’ 和 put your needs first"]
+        for streaming in [true, false] {
+            let card = LearningCard.parse(markdown + "\n", source: "You've put your needs first.", streaming: streaming)
+            precondition(card?.topics.first?.expression == "put your needs first")
+            let rows = card?.sections.flatMap(\.rows).map(LearningCard.formatted) ?? []
+            precondition(rows.map { String($0.characters) } == expected)
+            let bold = rows.flatMap { row in
+                row.runs.filter { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true }
+                    .map { String(row[$0.range].characters) }
+            }
+            precondition(bold == ["put A first", "’ve put", "put your needs before others’", "put your needs first"])
+        }
+        let multiline = LearningCard.formatted("**first**  *second*\n`**literal**`")
+        precondition(String(multiline.characters) == "first  second\n**literal**")
+        print("PASS inline Markdown, mixed Chinese and English, streaming and preserved whitespace")
         let words = LookupWords.candidates(in: "She's reluctant, but he isn't. Reluctant?")
         precondition(words == ["reluctant"])
         precondition(Reader.englishRow("感觉就像是从瓶底爬出来") == nil)
@@ -47,7 +69,7 @@ import Foundation
         session.record("I have been waiting for 12 days.")
         session.record("I have been waiting for 13 days.")
         precondition(session.lines.count == 3)
-        print("PASS follow history, deduplication and opt-in")
+        print("PASS follow history, deduplication and local-only recording")
 
         let rolling = FollowSession()
         rolling.record("factors, right? Whether it be chat or co-work or autopilot, it gives")
@@ -183,6 +205,16 @@ import Foundation
         let split = LearningCard.parse(combined, source: consult, streaming: false)
         precondition(split?.topics.map(\.label) == ["consult on", "logistics"])
         precondition(split?.topics.first?.expression == "consults on" && split?.sections.count == 2)
+        let interestsSource = "You had the best interests of the firm in mind."
+        let interestsReply = "你当时是为律所着想。\n搭配｜had the best interests of the firm in mind｜为律所着想\n词汇｜firm｜律所\n本句用法｜这里指为律所着想。\n"
+        for streaming in [true, false] {
+            let result = LearningCard.parse(interestsReply, source: interestsSource, streaming: streaming)
+            precondition(result?.topics.map(\.label) == ["have … in mind", "best interests", "firm"])
+            precondition(result?.topics.first?.expression == "had the best interests of the firm in mind")
+            precondition(result?.topics.first?.bookmarkExpression == "have … in mind")
+        }
+        let team = LearningCard.parse("她为团队着想。\n搭配｜the best interests of the team｜团队的最大利益\n句式｜has the best interests of the team in mind｜为团队着想", source: "She has the best interests of the team in mind.", streaming: false)
+        precondition(team?.topics.map(\.label) == ["best interests", "have … in mind"])
         let alreadySplit = "不擅长后勤。\n短语｜not long on｜不擅长\n词汇｜logistics｜后勤\n本句用法｜不擅长安排后勤。"
         let intact = LearningCard.parse(alreadySplit, source: "I'm not long on logistics.", streaming: false)
         precondition(intact?.topics.map(\.label) == ["not long on", "logistics"])
@@ -254,9 +286,13 @@ import Foundation
         precondition(card.sections.map(\.title) == ["本句用法", "关键结构", "例句"])
         precondition(state.notebook.entries.first?.sections == card.sections)
         precondition(state.notebook.entries.first?.pending == false)
+        precondition(state.notebook.entries.first?.expression == "dig into")
+        precondition(state.notebook.entries.first?.sentence == state.line)
+        precondition(state.notebook.data.terms(state.notebook.entries, newOnly: true) == ["dig into"])
         state.choose(card.topics[1])
         await checkRequests(["regulations"])
         precondition(state.displayedTopic?.meaning == "法规")
+        precondition(state.currentEntry?.expression == "regulation")
         precondition(state.currentEntry?.meaning == "法规" && state.notebook.entries.first?.meaning == "深入研究")
         state.choose(first)
         await checkRequests([])
@@ -275,6 +311,39 @@ import Foundation
         state.submit()
         await checkRequests(["sentence"])
         precondition(!state.needsRetry)
+        state.line = "deferred to you."
+        sentenceReply = "听你的。\n短语｜deferred to｜听从\n本句用法｜说话人把决定权交给对方。"
+        detailReply = "本句用法｜尊重对方的判断。\n关键结构｜defer to + 人或判断\n例句｜I defer to her expertise. 我尊重她的专业判断。\n相似表达｜defer a decision 是推迟决定。"
+        state.submit()
+        await checkRequests(["sentence", "deferred to"])
+        precondition(state.currentEntry?.expression == "defer to")
+        precondition(state.currentEntry?.sentence == "deferred to you.")
+        precondition(!state.needsRetry && state.card?.sections.count == 4)
+        sentenceReply = """
+        ……交由你决定。
+        短语｜deferred to｜听从……的判断；交由……决定
+        一句话记住｜defer to 表示尊重并服从对方判断。
+        本句用法｜deferred to you 表示把判断权交给你。
+        关键结构｜defer to + 人，听从某人的判断
+        常见变体｜I defer to you. 我听你的。
+        例句｜We deferred to the expert. 我们听从了专家的判断。
+        """
+        state.submit()
+        await checkRequests(["sentence"])
+        guard let saved = state.currentEntry else { preconditionFailure("Missing phrase") }
+        precondition(saved.expression == "defer to" && saved.sections.count == 5 && !saved.pending)
+        try state.notebook.save(saved)
+        precondition(state.notebook.data.terms([saved], newOnly: true) == ["defer to"])
+        state.line = "But you've let personal vendettas"
+        sentenceReply = "但你让私人恩怨……\n词汇｜vendettas｜私人恩怨\n本句用法｜这里指长期的私人仇怨。"
+        state.submit()
+        await checkRequests(["sentence"])
+        guard let word = state.currentEntry else { preconditionFailure("Missing word") }
+        precondition(word.expression == "vendetta" && word.sentence == state.line && word.originalWord == "vendettas")
+        precondition(state.displayedTopic?.expression == "vendettas")
+        try state.notebook.save(word)
+        precondition(state.notebook.data.terms([word], newOnly: true) == ["vendetta"])
+        print("PASS complete and partial phrase responses, canonical bookmark and sync term")
         print("PASS missing detail recovery, bounded retries and completed answer reuse")
     }
     @MainActor private static func checkNotebook() throws {
@@ -282,6 +351,70 @@ import Foundation
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appending(path: "notebook.sqlite")
         let book = Notebook(url: url)
+        for (kind, quote, sentence, expected) in [
+            (StudyPoint.Kind.word, "wonders", "He wonders why.", "wonder"),
+            (.phrase, "looked up to", "I looked up to her.", "look up to"),
+            (.pattern, "What if", "What if we wait?", "What if")
+        ] {
+            let point = StudyPoint(index: 0, kind: kind, quote: quote, meaning: "简释")
+            let item = ReviewItem(point: point, caption: Caption(text: sentence))
+            let entry = item.entry
+            precondition(entry.expression == expected && entry.sentence == sentence && entry.meaning == point.meaning)
+            precondition(entry.eligible == (kind != .pattern) && entry.pending)
+            try book.save(entry)
+            let detail = NotebookEntry(kind: kind.rawValue, expression: expected, meaning: "详释", sentence: sentence,
+                                       translation: "译文", sections: [.init(title: "本句用法", rows: ["说明"])])
+            book.complete(detail)
+            precondition(book.entries.count == 1 && book.entries.first?.id == entry.id)
+            precondition(book.entries.first?.sections == detail.sections && book.entries.first?.pending == false)
+            try book.remove([entry.id])
+        }
+        print("PASS follow review bookmarks, canonical forms, sync eligibility and detail completion")
+        for (source, expected) in [("Looked up to", "look up to"), ("looks up to", "look up to"),
+                                   ("took advantage of", "take advantage of"), ("made a copy", "make a copy"),
+                                   ("practicing attorneys", "practicing attorneys"), ("used to", "used to"),
+                                   ("the straw that broke the camel’s back", "the straw that broke the camel’s back")] {
+            let topic = LearningCard.Topic(kind: "短语", expression: source, meaning: "")
+            precondition(topic.bookmarkExpression == expected, source)
+            precondition(topic.expression == source)
+        }
+        for (word, sentence, expected) in [
+            ("wonders", "He wonders why.", "wonder"), ("children", "The children laughed.", "child"),
+            ("lives", "He lives here.", "live"), ("lives", "They saved many lives.", "life"),
+            ("went", "She went home.", "go"), ("studied", "She studied law.", "study"),
+            ("running", "They were running.", "run"), ("taken", "These were taken.", "take"),
+            ("logistics", "He consults on logistics.", "logistics"), ("news", "I read the news.", "news"),
+            ("interested", "They are interested.", "interested"), ("FBI", "The FBI arrived.", "FBI")
+        ] {
+            let topic = LearningCard.Topic(kind: "词汇", expression: word, meaning: "")
+            let actual = topic.bookmarkExpression(in: sentence)
+            precondition(actual == expected, "\(sentence) → \(actual)")
+        }
+        let oldURL = folder.appending(path: "legacy.sqlite")
+        let oldBook = Notebook(url: oldURL)
+        let plural = NotebookEntry(kind: "词汇", expression: "vendettas", meaning: "私人恩怨", sentence: "But you've let personal vendettas", translation: "", sections: [], note: "保留")
+        let singular = NotebookEntry(kind: "词汇", expression: "vendetta", meaning: "仇怨", sentence: "vendetta", translation: "", sections: [])
+        try oldBook.save(plural)
+        try oldBook.save(singular)
+        try oldBook.markSynced(["vendetta"])
+        let upgraded = Notebook(url: oldURL)
+        precondition(upgraded.entries.count == 2 && upgraded.entries.allSatisfy { $0.term == "vendetta" })
+        precondition(upgraded.entries.first { $0.id == plural.id }?.note == "保留")
+        precondition(upgraded.data.terms(upgraded.entries, newOnly: true).isEmpty)
+        let restored = Notebook(url: folder.appending(path: "legacy-restore.sqlite"))
+        _ = try restored.restore(oldBook.backup())
+        precondition(restored.data.terms(restored.entries, newOnly: true) == ["vendetta"])
+        var edited = upgraded.entries.first { $0.id == plural.id }!
+        edited.expression = "vendettas"
+        try upgraded.save(edited)
+        let afterEdit = Notebook(url: oldURL)
+        precondition(afterEdit.entries.first { $0.id == plural.id }?.expression == "vendettas")
+        var sameSentence = singular
+        sameSentence.sentence = plural.sentence
+        var pair = NotebookData(entries: [plural, sameSentence])
+        pair.resolveLegacyWords(confirmed: [])
+        precondition(Set(pair.entries.map(\.key)).count == 2)
+        print("PASS contextual word lemmas, legacy bookmarks and shared MaiMemo status")
         let coffee = NotebookEntry(kind: "词汇", expression: "lukewarm", meaning: "微温的", sentence: "Lukewarm coffee.", translation: "温咖啡。", sections: [])
         try book.save(coffee)
         var response = coffee
@@ -358,8 +491,9 @@ extension Checks {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MemoProtocol.self]
         var credential = ""
+        var reads = 0
         let sync = MaiMemoSync(book: book, defaults: defaults, session: URLSession(configuration: config),
-                               readToken: { credential }, storeToken: { credential = $0 })
+                               readToken: { reads += 1; return credential }, storeToken: { credential = $0 })
         let records = "study/query_study_records"
         MemoProtocol.replies = [
             (records, 401, "{}"),
@@ -380,7 +514,17 @@ extension Checks {
         let deadline = ContinuousClock.now + .seconds(6)
         while book.data.imported.count < 2 && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
         precondition(MemoProtocol.replies.isEmpty && book.data.imported == ["audit", "coffee"])
-        precondition(sync.unmatched == ["unknown term"])
+        precondition(sync.unmatched == ["unknown term"] && reads == 0)
+        try book.reconcile(["audit", "coffee"], confirmed: ["audit"])
+        precondition(book.data.imported == ["audit"])
+        MemoProtocol.replies = [("study/add_words", 400, #"{"success":false,"errors":[{"message":"example rejected"}]}"#)]
+        do {
+            let api = MaiMemoAPI(token: credential, session: URLSession(configuration: config))
+            _ = try await api.add([.init(id: "1", spelling: "audit")])
+            preconditionFailure("Expected an API failure")
+        } catch {
+            precondition(error.localizedDescription.contains("添加单词失败（HTTP 400）example rejected"))
+        }
         let backup = try book.backup()
         precondition(!String(decoding: backup, as: UTF8.self).contains("test-only"))
         sync.disconnect()

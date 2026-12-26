@@ -4,9 +4,12 @@ import UniformTypeIdentifiers
 struct BookmarkButton: View {
     @ObservedObject var book: Notebook
     let entry: NotebookEntry
+    let original: String?
     @State private var removing: NotebookEntry?
     var body: some View {
-        let saved = book.entries.first { $0.key == entry.key }
+        let saved = book.entries.first { $0.key == entry.key } ?? book.entries.first {
+            $0.kind == entry.kind && $0.sentence == entry.sentence && $0.term == original?.lowercased()
+        }
         Button {
             if let saved, !saved.note.isEmpty {
                 removing = saved
@@ -21,8 +24,8 @@ struct BookmarkButton: View {
                 .font(.system(size: 17)).foregroundStyle(saved == nil ? Color.secondary : .orange)
                 .frame(width: 24, height: 24).contentShape(Rectangle())
         }.buttonStyle(.plain)
-            .help(saved == nil ? "加入单词本" : "取消收藏")
-            .accessibilityLabel(saved == nil ? "加入单词本" : "取消收藏")
+            .help(saved == nil ? "加入单词本 · \(entry.expression)" : "取消收藏")
+            .accessibilityLabel(saved == nil ? "加入单词本 · \(entry.expression)" : "取消收藏")
             .alert("取消收藏也会删除个人笔记", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { item in
                 Button("取消", role: .cancel) {}
                 Button("删除", role: .destructive) { book.perform { try book.remove([item.id]) } }
@@ -96,11 +99,13 @@ struct NotebookView: View {
                 ForEach(["全部", "词汇", "短语", "搭配", "句式", "语境"], id: \.self) { Text($0) }
             }.pickerStyle(.segmented).labelsHidden()
             if results.isEmpty {
-                if book.entries.isEmpty {
-                    ContentUnavailableView("还没有收藏", systemImage: "star", description: Text("精读或查词时，点释义旁的 ☆ 保存当前知识点和原句。"))
-                } else {
-                    ContentUnavailableView("没有匹配的收藏", systemImage: "magnifyingglass", description: Text("换个关键词或类型试试。"))
-                }
+                Group {
+                    if book.entries.isEmpty {
+                        ContentUnavailableView("还没有收藏", systemImage: "star", description: Text("精读或查词时，点释义旁的 ☆ 保存当前知识点和原句。"))
+                    } else {
+                        ContentUnavailableView("没有匹配的收藏", systemImage: "magnifyingglass", description: Text("换个关键词或类型试试。"))
+                    }
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
@@ -161,20 +166,22 @@ struct NotebookView: View {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack {
                         Text(item.expression).font(.system(size: 17, weight: .semibold, design: .serif))
-                        Text(item.meaning).foregroundStyle(.secondary).lineLimit(1)
+                        Text(LearningCard.formatted(item.meaning)).foregroundStyle(.secondary).lineLimit(1)
                         Spacer()
-                        if item.eligible && sync.connected {
-                            if book.data.imported.contains(item.term) {
-                                Image(systemName: "checkmark.circle").help("已在墨墨学习计划").foregroundStyle(.tint)
-                            } else if sync.unmatched.contains(item.term) {
-                                Image(systemName: "internaldrive").help("墨墨未匹配，已保存在本地").foregroundStyle(.secondary)
-                            } else {
-                                Image(systemName: "clock").help("待同步至墨墨").foregroundStyle(.secondary)
-                            }
-                        }
                         Text(item.kind).font(.caption.bold()).foregroundStyle(.tint)
                     }
                     Text(item.sentence).foregroundStyle(.secondary).lineLimit(2)
+                    if item.eligible && sync.connected {
+                        Group {
+                            if book.data.imported.contains(item.term) {
+                                Label("已在墨墨学习计划", systemImage: "checkmark.circle").foregroundStyle(.tint)
+                            } else if sync.unmatched.contains(item.term) {
+                                Label("仅本地 · 墨墨词库未匹配", systemImage: "internaldrive").foregroundStyle(.secondary)
+                            } else {
+                                Label("已收藏 · 墨墨待确认", systemImage: "clock").foregroundStyle(.secondary)
+                            }
+                        }.font(.caption)
+                    }
                 }
                 if !selecting { Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary) }
             }.padding(.vertical, 12).contentShape(Rectangle())
@@ -228,17 +235,17 @@ private struct EntryDetail: View {
                         field("我的笔记", $item.note)
                     } else {
                         Text(item.expression).font(.system(size: 25, weight: .semibold, design: .serif))
-                        Text(item.meaning).font(.title3.bold())
+                        Text(LearningCard.formatted(item.meaning)).font(.title3.bold())
                         VStack(alignment: .leading, spacing: 6) {
                             Text(item.sentence).font(.body.bold())
-                            if !item.translation.isEmpty { Text(item.translation).foregroundStyle(.secondary) }
+                            if !item.translation.isEmpty { Text(LearningCard.formatted(item.translation)).foregroundStyle(.secondary) }
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
                             .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
                         if !item.note.isEmpty { Text(item.note) }
                         if item.pending { Text("已保存当时的内容，详解尚未完成。").foregroundStyle(.secondary) }
                         ForEach(item.sections.indices, id: \.self) { index in
                             Text(item.sections[index].title).foregroundStyle(.tint).bold()
-                            Text(item.sections[index].rows.joined(separator: "\n")).lineSpacing(4)
+                            Text(LearningCard.formatted(item.sections[index].rows.joined(separator: "\n"))).lineSpacing(4)
                         }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
@@ -298,6 +305,7 @@ struct MaiMemoSettings: View {
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 if sync.connected {
+                    Button("核对学习计划") { sync.syncNow(checkOnly: true) }.disabled(sync.busy)
                     Button("立即同步") { sync.syncNow() }.disabled(sync.busy)
                     Button("断开连接") { sync.disconnect() }
                 } else {

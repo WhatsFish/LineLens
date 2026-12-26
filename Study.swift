@@ -1,5 +1,35 @@
 import SwiftUI
 
+private struct PlaybackBackdrop: NSViewRepresentable {
+    let radius: CGFloat
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.blendingMode = .behindWindow
+        view.material = .hudWindow
+        view.appearance = NSAppearance(named: .darkAqua)
+        view.state = .active
+        view.wantsLayer = true
+        view.layer?.cornerRadius = radius
+        view.layer?.cornerCurve = .continuous
+        view.layer?.masksToBounds = true
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+}
+
+extension View {
+    func playbackPanelStyle() -> some View {
+        let radius: CGFloat = 18
+        return self
+            .tint(.mint)
+            .background(PlaybackBackdrop(radius: radius).allowsHitTesting(false))
+            .overlay(RoundedRectangle(cornerRadius: radius).stroke(.white.opacity(0.15)))
+            .environment(\.colorScheme, .dark)
+    }
+}
+
 // Measure intrinsic heights at the panel width. A window resize must never
 // feed the previous scroll viewport back into the next height calculation.
 private struct ReadingSize: PreferenceKey {
@@ -15,6 +45,44 @@ private extension View {
             .background(GeometryReader { proxy in
                 Color.clear.preference(key: ReadingSize.self, value: proxy.size.height)
             })
+    }
+}
+
+private struct DragHandle: NSViewRepresentable {
+    final class Grip: NSView {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
+    }
+    func makeNSView(context: Context) -> Grip { Grip() }
+    func updateNSView(_ nsView: Grip, context: Context) {}
+}
+
+struct StandbyView: View {
+    @ObservedObject var state: Controller
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Image(systemName: "circle.grid.2x2.fill").foregroundStyle(.secondary)
+                .frame(width: 16, height: 32).overlay(DragHandle()).help("拖动浮窗")
+            Button { state.show() } label: {
+                HStack(spacing: 5) {
+                    Circle().fill(state.shortcutError.isEmpty ? Color.mint : .orange).frame(width: 7, height: 7)
+                    Text(state.shortcutError.isEmpty ? "就绪" : "冲突")
+                }
+            }.help(state.shortcutError.isEmpty ? "打开 LineLens" : state.shortcutError)
+            Divider().frame(height: 16)
+            Button(action: state.readLine) { Text("精读 \(state.shortcut(.read).label)") }
+            Button(action: state.toggleTracking) {
+                Text("跟看 \(state.shortcut(.follow).label)")
+            }.disabled(state.finding)
+            Button(action: state.hideStandby) {
+                Image(systemName: "xmark").frame(width: 20, height: 26)
+            }.help("隐藏浮窗，快捷键继续生效").accessibilityLabel("隐藏浮窗")
+        }
+        .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).lineLimit(1)
+        .frame(width: 266, height: 44)
+        .background(.thickMaterial, in: Capsule())
+        .overlay(Capsule().stroke(.primary.opacity(0.12)).allowsHitTesting(false))
     }
 }
 
@@ -35,7 +103,7 @@ struct StudyView: View {
     }
     var body: some View {
         Group {
-            if compact { readingCard.tint(accent) } else { home }
+            if compact { readingCard } else { home }
         }
         .onChange(of: state.displayedTopic?.id) { _, _ in page = "释义与用法" }
     }
@@ -51,7 +119,7 @@ struct StudyView: View {
     }
     @ViewBuilder private func overview(_ card: LearningCard) -> some View {
         if !card.translation.isEmpty {
-            Text(card.translation).font(.system(size: 17, weight: .semibold))
+            Text(LearningCard.formatted(card.translation)).font(.system(size: 17, weight: .semibold))
                 .lineSpacing(3).lineLimit(compact ? 3 : nil).help(card.translation).textSelection(.enabled)
         }
         if card.topics.count > 1 {
@@ -107,15 +175,15 @@ struct StudyView: View {
             let heading = VStack(alignment: .leading, spacing: 7) {
                 let term = Text(topic.label).font(.system(size: 20, weight: .semibold, design: .serif))
                 HStack(alignment: .firstTextBaseline) {
-                    Text("\(term)  \(topic.meaning)").font(.system(size: 16, weight: .semibold))
+                    Text("\(term)  \(LearningCard.formatted(topic.meaning))").font(.system(size: 16, weight: .semibold))
                         .lineSpacing(3).textSelection(.enabled)
                     Spacer(minLength: 2)
                     if let entry = state.currentEntry {
-                        BookmarkButton(book: state.notebook, entry: entry)
+                        BookmarkButton(book: state.notebook, entry: entry, original: state.displayedTopic?.label)
                     }
                 }
                 if let form = card.sections.first(where: { $0.title == "音标与词性" }) {
-                    Text(form.rows.joined(separator: "  ")).foregroundStyle(.secondary).textSelection(.enabled)
+                    Text(LearningCard.formatted(form.rows.joined(separator: "  "))).foregroundStyle(.secondary).textSelection(.enabled)
                 }
                 if pages.count > 1 && topic.kind == "词汇" {
                     Picker("词汇详情", selection: Binding(get: { selected }, set: { page = $0 })) {
@@ -146,7 +214,7 @@ struct StudyView: View {
     private func rows(_ section: LearningCard.Section) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(section.rows.indices, id: \.self) { index in
-                Text(section.rows[index]).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+                Text(LearningCard.formatted(section.rows[index])).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -175,8 +243,6 @@ struct StudyView: View {
             readingFooter.padding(.top, state.readingReady ? 10 : 0).readingBlock()
         }
         .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(.thickMaterial, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(.primary.opacity(0.1)))
         .onPreferenceChange(ReadingSize.self) { height in
             guard state.readingReady else { return }
             state.resizeReading(required: height + 32)
@@ -234,7 +300,8 @@ struct StudyView: View {
                         }
                     } label: { Image(systemName: "ellipsis.circle").font(.title3) }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("查词、原句、笔记与前文")
-                    Button("收起  Esc") { state.dismiss() }.keyboardShortcut(.cancelAction).buttonStyle(.plain).foregroundStyle(.secondary)
+                    Button("返回视频  Esc", action: state.dismiss)
+                        .keyboardShortcut(.cancelAction).buttonStyle(.plain).foregroundStyle(.secondary)
                 }.controlSize(.small).frame(height: 22)
             }
         }
@@ -245,7 +312,7 @@ struct StudyView: View {
         let notes: String
         if let card = state.card, let topic = state.displayedTopic {
             let sections = card.sections.flatMap { [$0.title] + $0.rows }
-            notes = ([card.translation, topic.expression, topic.meaning] + sections)
+            notes = ([card.translation, topic.label, topic.meaning] + sections)
                 .filter { !$0.isEmpty }.joined(separator: "\n")
         } else { notes = state.answer }
         NSPasteboard.general.setString(state.line + "\n\n" + notes, forType: .string)
@@ -313,7 +380,7 @@ struct StudyView: View {
                             }
                         }.buttonStyle(.plain).foregroundStyle(accent).disabled(state.busy)
                     }
-                    TextField("粘贴英文台词，或在视频窗口按 ⌥⌘L", text: $state.line, axis: .vertical)
+                    TextField("粘贴英文台词，或在视频窗口按 \(state.shortcut(.read).label)", text: $state.line, axis: .vertical)
                         .font(.system(size: 18, weight: .medium, design: .serif)).lineLimit(2...6)
                         .textFieldStyle(.plain).padding(14).background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
                         .disabled(state.busy)
@@ -350,13 +417,14 @@ struct StudyView: View {
                     }
                     if !state.shortcutError.isEmpty { Text(state.shortcutError).foregroundStyle(.orange) }
                     if !state.notice.isEmpty { Text(state.notice).foregroundStyle(.orange).textSelection(.enabled) }
-                    if state.accessDenied { Button("管理屏幕权限") { state.settings = true } }
+                    if state.accessDenied { ScreenPermissionControls(state: state) }
                     if !state.busy { Divider() }
                     if state.answer.isEmpty && !state.busy {
                         Text("看视频时").font(.headline)
-                        shortcut("暂停后精读英文字幕", "⌥⌘L")
-                        shortcut("跟看当前窗口或停止", "⌥⌘K")
-                        Text("点「跟看视频」选择窗口。点字幕可精读。开启「AI 学习提取」后，停止跟看即可回顾本次重点。")
+                        ForEach(VideoAction.allCases, id: \.self) { action in
+                            ShortcutRow(state: state, action: action)
+                        }
+                        Text("点字幕可精读。「AI 提取」会将字幕发送给所选模型，消耗模型额度，可在跟看窗口关闭。")
                             .font(.callout).foregroundStyle(.secondary).lineSpacing(3)
                     } else if let card = state.card {
                         overview(card)
@@ -392,18 +460,8 @@ struct StudyView: View {
                 Button("返回") { reviewing = false }.keyboardShortcut(.cancelAction)
             }.padding(18).frame(width: 450, height: 380)
     }
-    func shortcut(_ label: String, _ keys: String) -> some View {
-        HStack {
-            Text(label)
-            Spacer()
-            Text(keys).font(.system(size: 14, weight: .medium, design: .monospaced))
-                .padding(.horizontal, 9).padding(.vertical, 5).background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
-        }
-    }
     var explanation: some View {
-        let lines = state.answer.components(separatedBy: "\n").map {
-            $0.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "*# "))
-        }.filter { !$0.isEmpty }
+        let lines = state.answer.components(separatedBy: "\n").map(LearningCard.responseLine).filter { !$0.isEmpty }
         let end = lines.firstIndex { $0.hasPrefix("延伸学习") } ?? lines.count
         return VStack(alignment: .leading, spacing: 9) {
             ForEach(0..<end, id: \.self) { index in
@@ -411,31 +469,31 @@ struct StudyView: View {
                 let title = line.trimmingCharacters(in: CharacterSet(charactersIn: "：:"))
                 let parts = line.components(separatedBy: CharacterSet(charactersIn: "｜|"))
                 if state.wordMode && index == 0 {
-                    Text(line).font(.system(size: 24, weight: .semibold, design: .serif))
+                    Text(LearningCard.formatted(line)).font(.system(size: 24, weight: .semibold, design: .serif))
                 } else if state.wordMode && index == 1 {
-                    Text(line).font(.system(size: 19, weight: .semibold)).lineSpacing(4)
+                    Text(LearningCard.formatted(line)).font(.system(size: 19, weight: .semibold)).lineSpacing(4)
                 } else if index == 0 && parts.count != 2 {
-                    Text(line).font(.system(size: 19, weight: .semibold)).lineSpacing(5).padding(.bottom, 6)
+                    Text(LearningCard.formatted(line)).font(.system(size: 19, weight: .semibold)).lineSpacing(5).padding(.bottom, 6)
                 } else if index == 1 && ["重点词汇", "词汇"].contains(parts[0]) {
                     Text("重点词汇").font(.headline).foregroundStyle(accent)
                     if parts.count >= 2 {
-                        let word = Text(parts[1]).font(.system(size: 21, weight: .semibold, design: .serif))
+                        let word = Text(LearningCard.formatted(parts[1])).font(.system(size: 21, weight: .semibold, design: .serif))
                         let gloss = parts.dropFirst(2).joined(separator: "、")
-                        Text("\(word)  \(gloss)").font(.system(size: 17, weight: .medium))
+                        Text("\(word)  \(LearningCard.formatted(gloss))").font(.system(size: 17, weight: .medium))
                             .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
                     }
                 } else if index <= 1 && parts.count == 2 {
-                    Text(parts[0]).font(.headline).foregroundStyle(accent)
-                    if compact || parts[1] != state.line { Text(parts[1]).font(.system(size: 21, weight: .semibold, design: .serif)) }
+                    Text(LearningCard.formatted(parts[0])).font(.headline).foregroundStyle(accent)
+                    if compact || parts[1] != state.line { Text(LearningCard.formatted(parts[1])).font(.system(size: 21, weight: .semibold, design: .serif)) }
                 } else if state.wordMode && index == 2 && !headings.contains(title) {
-                    Text(line).foregroundStyle(.secondary)
+                    Text(LearningCard.formatted(line)).foregroundStyle(.secondary)
                 } else if headings.contains(title) {
                     Text(title).font(.headline).foregroundStyle(accent).padding(.top, 8)
-                } else { Text(line).lineSpacing(4) }
+                } else { Text(LearningCard.formatted(line)).lineSpacing(4) }
             }
             if end < lines.count {
                 DisclosureGroup("延伸学习") {
-                    Text(lines[end...].joined(separator: "\n").dropFirst(4)).lineSpacing(4)
+                    Text(LearningCard.formatted(String(lines[end...].joined(separator: "\n").dropFirst(4)))).lineSpacing(4)
                 }.padding(.top, 10)
             }
         }.textSelection(.enabled)
@@ -508,6 +566,7 @@ private struct StudyProgress: View {
 
 private struct WindowPicker: View {
     @ObservedObject var state: Controller
+    @AppStorage(FollowSession.extractionKey) private var extract = true
     @State private var revision = 0
 
     var body: some View {
@@ -523,6 +582,10 @@ private struct WindowPicker: View {
                 } label: {
                     Label(state.finding ? "刷新中…" : "刷新", systemImage: "arrow.clockwise")
                 }.disabled(state.finding)
+            }
+            HStack {
+                Toggle("AI 提取", isOn: $extract).toggleStyle(.switch).controlSize(.small)
+                Text("开启后将字幕发给所选模型，消耗模型额度。").font(.callout).foregroundStyle(.secondary)
             }
             if !state.notice.isEmpty { Text(state.notice).foregroundStyle(.secondary) }
             ScrollView {

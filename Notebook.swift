@@ -1,5 +1,55 @@
 import SwiftUI
 import SQLite3
+import NaturalLanguage
+
+extension LearningCard.Topic {
+    var bookmarkExpression: String { bookmarkExpression(in: expression) }
+
+    func bookmarkExpression(in sentence: String) -> String {
+        if kind == "词汇" { return Self.headword(label, in: sentence) }
+        guard kind == "短语" || kind == "搭配" else { return label }
+        let words = label.lowercased().split(separator: " ")
+        guard words.count >= 2, words[0].allSatisfy(\.isLetter) else { return label }
+        let particles = "up down in out on off over through into to at with for away back after around across along from about of".split(separator: " ")
+        let hasObject = words.count >= 3 && ["a", "an", "the"].contains(words[1])
+        guard particles.contains(words[1]) || hasObject || words.last == "of" else { return label }
+        // Some participles and fixed expressions change meaning when lemmatized.
+        let fixed = "used interested fed based supposed related known born tired according".split(separator: " ")
+        guard !fixed.contains(words[0]) else { return label }
+
+        let prefix = "They "
+        let text = prefix + words.joined(separator: " ") + " something."
+        let tagger = NLTagger(tagSchemes: [.lexicalClass, .lemma])
+        tagger.string = text
+        tagger.setLanguage(.english, range: text.startIndex..<text.endIndex)
+        let start = text.index(text.startIndex, offsetBy: prefix.count)
+        guard tagger.tag(at: start, unit: .word, scheme: .lexicalClass).0 == .verb,
+              let verb = tagger.tag(at: start, unit: .word, scheme: .lemma).0?.rawValue,
+              !verb.isEmpty, verb.allSatisfy(\.isLetter), verb != words[0] else { return label }
+        return verb + label.dropFirst(words[0].count)
+    }
+
+    // Tag the original sentence so “lives” can be either live or life.
+    private static func headword(_ word: String, in sentence: String) -> String {
+        guard word.wholeMatch(of: #/[a-zA-Z]+/#) != nil,
+              word != word.uppercased(),
+              !["news", "logistics", "physics", "politics", "economics", "series", "species", "goods", "clothes", "scissors", "trousers"].contains(word.lowercased()),
+              let range = sentence.range(of: "\\b" + word + "\\b", options: [.regularExpression, .caseInsensitive]) else { return word }
+        let tagger = NLTagger(tagSchemes: [.lexicalClass, .lemma, .nameType])
+        tagger.string = sentence
+        tagger.setLanguage(.english, range: sentence.startIndex..<sentence.endIndex)
+        let start = range.lowerBound
+        let (role, token) = tagger.tag(at: start, unit: .word, scheme: .lexicalClass)
+        guard token == range, role == .noun || role == .verb else { return word }
+        if sentence[start].isUppercase {
+            let name = tagger.tag(at: start, unit: .word, scheme: .nameType).0
+            if name == .personalName || name == .placeName || name == .organizationName { return word }
+        }
+        guard let lemma = tagger.tag(at: start, unit: .word, scheme: .lemma).0?.rawValue,
+              !lemma.isEmpty, lemma.allSatisfy(\.isLetter) else { return word }
+        return lemma.lowercased()
+    }
+}
 
 struct NotebookEntry: Identifiable, Codable, Equatable {
     var id = UUID()
@@ -12,6 +62,7 @@ struct NotebookEntry: Identifiable, Codable, Equatable {
     var sections: [LearningCard.Section]
     var note = ""
     var pending = false
+    var originalWord: String?
 
     var term: String { expression.lowercased() }
     var key: [String] { [kind, term, sentence] }
@@ -33,6 +84,20 @@ struct NotebookData: Codable, Equatable {
     var version = 1
     var entries: [NotebookEntry] = []
     var imported: Set<String> = []
+
+    // Leave confirmed spellings and explicit edits alone. Keep both notes
+    // if a legacy pair would acquire the same key after normalization.
+    mutating func resolveLegacyWords(confirmed: Set<String>) {
+        var keys = Set(entries.map(\.key))
+        for index in entries.indices {
+            var item = entries[index]
+            guard item.kind == "词汇", item.originalWord == nil, !confirmed.contains(item.term) else { continue }
+            let topic = LearningCard.Topic(kind: item.kind, expression: item.expression, meaning: item.meaning)
+            item.originalWord = item.expression
+            item.expression = topic.bookmarkExpression(in: item.sentence)
+            if item.key == entries[index].key || keys.insert(item.key).inserted { entries[index] = item }
+        }
+    }
 
     func terms(_ items: [NotebookEntry], newOnly: Bool) -> [String] {
         var seen = newOnly ? imported : []
@@ -95,6 +160,7 @@ struct NotebookData: Codable, Equatable {
         }
         snapshot.entries.sort { $0.created > $1.created }
         try execute("SELECT term FROM maimemo") { snapshot.imported.insert($0) }
+        snapshot.resolveLegacyWords(confirmed: snapshot.imported)
         data = snapshot
     }
     @discardableResult func perform(_ operation: () throws -> Void) -> Bool {
@@ -141,6 +207,10 @@ struct NotebookData: Codable, Equatable {
         }
     }
     func save(_ item: NotebookEntry) throws {
+        var item = item
+        if item.kind == "词汇", let old = entries.first(where: { $0.id == item.id }), old.expression != item.expression {
+            item.originalWord = old.originalWord ?? old.expression
+        }
         guard !entries.contains(where: { $0.key == item.key && $0.id != item.id }) else { throw Issue("这个原句中已经收藏过该表达。") }
         try change { snapshot in
             if let index = snapshot.entries.firstIndex(where: { $0.id == item.id }) {
@@ -155,6 +225,12 @@ struct NotebookData: Codable, Equatable {
     }
     func clearSyncState() throws {
         try change { $0.imported.removeAll() }
+    }
+    func reconcile(_ terms: [String], confirmed: [String]) throws {
+        try change {
+            $0.imported.subtract(terms)
+            $0.imported.formUnion(confirmed.map { $0.lowercased() })
+        }
     }
     func markSynced(_ terms: [String]) throws {
         try change { $0.imported.formUnion(terms.map { $0.lowercased() }) }
@@ -171,10 +247,11 @@ struct NotebookData: Codable, Equatable {
         try encoder.encode(NotebookData(entries: entries))
     }
     func restore(_ bytes: Data) throws -> Int {
-        let backup = try decoder.decode(NotebookData.self, from: bytes)
+        var backup = try decoder.decode(NotebookData.self, from: bytes)
         guard backup.version == 1 else { throw Issue("无法识别这个备份版本。") }
         var ids = Set(entries.map(\.id))
         var keys = Set(entries.map(\.key))
+        backup.resolveLegacyWords(confirmed: data.imported)
         let additions = backup.entries.filter { ids.insert($0.id).inserted && keys.insert($0.key).inserted }
         try change {
             $0.entries.append(contentsOf: additions)

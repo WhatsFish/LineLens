@@ -21,13 +21,14 @@ struct MaiMemoAPI {
         let data: Value?
     }
     enum Failure: LocalizedError {
-        case authorization, limited, invalid, unavailable
+        case authorization, limited, invalid
+        case rejected(String, Int, String)
         var errorDescription: String? {
             switch self {
             case .authorization: return "墨墨授权失效，请重新连接。"
             case .limited: return "墨墨请求频繁，稍后自动重试。"
-            case .invalid: return "墨墨返回了无法识别的数据，请检查自动同步设置。"
-            case .unavailable: return "墨墨学习接口暂时不可用，请确认 App 已开启自动同步。"
+            case .invalid: return "墨墨返回的数据格式有变化，请稍后重试。"
+            case let .rejected(stage, status, reason): return "\(stage)失败（HTTP \(status)）\(reason)"
             }
         }
     }
@@ -45,15 +46,25 @@ struct MaiMemoAPI {
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (bytes, response) = try await session.data(for: request)
         try Task.checkCancellation()
-        switch (response as? HTTPURLResponse)?.statusCode {
-        case 401, 403: throw Failure.authorization
-        case 429: throw Failure.limited
-        case 200: break
-        default: throw Failure.unavailable
-        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 401 { throw Failure.authorization }
+        if status == 429 { throw Failure.limited }
         let decoder = JSONDecoder()
+        let json = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any]
+        if status != 200 || json?["success"] as? Bool == false {
+            let stage: String
+            switch path {
+            case "study/add_words": stage = "添加单词"
+            case "study/query_study_records": stage = "查询学习记录"
+            default: stage = "匹配词库"
+            }
+            let first = (json?["errors"] as? [[String: Any]])?.first
+            let error = first ?? json?["error"] as? [String: Any] ?? json ?? [:]
+            let reason = ["message", "msg", "detail", "code"].compactMap { error[$0] as? String }.first ?? ""
+            let clean = reason.replacingOccurrences(of: token, with: "***").prefix(100)
+            throw Failure.rejected(stage, status, String(clean))
+        }
         guard let envelope = try? decoder.decode(Envelope<Value>.self, from: bytes) else { throw Failure.invalid }
-        guard envelope.success != false else { throw Failure.unavailable }
         if let value = envelope.data { return value }
         guard let direct = try? decoder.decode(Value.self, from: bytes) else { throw Failure.invalid }
         return direct
@@ -83,7 +94,7 @@ struct MaiMemoAPI {
     func add(_ words: [Word]) async throws -> [String] {
         guard !words.isEmpty else { return [] }
         let result: Addition = try await post("study/add_words", ["words": words.map { ["id": $0.id] }, "advance": false])
-        if result.added_count == words.count { return words.map(\.spelling) }
+        guard (0...words.count).contains(result.added_count) else { throw Failure.invalid }
         // A partial count cannot identify which words were added or already existed.
         let confirmed = try await recorded(words)
         return words.filter { confirmed.contains($0.id) }.map(\.spelling)
@@ -102,10 +113,19 @@ struct MaiMemoAPI {
     @Published private(set) var connected: Bool
     @Published private(set) var automatic: Bool
     @Published private(set) var busy = false
-    @Published private(set) var message = ""
+    @Published private(set) var message = "" {
+        didSet {
+            if CommandLine.arguments.contains("--check-maimemo") {
+                FileHandle.standardOutput.write(Data((message + "\n").utf8))
+            }
+        }
+    }
     @Published private(set) var unmatched = Set<String>()
     private var task: Task<Void, Never>?
     private var observation: AnyCancellable?
+    private var launchCheck = false
+    private var cachedToken: String?
+    private var needsUnlock = false
     private var retryDelay = 60
     private var nextRun = Date.distantPast
     private var rerun = false
@@ -127,7 +147,12 @@ struct MaiMemoAPI {
         automatic = enabled && defaults.bool(forKey: automaticKey)
         observation = book.$data.map { Set($0.entries.filter(\.eligible).map(\.term)) }
             .removeDuplicates().dropFirst().sink { [weak self] _ in self?.schedule() }
-        schedule()
+        if CommandLine.arguments.contains("--check-maimemo"), connected {
+            launchCheck = true
+            syncNow(checkOnly: true)
+        } else {
+            schedule()
+        }
     }
     private var pending: [String] {
         book.data.terms(book.entries, newOnly: true).map { $0.lowercased() }.filter { !unmatched.contains($0) }
@@ -143,6 +168,8 @@ struct MaiMemoAPI {
             try Task.checkCancellation()
             try book.clearSyncState()
             try storeToken(token)
+            cachedToken = token
+            needsUnlock = false
             connected = true
             defaults.set(true, forKey: enabledKey)
             message = "已验证墨墨学习接口。"
@@ -151,6 +178,7 @@ struct MaiMemoAPI {
     }
     func disconnect() {
         setAutomatic(false)
+        cachedToken = nil
         do {
             try storeToken("")
             defaults.removeObject(forKey: enabledKey)
@@ -161,6 +189,7 @@ struct MaiMemoAPI {
         } catch { message = error.localizedDescription }
     }
     func setAutomatic(_ value: Bool) {
+        launchCheck = false
         automatic = value && connected
         defaults.set(automatic, forKey: automaticKey)
         task?.cancel()
@@ -169,13 +198,14 @@ struct MaiMemoAPI {
         rerun = false
         schedule()
     }
-    func syncNow() {
+    func syncNow(checkOnly: Bool = false) {
         guard connected, !busy else { return }
+        needsUnlock = false
         unmatched.removeAll()
-        schedule(manual: true)
+        schedule(manual: true, checkOnly: checkOnly)
     }
-    private func schedule(manual: Bool = false, delay: Int = 2) {
-        guard connected, automatic || manual else { return }
+    private func schedule(manual: Bool = false, delay: Int = 2, checkOnly: Bool = false) {
+        guard connected, !needsUnlock, automatic || manual else { return }
         if busy { rerun = true; return }
         task?.cancel()
         let wait = max(manual ? 0 : Double(delay), nextRun.timeIntervalSinceNow)
@@ -183,10 +213,10 @@ struct MaiMemoAPI {
         task = Task { [weak self] in
             try? await Task.sleep(for: .seconds(wait))
             guard !Task.isCancelled else { return }
-            await self?.run()
+            await self?.run(checkOnly: checkOnly)
         }
     }
-    private func run() async {
+    private func run(checkOnly: Bool) async {
         guard connected, !busy else { return }
         busy = true
         rerun = false
@@ -195,18 +225,29 @@ struct MaiMemoAPI {
         defer {
             if !Task.isCancelled {
                 busy = false
-                if retry || rerun { schedule(delay: delay) }
+                if launchCheck {
+                    launchCheck = false
+                    if !needsUnlock && !pending.isEmpty { schedule(delay: 7) }
+                } else if retry || rerun { schedule(delay: delay) }
             }
         }
         do {
-            guard !pending.isEmpty else {
+            var remaining = checkOnly ? book.data.terms(book.entries, newOnly: false).map { $0.lowercased() } : pending
+            guard !remaining.isEmpty else {
                 if unmatched.isEmpty { message = "当前没有待同步的词条。" }
                 return
             }
-            let token = try readToken()
+            if cachedToken == nil {
+                do { cachedToken = try readToken() }
+                catch {
+                    needsUnlock = true
+                    message = "钥匙串未授权，点「立即同步」重试。"
+                    return
+                }
+            }
+            let token = cachedToken ?? ""
             guard !token.isEmpty else { throw MaiMemoAPI.Failure.authorization }
             let api = MaiMemoAPI(token: token, session: session)
-            var remaining = pending
             var failed = 0
             while !remaining.isEmpty {
                 try Task.checkCancellation()
@@ -216,6 +257,11 @@ struct MaiMemoAPI {
                 let plan = try await api.plan(batch)
                 try Task.checkCancellation()
                 unmatched.formUnion(plan.unmatched)
+                if checkOnly {
+                    try book.reconcile(batch, confirmed: plan.existing)
+                    if !remaining.isEmpty { try await Task.sleep(for: .seconds(7)) }
+                    continue
+                }
                 if !plan.existing.isEmpty { try book.markSynced(plan.existing) }
                 let active = Set(pending)
                 let words = plan.missing.filter { active.contains($0.spelling.lowercased()) }
@@ -227,17 +273,23 @@ struct MaiMemoAPI {
             }
             retryDelay = 60
             let unknown = unmatched.intersection(book.entries.filter(\.eligible).map(\.term)).count
-            var status = [String]()
+            let terms = Set(book.entries.filter(\.eligible).map(\.term))
+            let confirmed = terms.intersection(book.data.imported).count
+            var status = ["墨墨学习计划已确认 \(confirmed)/\(terms.count)"]
             if unknown > 0 { status.append("\(unknown) 个词条未匹配，保留在本地") }
             if failed > 0 { status.append("\(failed) 个待确认，请检查墨墨单词上限") }
-            message = status.isEmpty ? "已同步到墨墨学习计划" : status.joined(separator: "。")
+            message = status.joined(separator: "。")
             if failed > 0 { retry = true; delay = 1800 }
         } catch {
             guard !Task.isCancelled else { return }
             message = error.localizedDescription
+            if checkOnly { return }
             if case MaiMemoAPI.Failure.authorization = error {
+                cachedToken = nil
                 setAutomatic(false)
                 message = "授权失效，请断开连接并重新验证令牌。"
+            } else if case MaiMemoAPI.Failure.rejected(_, let code, _) = error, code < 500 {
+                return
             } else if automatic {
                 retry = true
                 delay = retryDelay

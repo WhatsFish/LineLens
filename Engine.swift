@@ -260,11 +260,43 @@ enum LookupWords {
 }
 
 struct LearningCard {
+    // Only the protocol fields are plain text. Keep inline markup intact in the body.
+    static func responseLine(_ line: String) -> String {
+        line.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacing(#/^(?:#+\s*|[*-]\s+)/#, with: "")
+    }
+
+    static func formatted(_ text: String) -> AttributedString {
+        guard text.contains(where: { "*_`~[".contains($0) }),
+              var result = try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
+        else { return AttributedString(text) }
+        result.link = nil
+        // Markdown can miss emphasis touching Chinese text and an apostrophe.
+        if result.characters.contains("*"), !text.contains("`"), !text.contains("\\*") {
+            let plain = String(result.characters)
+            for match in plain.matches(of: #/\*\*([^*\n]+)\*\*/#).reversed() {
+                guard let range = Range(match.range, in: result) else { continue }
+                var bold = AttributedString(String(match.1))
+                bold.inlinePresentationIntent = .stronglyEmphasized
+                result.replaceSubrange(range, with: bold)
+            }
+        }
+        return result
+    }
+
+    private static func field(_ text: String) -> String {
+        text.trimmingCharacters(in: CharacterSet(charactersIn: " *_`"))
+    }
+
     struct Topic: Identifiable, Equatable {
         let kind: String
         let expression: String
         let meaning: String
+        var isMindPattern: Bool {
+            kind != "词汇" && expression.wholeMatch(of: #/(?:have|has|had|having)\s+(?:[\w’'-]+\s+){1,10}in\s+mind/#.ignoresCase()) != nil
+        }
         var label: String {
+            if isMindPattern { return "have … in mind" }
             if kind == "短语", expression.wholeMatch(of: #/consult(?:s|ed|ing) on/#.ignoresCase()) != nil { return "consult on" }
             return expression
         }
@@ -289,12 +321,18 @@ struct LearningCard {
     func hasExplanation(for topic: Topic) -> Bool {
         let trim = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
         let gloss = topic.meaning.trimmingCharacters(in: trim)
-        return sections.contains { section in
+        let populated = sections.filter { section in
             section.title != "音标与词性" && section.rows.contains { row in
                 let text = row.trimmingCharacters(in: trim)
                 return !text.isEmpty && text != gloss && text != topic.expression && text != topic.expression + "  " + gloss
             }
         }
+        if topic.kind == "短语" || topic.kind == "搭配" {
+            let titles = Set(populated.map(\.title))
+            return titles.contains("本句用法") && titles.contains("关键结构") &&
+                !titles.isDisjoint(with: ["例句", "搭配与例句"])
+        }
+        return !populated.isEmpty
     }
 
     // Compare whole words so a location or an article cannot turn an existing
@@ -335,6 +373,16 @@ struct LearningCard {
         if let hint = Self.objectHint(in: source), !primary.expression.localizedCaseInsensitiveContains(hint) {
             add(topics.first { $0.expression.lowercased() == hint.lowercased() }
                 ?? Topic(kind: "词汇", expression: hint, meaning: ""))
+        }
+        // Keep the original span for detail requests, but teach the frame
+        // and any independently useful object as separate entries.
+        if let span = source.firstMatch(of: #/\b(?:have|has|had|having)\s+(?:[\w’'-]+\s+){0,3}(best interests)(?:\s+[\w’'-]+){0,6}\s+in mind\b/#.ignoresCase()) {
+            let frame = String(span.0)
+            add(topics.first { $0.expression.caseInsensitiveCompare(frame) == .orderedSame }
+                ?? Topic(kind: "句式", expression: frame, meaning: "心里考虑着……"))
+            let interests = String(span.1)
+            add(topics.first { $0.expression.caseInsensitiveCompare(interests) == .orderedSame }
+                ?? Topic(kind: "搭配", expression: interests, meaning: "最大利益"))
         }
         var frame = Self.phrase(in: source)
         if frame == nil, topics.count == 1, primary.kind == "短语",
@@ -455,27 +503,30 @@ struct LearningCard {
     static func parse(_ text: String, source: String, streaming: Bool, word: Bool = false) -> LearningCard? {
         var lines = text.components(separatedBy: "\n")
         if streaming && !word { lines.removeLast() }
-        let clean = lines.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " *#\t\r")) }.filter { !$0.isEmpty }
+        let clean = lines.map(responseLine).filter { !$0.isEmpty }
         guard let first = clean.first else { return nil }
         var card = LearningCard(translation: word ? "" : first, topics: [], sections: [])
         if word {
             guard clean.count >= 2 else { return nil }
-            card.topics.append(Topic(kind: "词汇", expression: first, meaning: clean[1]))
+            card.topics.append(Topic(kind: "词汇", expression: field(first), meaning: clean[1]))
         }
         let kinds = ["词汇", "短语", "搭配", "句式", "语境"]
         let headings = ["音标与词性", "核心含义", "本句用法", "常见搭配", "例句", "词形变化", "派生词", "词源",
                         "近义词辨析", "一句话记住", "常见变体", "相似表达", "关键结构", "搭配与例句"]
         let aliases = ["词形": "词形变化", "分词": "词形变化", "同根词": "派生词", "构词与词源": "词源",
                        "近义与反义": "近义词辨析", "近反义辨析": "近义词辨析", "记忆提示": "一句话记住",
-                       "一句话": "一句话记住", "核心感觉": "核心含义"]
+                       "一句话": "一句话记住", "核心感觉": "核心含义", "常用结构": "关键结构",
+                       "常见结构": "关键结构", "双语例句": "例句", "易混辨析": "相似表达"]
         for line in clean.dropFirst(word ? 2 : 1) {
-            var parts = line.components(separatedBy: CharacterSet(charactersIn: "｜|")).map { $0.trimmingCharacters(in: .whitespaces) }
+            let record = line.wholeMatch(of: #/\*\*([^*]*[｜|][^*]*)\*\*/#).map { String($0.1) } ?? line
+            var parts = record.components(separatedBy: CharacterSet(charactersIn: "｜|")).map { $0.trimmingCharacters(in: .whitespaces) }
             if !word, parts.count == 1, let match = line.wholeMatch(of: #/(搭配|短语|词汇|语境|句式)\s+(.+?)\s{2,}(.+)/#) {
                 parts = [String(match.1), String(match.2), String(match.3)]
             }
+            parts[0] = field(parts[0])
             if !word, parts.count >= 3, kinds.contains(parts[0]) {
                 if !card.sections.isEmpty { break }
-                var expression = parts[1]
+                var expression = field(parts[1])
                 if expression.lowercased() == "consult on", let frame = Self.phrase(in: source), frame.label == "consult on" {
                     expression = frame.expression
                 }
@@ -488,7 +539,11 @@ struct LearningCard {
                 let kind = single && ["搭配", "短语"].contains(parts[0]) ? "词汇" : parts[0]
                 let raw = Topic(kind: kind, expression: expression, meaning: parts.last ?? "")
                 var topic = raw
-                if ["搭配", "短语"].contains(kind), let frame = Self.phrase(in: raw.expression),
+                if raw.isMindPattern {
+                    topic = Topic(kind: "句式", expression: expression, meaning: "心里考虑着……")
+                } else if let core = expression.wholeMatch(of: #/(?:the )?(best interests) of(?: [\w’'-]+)*/#.ignoresCase()) {
+                    topic = Topic(kind: "搭配", expression: String(core.1), meaning: "最大利益")
+                } else if ["搭配", "短语"].contains(kind), let frame = Self.phrase(in: raw.expression),
                    raw.expression.hasPrefix(frame.expression) {
                     topic = frame.expression == raw.expression ? Topic(kind: "短语", expression: raw.expression, meaning: raw.meaning) : frame
                 }
@@ -554,14 +609,19 @@ enum Tutor {
     static let base = "http://127.0.0.1:3425/v1"
     static let defaultModel = "copilot/gpt-4.1"
     static func explain(_ line: String, context: String, service: Service, focus: String = "", topic: LearningCard.Topic? = nil, event: @escaping StudyEvent = { _, _ in }) async throws -> String {
+        let expressionPrompt = """
+        必须逐行写完下面三项，即使台词只有几个词。每项提供不同信息，标题后用｜分隔。
+        本句用法｜摘录最短原文，解释说话人的意思和语气。残句不猜主语或剧情。
+        关键结构｜用原形写出可套用的结构，说明介词后接谁或什么，指出原句词形的作用
+        例句｜换个场景写一句自然的英文，附简体中文译文
+        有易混义时追加「相似表达｜对比另一用法及含义」，优先区分同一动词搭配变化引起的意思变化。
+        有常用变体时追加「常见变体｜变体及中文义」。最后写「一句话记住｜简明语感提示」。
+        """
         let detailPrompt = """
         只详解首项。每行严格为 标题｜内容，不加说明或 Markdown。详解第一行必须是：
         本句用法｜摘录含该重点的最短语境，解释它在句中怎样使用、为什么这样译，避免重复简明中文义
-        如果首项是短语、搭配、句式或语境，接着逐行写完：
-        关键结构｜可复用的原形或句型，说明可替换的部分
-        常见变体｜自然变体及中文义
-        例句｜不同场景的英文短句配中文译文
-        一句话记住｜点明语感或易错点
+        如果首项是短语、搭配、句式或语境，使用下面格式，本句用法只写一次：
+        \(expressionPrompt)
         仅当首项为词汇时，按如下清单逐项写完，每一行左侧标题原样输出：
         音标与词性｜英美音标、词性
         一句话记住｜用白话点破这个词和易混词的区别
@@ -581,6 +641,7 @@ enum Tutor {
         排序标准：先问“知道哪个词的意思，整句马上就懂了？”优先把该难词、行业词、熟词生义作为词汇第一项，直接解释本句义。若懂词后整个组合可以直译，普通动词、修饰语和强调语气仅在本句用法说明，不另列搭配。只有懂每个词仍推不出整体义时，习语优先。语境仅在无其他学习重点时使用。对象提示 objectHint 是可能的核心名词，若有专业义，必须作为首项。若有其他独立难点仍要列出。
         每项都要能独立复用。通常选1至3项，仅当确有四个不同难点才选4项。数量单位、请求句型和真正的固定搭配可单列。只保留最短自然表达，去掉无关的方位、地点、人名、冠词和引出名词的介词。禁止把同一表达加上这些修饰再列一次。单词和包含它的搭配只有在引入新义或独特用法时才并列。固定动宾搭配保留整体。不可直译的习语整体优先，不拆普通单词。确实只有一个重点时才选一个。最影响理解的排第一。具体描述性质的难词优先于计量单位和普通动词。数量表达取完整的数量词 + 单位 + of。短回应仅列语境。
         若介词后的名词是可替换的话题或领域，短语只取到介词，专业名词另列。例：specializes in oncology 分为「短语｜specializes in｜专攻……」和「词汇｜oncology｜肿瘤学」。固定习语和 make a copy 这类固定动宾搭配保持完整。只有本句用法引用完整语境。
+        可替换宾语夹在句式中间时，用原文连续片段定位句式，在关键结构中用省略号标出可替换部分，宾语中的独立搭配另列。例如 had the best interests of the team in mind 列「搭配｜best interests｜最大利益」「句式｜had the best interests of the team in mind｜心里考虑着……」。本句用法解释为团队着想，结构说明 have … in mind。结合前文判断 firm 指公司还是律所，专业义可单列。
         一个单词必须标为词汇。普通被动语态只列分词本身。避免把整个分句当作一个词条。动词短语与其宾语各有独立含义时分列。原文中的数量修饰不得跳过，不要把中间有其他词的两段拼起来。
         例如 We followed several tips and tracked down the prime suspect. 可选「词汇｜tips｜线索」「短语｜tracked down｜追查到」「搭配｜prime suspect｜主要嫌疑人」。
         优先规则：先识别整体非字面义。遇到习语只列原文中的整个习语，不单列它的动词、名词或整句改写。例如 She got cold feet. 只列「短语｜got cold feet｜临阵退缩」。
@@ -609,7 +670,7 @@ enum Tutor {
             if topic?.kind == "词汇" {
                 prompt = instruction + detailPrompt
             } else {
-                prompt = instruction + "只讲该表达整体或句型。每行严格写 标题｜内容。依次写本句用法、关键结构、常见变体、相似表达、例句、一句话记住。给可复用模板和双语例句。"
+                prompt = instruction + expressionPrompt
             }
         }
         var inputFields = ["current": line, "previous": context, "focus": focus,

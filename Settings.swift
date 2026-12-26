@@ -76,21 +76,20 @@ struct SettingsView: View {
             }
             Text("测试连接和精读可能消耗 API 额度。精读时，截图留在本机，台词和前文交给所选服务处理。若首个重点缺少讲解，会自动补问一次。").font(.caption).foregroundStyle(.secondary)
             Divider()
+            VStack(alignment: .leading, spacing: 8) {
+                Text("视频快捷键").font(.headline)
+                ForEach(VideoAction.allCases, id: \.self) { action in
+                    ShortcutRow(state: state, action: action)
+                }
+                if !state.shortcutError.isEmpty { Text(state.shortcutError).foregroundStyle(.orange) }
+            }.controlSize(.regular)
+            Divider()
             MaiMemoSettings(sync: state.maiMemo)
             Divider()
             Toggle("在菜单栏显示字幕气泡图标", isOn: $state.menuVisible).toggleStyle(.switch)
             Text("可从 Dock 或 ⌘ Tab 返回。跟看视频时，菜单栏会临时显示 ON。").font(.caption).foregroundStyle(.secondary)
-            HStack {
-                if state.checkingAccess {
-                    ProgressView("正在检查屏幕录制权限…").progressViewStyle(.circular)
-                } else {
-                    Button("检测屏幕权限") { Task { await state.checkAccess() } }
-                }
-                Button("屏幕录制设置…") {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") { NSWorkspace.shared.open(url) }
-                }
-                if state.accessDenied { Button("在 Finder 中显示") { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) } }
-            }.controlSize(.small)
+            ScreenPermissionControls(state: state)
+            Text(Bundle.main.bundlePath).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             if !state.notice.isEmpty { Text(state.notice).font(.callout) }
             Divider()
             #if !LINELENS_TOOLS
@@ -162,5 +161,73 @@ struct SettingsView: View {
             draft.save(); state.service = draft
             state.settings = false; state.onboarding = false; state.notice = ""
         } catch { message = error.localizedDescription }
+    }
+}
+
+struct ShortcutRow: View {
+    @ObservedObject var state: Controller
+    let action: VideoAction
+    @State private var editing = false
+    @State private var draft = VideoAction.read.standard
+    @State private var error = ""
+
+    var body: some View {
+        HStack {
+            Text(action.title)
+            Spacer()
+            Button(state.shortcut(action).label) {
+                error = ""
+                draft = state.shortcut(action)
+                editing = true
+            }.frame(minWidth: 80, alignment: .trailing)
+            .help("更改快捷键")
+            .popover(isPresented: $editing) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(action.title).font(.headline)
+                    HStack {
+                        Picker("修饰键", selection: $draft.modifiers) {
+                            ForEach(VideoShortcut.modifiersList, id: \.self) { Text(VideoShortcut.symbols($0)).tag($0) }
+                        }
+                        Picker("按键", selection: $draft.key) {
+                            ForEach(VideoShortcut.keys, id: \.self) { Text($0).tag($0) }
+                        }
+                    }.labelsHidden()
+                    .onChange(of: draft) { error = "" }
+                    if !error.isEmpty { Text(error).foregroundStyle(.orange) }
+                    HStack {
+                        Button("恢复默认") { draft = action.standard }
+                        Spacer()
+                        Button("应用") {
+                            do {
+                                try state.bind(action, to: draft)
+                                editing = false
+                            } catch { self.error = error.localizedDescription }
+                        }.buttonStyle(.borderedProminent)
+                    }
+                }.padding().frame(width: 252)
+            }
+        }
+    }
+}
+
+struct ScreenPermissionControls: View {
+    @ObservedObject var state: Controller
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button("打开系统设置…") { state.openScreenPermissions() }
+                Button("在 Finder 中显示") { state.revealApplication() }
+                if state.checkingAccess {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button("检测屏幕权限") { Task { await state.checkAccess() } }
+                }
+            }.controlSize(.small)
+            if state.accessDenied {
+                Text("列表里没有 LineLens？点「＋」添加 Finder 中选中的应用。若开关已开启但仍无法录屏，先点「−」移除旧记录，再重新添加。")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }

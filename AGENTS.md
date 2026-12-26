@@ -10,7 +10,7 @@
 
 ## 开发与验证
 
-- **macOS** 入口在根目录。先看 [CONTRIBUTING.md](CONTRIBUTING.md)。离线检查用 `bash scripts/tool.sh test`，涉及构建和分发时运行 `bash scripts/verify.sh`。更新用户机器上的应用前先核对运行版本和跟看会话。个人项目使用个人签名身份。
+- **macOS** 入口在根目录。先看 [CONTRIBUTING.md](CONTRIBUTING.md)。离线检查用 `bash scripts/tool.sh test`，涉及构建和分发时运行 `bash scripts/verify.sh`。更新用户机器上的应用前先核对运行版本和跟看会话。个人项目使用个人签名身份。交付本机测试使用 `bash scripts/install-local.sh`，统一从 `/Applications/LineLens.app` 启动，核对运行路径与构建号。
 - **Windows** 入口在 [windows/README.md](windows/README.md)。从仓库根目录运行 `dotnet run --project .\windows\Checks -c Release`，再按改动选取文档中的交互、视频、模型或打包检查。
 - **跨端体验** 对照项目记忆中的样例。性能相关改动说明模型、输入、计时边界和样本数。区分本机已测项与等待另一平台验证的项。
 - **提交前** 对照目标分支检查完整变更。PR 说明用户可感知的变化、关键实现、验证结果、已知限制和跨端影响。仅修改文档时核对引用、示例与 Git 差异即可。
