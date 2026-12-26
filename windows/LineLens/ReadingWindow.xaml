@@ -22,7 +22,7 @@
                         AutomationProperties.Name="更多操作" ToolTip="指定查词、原句与完整精读">
                     <Button.ContextMenu>
                         <ContextMenu Placement="Bottom">
-                            <MenuItem x:Name="Lookup" Header="指定查词" InputGestureText="Ctrl+D"/>
+                            <MenuItem x:Name="Lookup" Header="指定查词"/>
                             <MenuItem x:Name="Full" Header="查看原句与完整精读"/>
                         </ContextMenu>
                     </Button.ContextMenu>
@@ -47,7 +47,7 @@
                 <Button x:Name="Retry" Content="重试" Padding="10,5" Margin="0,0,6,0" Visibility="Collapsed"/>
                 <Button x:Name="Back" Content="返回整句" Padding="9,5" Margin="0,0,6,0" Visibility="Collapsed"
                         ToolTip="返回刚才的讲解"/>
-                <Button x:Name="Copy" Content="复制笔记" Padding="8,5" ToolTip="复制原句、译文和当前卡片的全部分区  Ctrl+Shift+C"/>
+                <Button x:Name="Copy" Content="复制笔记" Padding="8,5" ToolTip="复制原句、译文和当前卡片的全部分区"/>
             </DockPanel>
         </Grid>
     </Border>

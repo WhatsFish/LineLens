@@ -97,13 +97,13 @@ internal static class CardUiCheck
             Choose(home, 1);
             await Until(() => main.CopyNotes.IsEnabled, "quantity");
             Require(home.Term.Text == "a few ounces of" && !home.Pages.IsVisible && mock.Requests.Count == 2, "Double submission");
-            WordCheck.Choose(main, "coffee");
+            await WordCheck.ChooseAsync(main, "coffee");
             await Until(() => main.Back.IsVisible && main.CopyNotes.IsEnabled, "lookup");
             Click(main.CopyNotes);
             Require(copied.Contains("我请你取") && copied.Contains("土耳其语") && !copied.Contains("计量单位"), "Lookup note leaked topic");
             Click(main.Back);
             Require(home.Term.Text == "a few ounces of" && Answer(main).Contains("加几盎司水"), "Lost quantity after lookup");
-            WordCheck.Choose(main, "coffee");
+            await WordCheck.ChooseAsync(main, "coffee");
             Click(main.Back);
             Choose(home, 0);
             Require(home.Term.Text == "lukewarm" && mock.Requests.Count == 3 && Answer(main).Contains("常见搭配"), "Cached return");

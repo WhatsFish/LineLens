@@ -72,8 +72,10 @@ public partial class SettingsWindow : Window
         {
             var chord = reading ? keys.Study : keys.Follow;
             var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
-            var modifiers = new ComboBox { ItemsSource = VideoChord.Options.Values, SelectedItem = VideoChord.Options[chord.Modifiers],
-                Width = 144, Margin = new Thickness(0) };
+            var choices = VideoChord.Options.Where(pair => pair.Key is 1 or 2 || pair.Key == chord.Modifiers)
+                .Select(pair => pair.Value).ToArray();
+            var modifiers = new ComboBox { ItemsSource = choices, SelectedItem = VideoChord.Options[chord.Modifiers],
+                Width = choices.Length == 2 ? 80 : 144, Margin = new Thickness(0) };
             var key = new ComboBox { ItemsSource = "1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ".ToCharArray(), SelectedItem = chord.Key,
                 Width = 64, Margin = new Thickness(8, 0, 8, 0) };
             var apply = new Button { Content = "应用", Padding = new Thickness(9, 4, 9, 4) };
@@ -88,7 +90,13 @@ public partial class SettingsWindow : Window
                     Error.Foreground = System.Windows.Media.Brushes.DarkSlateGray;
                     Error.Text = $"已应用 {candidate}";
                 }
-                catch (StudyException ex) { ShowError(ex.Message); }
+                catch (StudyException ex)
+                {
+                    var current = reading ? keys.Study : keys.Follow;
+                    modifiers.SelectedItem = VideoChord.Options[current.Modifiers];
+                    key.SelectedItem = current.Key;
+                    ShowError(ex.Message);
+                }
             };
             row.Children.Add(new TextBlock { Text = reading ? "暂停精读" : "切换跟看", Width = 80, VerticalAlignment = VerticalAlignment.Center });
             row.Children.Add(modifiers);

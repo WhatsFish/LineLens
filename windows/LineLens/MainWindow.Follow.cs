@@ -1,8 +1,6 @@
-using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Interop;
 using System.Windows.Media;
 
 namespace LineLens;
@@ -10,22 +8,20 @@ namespace LineLens;
 public partial class MainWindow
 {
     private string? historyContext;
-    internal FollowSession Follow { get; } = new();
+    internal FollowSession Follow { get; }
     internal FollowWindow? FollowPanel { get; private set; }
 
-    internal void ShowFollowShortcut(int error = 0)
+    internal void ShowFollowShortcut(VideoChord chord, int error = 0)
     {
         FollowKey.Visibility = error == 0 ? Visibility.Visible : Visibility.Collapsed;
         FollowError.Visibility = error == 0 ? Visibility.Collapsed : Visibility.Visible;
-        FollowHint.Text = Bindings?.Follow.ToString() ?? "Ctrl+Alt+K";
-        if (error != 0)
-            FollowError.Text = error == 1409 ? "快捷键已占用，请用跟看按钮" : $"快捷键不可用（{error}）";
+        FollowHint.Text = error == 0 ? chord.ToString() : "";
     }
 
     internal void OnFollowShortcut(VideoWindow? foregroundWindow)
     {
         if (Follow.Live) Follow.Stop();
-        else if (!configuring && operation == null) StartFollow(foregroundWindow);
+        else if (!configuring && operation == null) StartFollow(foregroundWindow, settings);
     }
 
     private void ToggleFollow(object sender, RoutedEventArgs e)
@@ -41,7 +37,20 @@ public partial class MainWindow
     private void ShowFollowPicker()
     {
         var menu = new ContextMenu { PlacementTarget = FollowToggle, Placement = PlacementMode.Bottom };
-        PopulateWindows(menu.Items, StartFollow);
+        var model = settings;
+        var extraction = new MenuItem
+        {
+            Header = model == null ? "AI 提取（未连接模型，本次仅本地）" : "AI 提取",
+            IsCheckable = true, IsChecked = Follow.Extraction.Enabled, StaysOpenOnClick = true
+        };
+        extraction.Click += (_, _) =>
+        {
+            Follow.Extraction.Choose(extraction.IsChecked);
+            if (Follow.Extraction.Error is { } error) ShowError(error);
+        };
+        PopulateWindows(menu.Items, target => StartFollow(target, model == settings ? model : null));
+        menu.Items.Insert(0, new Separator());
+        menu.Items.Insert(0, extraction);
         FollowToggle.ContextMenu = menu;
         menu.Closed += (_, _) =>
         {
@@ -50,7 +59,7 @@ public partial class MainWindow
         menu.IsOpen = true;
     }
 
-    private void StartFollow(VideoWindow? target)
+    private void StartFollow(VideoWindow? target, ModelSettings? model)
     {
         try
         {
@@ -69,7 +78,7 @@ public partial class MainWindow
         ClearAnswer();
         SetSource(target);
         bool returnFocus = IsActive;
-        Follow.Start(target);
+        Follow.Start(target, model);
         ShowPanel();
         Topmost = false;
         WindowState = WindowState.Minimized;
@@ -95,12 +104,12 @@ public partial class MainWindow
         FollowToggle.IsEnabled = operation == null;
         FollowToggle.Content = Follow.Live ? "● 跟看中" : "跟看视频";
         FollowToggle.Foreground = Follow.Live ? (Brush)FindResource("Accent") : Foreground;
-        FollowToggle.ToolTip = Follow.Live ? "显示跟看浮窗，可在浮窗中停止跟看" : "选择窗口开始本地跟看。开始新一轮会清空上次历史和小结。";
+        FollowToggle.ToolTip = Follow.Live ? "显示跟看浮窗，可在浮窗中停止跟看" : "选择视频窗口和 AI 提取偏好。开始新一轮会清空上次历史和小结。";
         History.Visibility = !Follow.Live && Follow.History.Lines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         History.Content = Follow.Learning.Used ? "学习小结" : "历史";
         GuideText.Text = Follow.Live ? "点「跟看中」返回浮窗，可点读字幕或停止跟看。"
             : History.Visibility == Visibility.Visible ? "点「跟看视频」选择窗口。选定后会开始新一轮，清空上次历史和小结。"
-            : "点「跟看视频」选择窗口，点字幕即可精读。开启「AI 提取」后，停止跟看即可回顾本次重点。";
+            : "点「跟看视频」选择窗口和 AI 提取偏好，点字幕即可精读。";
     }
 
     private void StudyCaption(Caption caption) => StudyCaption(caption, inEditor: false);

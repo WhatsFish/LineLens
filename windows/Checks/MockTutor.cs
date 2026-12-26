@@ -30,6 +30,7 @@ internal sealed class MockTutor : IAsyncDisposable
     public ConcurrentQueue<string[]> Batches { get; } = new();
     public Func<string[], CancellationToken, Task<string>> Extract { get; set; } = (_, _) => Task.FromResult("[]");
     public string? ExtractionDelta { get; set; }
+    public int ExtractionStatus { get; set; } = 200;
     public string ExpectedPrevious { get; set; } = "";
     public ConcurrentQueue<(string Line, string Focus)> Lookups { get; } = new();
     public TaskCompletionSource FinishEntry { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -144,6 +145,11 @@ internal sealed class MockTutor : IAsyncDisposable
                 throw new InvalidOperationException("Invalid learning request");
             var lines = data.EnumerateArray().Select(line => line.GetString()!).ToArray();
             Batches.Enqueue(lines);
+            if (ExtractionStatus != 200)
+            {
+                context.Response.StatusCode = ExtractionStatus;
+                return;
+            }
             if (magpie && !chat && ExtractionDelta is { } delta)
             {
                 context.Response.ContentType = "text/event-stream";

@@ -417,11 +417,16 @@ internal static class FollowCheck
         var sample = new SampleWindow();
         sample.Show();
         sources.Add(Program.Target(sample));
-        main.ShowStudyShortcut(alternate: true);
-        main.ShowFollowShortcut();
+        main.ShowStudyShortcut(VideoChord.AlternateStudy);
+        main.ShowFollowShortcut(VideoChord.AlternateFollow);
         Click(main.FollowToggle);
         var picker = main.FollowToggle.ContextMenu;
         Require(picker is { IsOpen: true } && !main.Follow.Live, "No-source follow did not offer a picker");
+        var extraction = picker.Items.OfType<MenuItem>().Single(item => item.IsCheckable);
+        Require(extraction.IsChecked, "Fresh picker must default to AI extraction");
+        extraction.IsChecked = false;
+        Click(extraction);
+        Require(picker.IsOpen && !main.Follow.Extraction.Enabled && mock.Batches.IsEmpty, "Picker choice started capture");
         main.HandleShortcut(Key.Escape, ModifierKeys.None);
         Require(!picker.IsOpen && !main.Follow.Live && main.WindowState == WindowState.Normal, "Dismissed picker started capture");
         await Until(() => main.FollowToggle.ContextMenu == null, "close source menu");
@@ -451,7 +456,7 @@ internal static class FollowCheck
         var saved = main.Follow.History.Lines.Single();
         Click(main.FollowToggle);
         picker = main.FollowToggle.ContextMenu;
-        Require(!main.Follow.Live && picker.Items.OfType<MenuItem>().Single().InputGestureText.Length > 0,
+        Require(!main.Follow.Live && picker.Items.OfType<MenuItem>().Single(item => !item.IsCheckable).InputGestureText.Length > 0,
             "Previously selected window was started implicitly or not marked");
         main.HandleShortcut(Key.Escape, ModifierKeys.None);
         Require(!main.Follow.Live && main.Follow.History.Lines.Single() == saved && main.Follow.Target == original &&
@@ -460,7 +465,7 @@ internal static class FollowCheck
         Click(main.FollowToggle);
         picker = main.FollowToggle.ContextMenu;
         sample.Title = "LineLens · Another episode";
-        Click(picker.Items.OfType<MenuItem>().Single());
+        Click(picker.Items.OfType<MenuItem>().Single(item => !item.IsCheckable));
         picker.IsOpen = false;
         Require(!main.Follow.Live && main.Status.Text.Contains("重新选择") && main.Follow.History.Lines.Single() == saved,
             "Source changed while picking but stale capture started or cleared history");
@@ -471,7 +476,7 @@ internal static class FollowCheck
         sources.Add(Program.Target(other));
         Click(main.FollowToggle);
         picker = main.FollowToggle.ContextMenu;
-        var choices = picker.Items.OfType<MenuItem>().ToArray();
+        var choices = picker.Items.OfType<MenuItem>().Where(item => !item.IsCheckable).ToArray();
         Require(choices.Length == 2 && choices.All(i => i.InputGestureText.Length == 0) &&
             choices.All(i => !Equals(i.ToolTip, original.ToString())), "Fresh picker reused the previous window title");
         Click(choices.Single(i => Equals(i.ToolTip, sources[1].ToString())));
@@ -514,14 +519,14 @@ internal static class FollowCheck
             var panel = main.FollowPanel!;
             Require(main.WindowState == WindowState.Minimized && !panel.IsActive, "Follow took focus");
             main.WindowState = WindowState.Normal;
-            main.ShowStudyShortcut(alternate: true);
-            main.ShowFollowShortcut();
+            main.ShowStudyShortcut(VideoChord.AlternateStudy);
+            main.ShowFollowShortcut(VideoChord.AlternateFollow);
             await ShotAsync(main, directory, "Shortcut-active");
             Require(main.SourceLabel.Text == target.Title && Equals(main.Capture.ToolTip, target.ToString()) &&
                 main.Result.Text == edit && main.Capture.IsEnabled, "Shortcut did not synchronize the selected window");
             CheckMinimumControls(main);
-            main.ShowStudyShortcut(alternate: true, error: 1409);
-            main.ShowFollowShortcut(error: 1409);
+            main.ShowStudyShortcut(VideoChord.Study, error: 1409);
+            main.ShowFollowShortcut(VideoChord.Follow, error: 1409);
             await ShotAsync(main, directory, "Shortcut-conflict");
             CheckMinimumControls(main);
             Require(main.ShortcutError.IsVisible && main.FollowError.IsVisible && !main.StudyKey.IsVisible &&
@@ -602,8 +607,8 @@ internal static class FollowCheck
             main.WindowState = WindowState.Normal;
             main.Width = size.Width;
             main.Height = size.Height;
-            main.ShowStudyShortcut(alternate: true);
-            main.ShowFollowShortcut();
+            main.ShowStudyShortcut(VideoChord.AlternateStudy);
+            main.ShowFollowShortcut(VideoChord.AlternateFollow);
         }
     }
 
@@ -701,7 +706,7 @@ internal static class FollowCheck
             Require(previous.Items.Count == 8 && ((MenuItem)previous.Items[0]).ToolTip as string == lines[7].Text,
                 "Previous menu included later captions or omitted the nearest one");
             previous.IsOpen = false;
-            WordCheck.Choose(main, "reluctant");
+            await WordCheck.ChooseAsync(main, "reluctant");
             await Until(() => Answer(main).ReplaceLineEndings("\n").Contains("reluctant\n不太情愿的"), "word gloss");
             Require(card.Explanation.IsVisible && card.Cancel.IsVisible && card.Back.IsVisible && !card.Copy.IsVisible,
                 "Word preview lost return or exposed unfinished notes");
@@ -879,7 +884,7 @@ internal static class FollowCheck
             var card = main.Reading!;
             Click((Button)card.Explanation.Choices.Children[1]);
             await Until(() => main.CopyNotes.IsEnabled, "history detail");
-            WordCheck.Choose(main, "train");
+            await WordCheck.ChooseAsync(main, "train");
             await Until(() => main.CopyNotes.IsEnabled, "history dictionary");
             Click(card.Back);
             SelectHistory(panel, caption);

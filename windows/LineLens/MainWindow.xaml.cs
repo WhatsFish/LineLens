@@ -83,8 +83,9 @@ public partial class MainWindow : Window
 
     internal MainWindow(SettingsStore store, Func<VideoWindow?>? foreground, string? magpieAddress = null,
         Action<string>? writeNotes = null, Func<IReadOnlyList<VideoWindow>>? availableWindows = null,
-        string? dataFolder = null, Func<VideoChord, Action, IDisposable>? register = null)
+        string? dataFolder = null, Func<VideoChord, Action, IDisposable>? register = null, FollowSession? follow = null)
     {
+        Follow = follow ?? new FollowSession(dataFolder: dataFolder);
         Book = new Notebook(dataFolder == null ? null : Path.Combine(dataFolder, "Notebook.sqlite"));
         Memo = new MaiMemoSync(Book, dataFolder);
         Closed += (_, _) => Memo.Dispose();
@@ -131,8 +132,9 @@ public partial class MainWindow : Window
             Bindings = new VideoBindings(dataFolder, register ?? ((chord, action) =>
                 new StudyShortcut((HwndSource)PresentationSource.FromVisual(this), chord, action)),
                 () => OnShortcut(foreground), () => OnFollowShortcut(Follow.Live ? null : foreground.Invoke()));
-            try { Bindings.Start(); UpdateShortcuts(); }
+            try { Bindings.Start(); }
             catch (StudyException ex) { ShowError(ex.Message); }
+            UpdateShortcuts();
         };
         StateChanged += (_, _) =>
         {
@@ -179,26 +181,21 @@ public partial class MainWindow : Window
         finally { discovery = null; }
     }
 
-    internal bool UsesAlternate { get; private set; }
-
     internal void UpdateShortcuts()
     {
         if (Bindings == null) return;
-        ShowStudyShortcut(Bindings.Study == new VideoChord(7, 'L'), Bindings.StudyError);
-        ShowFollowShortcut(Bindings.FollowError);
+        ShowStudyShortcut(Bindings.Study, Bindings.StudyError);
+        ShowFollowShortcut(Bindings.Follow, Bindings.FollowError);
         UpdateStandby();
     }
 
-    internal void ShowStudyShortcut(bool alternate, int error = 0)
+    internal void ShowStudyShortcut(VideoChord chord, int error = 0)
     {
-        UsesAlternate = alternate && error == 0;
-        ShortcutLabel.Text = Bindings?.Study.ToString() ?? (alternate ? "Shift+Ctrl+Alt+L" : "Ctrl+Alt+L");
+        ShortcutLabel.Text = error == 0 ? chord.ToString() : "";
         StudyKey.Visibility = error == 0 ? Visibility.Visible : Visibility.Collapsed;
         ShortcutError.Visibility = error == 0 ? Visibility.Collapsed : Visibility.Visible;
         Placeholder.Text = error == 0 ? $"粘贴英文台词，或在视频窗口按 {ShortcutLabel.Text}"
             : "粘贴英文台词，或点「本地取句」识别字幕";
-        if (error != 0)
-            ShortcutError.Text = error == 1409 ? "快捷键已占用，请用「本地取句」" : $"快捷键不可用（{error}）";
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -230,10 +227,9 @@ public partial class MainWindow : Window
         discovery?.Cancel();
     }
 
-    internal void BindStudyShortcut(char key, bool alternate, Func<VideoWindow?> resolve)
+    internal void BindStudyShortcut(VideoChord chord, Func<VideoWindow?> resolve)
     {
-        shortcut = new StudyShortcut((HwndSource)PresentationSource.FromVisual(this), key,
-            () => OnShortcut(resolve), alternate);
+        shortcut = new StudyShortcut((HwndSource)PresentationSource.FromVisual(this), chord, () => OnShortcut(resolve), chord.Key);
     }
 
     internal async void OnShortcut(Func<VideoWindow?> resolve)
@@ -282,23 +278,6 @@ public partial class MainWindow : Window
             else scroll.PageUp();
             return true;
         }
-        if (operation != null) return false;
-        if (key == Key.D && modifiers == ModifierKeys.Control)
-        {
-            if (Lookup.IsEnabled) OpenWords();
-            else Notice("请输入包含实义词的英文台词。");
-            return true;
-        }
-        if (key == Key.Enter && modifiers == ModifierKeys.Control)
-        {
-            if (Study.IsEnabled) SubmitSentence();
-            return true;
-        }
-        if (key == Key.C && modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && CopyNotes.IsEnabled)
-        {
-            CopyNote();
-            return true;
-        }
         return false;
     }
 
@@ -320,6 +299,7 @@ public partial class MainWindow : Window
         try
         {
             var dialog = new SettingsWindow(store, settings, models, Timings) { Owner = this };
+            if (sender == ShortcutError || sender == FollowError) dialog.Shortcuts.IsExpanded = true;
             if (dialog.ShowDialog() != true) return;
             Follow.Learning.Disable();
             discovery?.Cancel();

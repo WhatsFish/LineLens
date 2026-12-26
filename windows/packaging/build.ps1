@@ -1,13 +1,13 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([switch]$Offline, [switch]$Msix)
+param([switch]$Offline, [switch]$Msix, [string]$OutputDirectory = "$PSScriptRoot\out")
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $dotnet = "$env:LOCALAPPDATA\LineLens\dotnet\dotnet.exe"
 if (!(Test-Path -LiteralPath $dotnet)) { $dotnet = 'dotnet.exe' }
-$out = Join-Path $PSScriptRoot 'out'
+$out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 
 function Complete-Package($Path) {
     $hash = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()

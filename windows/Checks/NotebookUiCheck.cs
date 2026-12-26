@@ -51,7 +51,7 @@ internal static class NotebookUiCheck
             await Shot(main, "Starred");
             mock.StudyChunks = [];
             mock.StudyReply = (_, _) => Task.FromResult("""{"meaning":"法规","usage":"指适用的规定。"}""");
-            WordCheck.Choose(main, "regulations");
+            await WordCheck.ChooseAsync(main, "regulations");
             await Until(() => main.CopyNotes.IsEnabled, "word");
             Click(main.Answer.Star);
             await Until(() => main.Book.Entries.Count == 2, "word saved");

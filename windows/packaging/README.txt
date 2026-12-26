@@ -13,15 +13,18 @@ then choose subtitle recognition from the same menu.
 Expect "We decided to call it a day." You can paste a sentence instead.
 
 The app can reuse saved settings or discover Magpie on this computer.
-Try a sentence and press Ctrl+Enter to study it. Select a topic to load its
-details, or press Ctrl+D to look up a word. Ctrl+Shift+C copies the original
-line, available translation and all sections of the selected card.
+Use the home buttons to study a sentence, look up a word or copy the selected
+card. The compact panel also offers word lookup in its overflow menu.
 Star a point to save it locally. Open the notebook to edit notes or export a
 JSON backup before moving to a new computer. MaiMemo sync is optional and
 requires an explicit connection. Only eligible terms are sent to MaiMemo.
-Minimize to the standby bar. The two shortcuts can be changed in Settings.
+Alt+1 studies the foreground video. Alt+2 starts or stops following it.
+If either key is taken, the app tries Ctrl+1 and Ctrl+2 together. Check the
+home screen or standby bar for active shortcuts. Change them in Settings.
 
 Study uses the selected model and up to eight prior captions from the same
-video. Follow starts with local recognition only. Turn on AI extraction to
-process the current and subsequent captions; turn it off to stop extraction.
+video. AI extraction defaults on when you start following with a model ready.
+For local recognition only, turn it off in the window picker before selecting
+a video. The picker and follow panel remember the same choice across restarts.
+Unmatched suggestions are skipped without blocking later captions.
 Provider usage charges may apply. See licenses for component terms.

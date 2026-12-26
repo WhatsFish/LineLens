@@ -134,7 +134,8 @@ public partial class FollowWindow : Window
         Empty.Text = !reviewing ? "之前的字幕会显示在这里。" : learning.Error != null ? "还没有确认的重点。"
             : learning.Enabled ? "提取到的重点会显示在这里。"
             : learning.End == ExtractionEnd.Cancelled ? "提取已取消，没有已完成的重点。"
-            : learning.End == ExtractionEnd.Interrupted ? "提取已中断，没有已完成的重点。" : "本次暂无可复习的重点。";
+            : learning.End == ExtractionEnd.Interrupted ? "提取已中断，没有已完成的重点。"
+            : learning.SkippedCount > 0 ? "未匹配的重点已跳过，本次暂无可复习的重点。" : "本次暂无可复习的重点。";
     }
 
     internal void SetExpanded(bool expanded)

@@ -20,6 +20,7 @@ internal static class Program
         CardCheck.CheckRules();
         LearningCheck.CheckRules();
         StudyCheck.CheckAddresses();
+        ViewingCheck.CheckBindings();
         if (args is ["--maimemo"])
         {
             MaiMemoCheck.RunAsync().GetAwaiter().GetResult();
@@ -53,12 +54,12 @@ internal static class Program
         }
         if (args.Length == 0) return 0;
         if (args is not (["--live"] or ["--live", _] or ["--video"] or ["--browser", "chrome" or "edge"]
-            or ["--notebook-ui" or "--watch-ui"] or ["--notebook-ui" or "--watch-ui", _]
+            or ["--notebook-ui" or "--watch-ui" or "--controls-ui"] or ["--notebook-ui" or "--watch-ui" or "--controls-ui", _]
             or ["--study"] or ["--study", _] or ["--image" or "--image-prefix", _, _] or ["--magpie"] or ["--discover"]
-            or ["--words" or "--follow" or "--learning-ui" or "--density" or "--cards-ui"]
+            or ["--words" or "--follow" or "--learning-ui" or "--learning-ui-local" or "--density" or "--cards-ui"]
             or ["--magpie" or "--words" or "--follow" or "--learning-ui" or "--density" or "--cards-ui", _] or ["--tray" or "--tray-local"]))
         {
-            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --image-prefix file.png prefix | --magpie [screenshot directory] | --discover | --words [screenshot directory] | --follow [screenshot directory] | --tray | --tray-local | --learning | --learning-ui [screenshot directory] | --density [screenshot directory] | --cards | --cards-ui [screenshot directory] | --notebook | --notebook-ui [screenshot directory] | --maimemo | --watch-ui [screenshot directory] | --home-ready | --study-replay existing.jsonl | --study-eval new.jsonl (live model)]");
+            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --image-prefix file.png prefix | --magpie [screenshot directory] | --discover | --words [screenshot directory] | --follow [screenshot directory] | --tray | --tray-local | --learning | --learning-ui [screenshot directory] | --learning-ui-local | --density [screenshot directory] | --cards | --cards-ui [screenshot directory] | --notebook | --notebook-ui [screenshot directory] | --maimemo | --watch-ui [screenshot directory] | --controls-ui [screenshot directory] | --home-ready | --study-replay existing.jsonl | --study-eval new.jsonl (live model)]");
             return 2;
         }
 
@@ -77,10 +78,12 @@ internal static class Program
                 "--cards-ui" => CardUiCheck.RunAsync(args.ElementAtOrDefault(1)),
                 "--notebook-ui" => NotebookUiCheck.RunAsync(args.ElementAtOrDefault(1)),
                 "--watch-ui" => ViewingCheck.RunAsync(args.ElementAtOrDefault(1)),
+                "--controls-ui" => ControlsCheck.RunAsync(args.ElementAtOrDefault(1)),
                 "--follow" => FollowCheck.RunAsync(args.ElementAtOrDefault(1)),
                 "--tray" => TrayCheck.RunAsync(),
                 "--tray-local" => TrayCheck.RunAsync(registerShortcut: false),
                 "--learning-ui" => LearningUiCheck.RunAsync(args.ElementAtOrDefault(1)),
+                "--learning-ui-local" => LearningUiCheck.RunAsync(null, capture: false),
                 "--density" => LearningUiCheck.DensityAsync(args.ElementAtOrDefault(1)),
                 "--discover" => StudyCheck.CheckDiscoveryAsync(),
                 _ => CheckWindowsAsync(args.ElementAtOrDefault(1))

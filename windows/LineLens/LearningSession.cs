@@ -27,7 +27,8 @@ internal sealed class LearningSession
     public ExtractionEnd End { get; private set; }
     public int PendingCount => pending.Count;
     public int DiscardedCount { get; private set; }
-    public bool Unmatched { get; private set; }
+    public int SkippedCount { get; private set; }
+    public bool LastBatchSkipped { get; private set; }
     public string? Error { get; private set; }
     public Task Completion { get; private set; } = Task.CompletedTask;
     public event Action? Changed;
@@ -40,6 +41,7 @@ internal sealed class LearningSession
         results.Clear();
         submitted.Clear();
         Used = Paused = false;
+        SkippedCount = 0;
         End = ExtractionEnd.None;
         DiscardedCount = 0;
         Deactivate();
@@ -49,6 +51,7 @@ internal sealed class LearningSession
     {
         if (Enabled || Paused) return;
         service = settings;
+        LastBatchSkipped = false;
         Used = true;
         End = ExtractionEnd.None;
         DiscardedCount = 0;
@@ -71,7 +74,6 @@ internal sealed class LearningSession
         approved.Clear();
         finishing = false;
         retryBatch = [];
-        Unmatched = false;
         Error = null;
         ClearHints();
         pending.Clear();
@@ -159,7 +161,6 @@ internal sealed class LearningSession
     {
         if (Paused || Error == null) return;
         Error = null;
-        Unmatched = false;
         foreach (var (caption, source) in pending)
             if (caption.Text == source) caption.Highlight(StudyPoint.LocalHint(source));
         Send();
@@ -206,7 +207,7 @@ internal sealed class LearningSession
                     if (hint != null && hint != newest.Caption.Display.Hint) newest.Caption.Highlight(hint);
                 });
                 token.ThrowIfCancellationRequested();
-                var ungrounded = new List<(Caption Caption, string Source)>();
+                int skipped = 0;
                 for (int i = 0; i < batch.Length; i++)
                 {
                     var row = batch[i];
@@ -214,29 +215,25 @@ internal sealed class LearningSession
                     string source = caption.Text;
                     if (!approved.Contains(caption) || submitted.GetValueOrDefault(caption) != source ||
                         !pending.Contains((caption, source))) continue;
-                    if (unmatched.Contains(i))
-                    {
-                        ungrounded.Add((caption, source));
-                        continue;
-                    }
                     var confirmed = points.Where(point => point.Index == i).ToArray();
+                    bool missing = unmatched.Contains(i);
                     if (row.Source != source)
                     {
                         if (!CaptionHistory.SameWords(row.Source, source)) continue;
                         var valid = confirmed.Select(point => point.Revalidate(source)).OfType<StudyPoint>().ToArray();
-                        if (confirmed.Length != 0 && valid.Length == 0)
-                        {
-                            ungrounded.Add((caption, source));
-                            continue;
-                        }
+                        missing |= confirmed.Length != 0 && valid.Length == 0;
                         confirmed = valid;
                     }
+                    // An ungrounded suggestion is not a failed request. Retire the
+                    // row like an empty answer, retaining history and valid peers.
+                    if (missing) skipped++;
                     pending.Remove((caption, source));
                     caption.Highlight(null, confirmed);
                     results.AddRange(confirmed.Select(point => new ReviewItem(point, caption, source)));
                 }
-                retryBatch = ungrounded.ToArray();
-                if (retryBatch.Length != 0) throw new UnmatchedQuoteException();
+                retryBatch = [];
+                SkippedCount += skipped;
+                LastBatchSkipped = skipped > 0;
                 Changed?.Invoke();
             }
             while (pending.Count > 0);
@@ -249,10 +246,7 @@ internal sealed class LearningSession
         catch (Exception ex) when (ex is StudyException or OperationCanceledException)
         {
             if (worker == owner)
-            {
-                Unmatched = ex is UnmatchedQuoteException;
                 Error = ex is StudyException ? ex.Message : "提取超时，请重试。";
-            }
         }
         finally
         {

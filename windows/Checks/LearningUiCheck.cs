@@ -26,7 +26,7 @@ internal static class LearningUiCheck
         if (!condition) throw new InvalidOperationException(reason);
     }
 
-    private static void Toggle(CheckBox button)
+    internal static void Toggle(CheckBox button)
     {
         Require(button.IsEnabled && button.IsVisible, "Attempted to toggle unavailable extraction");
         button.IsChecked = button.IsChecked != true;
@@ -82,16 +82,21 @@ internal static class LearningUiCheck
             mock.Extract = (_, _) => Task.FromResult(Summary);
             session.RecordStudy(target, "I still need a moment to finish this sketch.");
             await learning.Completion;
-            Require(learning.Unmatched && learning.Review.Count == 17 && panel.LearningStatus.Text.Contains("未匹配"),
-                "Ungrounded extraction must not create a point");
-            await Inspect(panel, directory, "Mismatch", panel.Retry, panel.Expand, panel.ReviewButton);
+            Require(learning.SkippedCount == 1 && learning.Review.Count == 17 && panel.LearningHint.Text.Contains("跳过") &&
+                !panel.Retry.IsVisible && !panel.ExtractionNotice.IsVisible && learning.PendingCount == 0,
+                "Ungrounded extraction must not create a point or show a retry");
+            await Inspect(panel, directory, "Mismatch", panel.OptIn, panel.Expand, panel.ReviewButton);
+            mock.Extract = (_, _) => Task.FromResult("not JSON");
+            session.RecordStudy(target, "A service problem still needs a retry.");
+            await learning.Completion;
+            Require(learning.Error != null && panel.Retry.IsVisible, "Format error was silently ignored");
             Click(panel.Stop);
             await Inspect(panel, directory, "Paused", panel.Retry, panel.CancelBatch, panel.Expand, panel.ReviewButton);
             Click(panel.CancelBatch);
             await Inspect(panel, directory, "Summary", panel.CopyReview, panel.Expand, panel.ReviewButton, panel.Stop);
-            Require(panel.HistoryLabel.Text.EndsWith("113") && panel.ReviewLabel.Text.EndsWith("17") &&
+            Require(panel.HistoryLabel.Text.EndsWith("114") && panel.ReviewLabel.Text.EndsWith("17") &&
                 panel.PanelSurface.Background is SolidColorBrush { Color.A: 255 } &&
-                panel.LearningStatus.Text.Contains("已取消"), "Expected opaque partial summary with 17/113 counts");
+                panel.LearningStatus.Text.Contains("已取消"), "Expected opaque partial summary with 17/114 counts");
             panel.Width = panel.MinWidth;
             await Inspect(panel, directory, "Narrow", panel.CopyReview, panel.Expand, panel.ReviewButton, panel.Stop);
             session.Start(target);
@@ -127,7 +132,7 @@ internal static class LearningUiCheck
         return Task.FromResult(JsonSerializer.Serialize(items));
     }
 
-    public static async Task RunAsync(string? directory)
+    public static async Task RunAsync(string? directory, bool capture = true)
     {
         await using var mock = new MockTutor();
         await mock.StartAsync();
@@ -314,7 +319,7 @@ internal static class LearningUiCheck
             await Task.Delay(350);
             await Inspect(panel, directory, "Local", panel.Stop, panel.OptIn, panel.LiveCard, panel.Expand);
             Require(!learning.Used && panel.OptIn.IsChecked == false && !panel.CopyFeedback.IsVisible &&
-                panel.LearningHint.Text.Length == 0 && mock.Batches.IsEmpty, "New session should start quietly and locally");
+                panel.LearningHint.Text.Contains("未连接模型") && mock.Batches.IsEmpty, "Missing model must keep capture local");
             double openHeight = panel.Height;
             Click(panel.Expand);
             Require(panel.Height < openHeight && !panel.HistoryList.IsVisible, "History did not collapse");
@@ -323,7 +328,7 @@ internal static class LearningUiCheck
                 mock.Batches.IsEmpty, "Missing model left switch on or sent a caption");
             configured = model;
             panel.RefreshLearning();
-            Require(!learning.Enabled && panel.LearningHint.Text.Length == 0 && mock.Batches.IsEmpty,
+            Require(!learning.Enabled && panel.LearningHint.Text.Contains("本轮仅本地") && mock.Batches.IsEmpty,
                 "Configuring a model enabled extraction");
             panel.Width = panel.MinWidth;
             panel.Height = panel.MinHeight;
@@ -428,7 +433,7 @@ internal static class LearningUiCheck
             panel.SetExpanded(false);
             await Frame("A new session with no model requests.");
             Require(!learning.Enabled && !learning.Used && panel.OptIn.IsVisible && panel.OptIn.IsChecked == false &&
-                !panel.ReviewButton.IsVisible && learning.Review.Count == 0, "New session should default off");
+                !panel.ReviewButton.IsVisible && learning.Review.Count == 0, "A session started without a model must remain local");
             Toggle(panel.OptIn);
             Toggle(panel.OptIn);
             await learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
@@ -438,7 +443,7 @@ internal static class LearningUiCheck
             await session.Completion.WaitAsync(TimeSpan.FromSeconds(3));
             Require(!learning.Enabled && !session.Live && mock.Batches.IsEmpty, "Closing the panel flushed private text");
             Console.WriteLine("PASS synthetic WPF single-click opt-in, missing model, grouped review, copy sink, history/source, retry, reset and close");
-            await CheckTrayAsync(owner, model, mock);
+            if (capture) await CheckTrayAsync(owner, model, mock);
         }
         finally
         {
@@ -480,7 +485,8 @@ internal static class LearningUiCheck
             if (dialog.IsVisible) dialog.Close();
         });
         Click(window.Settings);
-        Require(!learning.Enabled && window.ModelName.Text.Contains("local-mock"), "Model change retained consent");
+        Require(!learning.Enabled && window.ModelName.Text.Contains("local-mock") && window.Follow.Extraction.Enabled,
+            "Model change restarted extraction or overwrote the preference");
         window.Follow.Stop();
         await window.Follow.Completion.WaitAsync(TimeSpan.FromSeconds(3));
         Require(mock.Batches.Count == 1 && mock.Batches.Single().Single() != "Queued only.", "Model change sent a queued caption");
@@ -536,11 +542,12 @@ internal static class LearningUiCheck
         {
             sample.Show();
             sample.Captions.Text = "See you tomorrow.";
+            window.Follow.Extraction.Choose(false);
             window.OnFollowShortcut(Program.Target(sample));
             var overlay = window.FollowPanel ?? throw new InvalidOperationException("Missing panel");
             overlay.Opacity = 0;
             overlay.Topmost = false;
-            await Until(() => window.Follow.History.Current?.Text == sample.Captions.Text, "live default");
+            await Until(() => window.Follow.History.Current?.Text == sample.Captions.Text, "explicit local choice");
             Require(mock.Batches.IsEmpty && mock.Lines.IsEmpty && mock.Lookups.IsEmpty, "Passive capture sent captions");
             sample.Captions.Text = "We decided to call it a day.";
             await Until(() => window.Follow.History.Current?.Text == sample.Captions.Text, "next local caption");

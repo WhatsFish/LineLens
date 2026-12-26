@@ -158,10 +158,8 @@
                         <Button x:Name="Back" Click="GoBack" Content="返回整句" Margin="0,0,8,0"
                                 Visibility="Collapsed" ToolTip="返回刚才的讲解"/>
                         <Button x:Name="Study" Content="精读整句" Click="Submit" Margin="0,0,8,0"
-                                ToolTip="精读整句  Ctrl+Enter" AutomationProperties.AcceleratorKey="Ctrl+Enter"
                                 Foreground="White" Background="{StaticResource Accent}" IsEnabled="False"/>
                         <Button x:Name="Lookup" Click="ChooseWord" AutomationProperties.Name="指定查词"
-                                AutomationProperties.AcceleratorKey="Ctrl+D" ToolTip="选择单词后再查词  Ctrl+D"
                                 Visibility="Collapsed" IsEnabled="False">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="指定查词"/>
@@ -188,16 +186,16 @@
                         <Border x:Name="StudyKey" DockPanel.Dock="Right" Style="{StaticResource Keycap}">
                             <TextBlock x:Name="ShortcutLabel"/>
                         </Border>
-                        <TextBlock x:Name="ShortcutError" Visibility="Collapsed" Foreground="#A24224"
-                                   TextWrapping="Wrap" TextAlignment="Right" VerticalAlignment="Center"/>
+                        <Button x:Name="ShortcutError" Visibility="Collapsed" Style="{StaticResource Link}" Foreground="#A24224"
+                                Content="不可用 · 改键" Click="Configure" HorizontalAlignment="Right"/>
                     </DockPanel>
                     <DockPanel Margin="0,16,0,0">
                         <TextBlock Text="跟看当前窗口或停止" VerticalAlignment="Center"/>
                         <Border x:Name="FollowKey" DockPanel.Dock="Right" Style="{StaticResource Keycap}">
                             <TextBlock x:Name="FollowHint"/>
                         </Border>
-                        <TextBlock x:Name="FollowError" Visibility="Collapsed" Foreground="#A24224"
-                                   TextWrapping="Wrap" TextAlignment="Right" VerticalAlignment="Center"/>
+                        <Button x:Name="FollowError" Visibility="Collapsed" Style="{StaticResource Link}" Foreground="#A24224"
+                                Content="不可用 · 改键" Click="Configure" HorizontalAlignment="Right"/>
                     </DockPanel>
                     <TextBlock x:Name="GuideText"
                                TextWrapping="Wrap" LineHeight="23" Foreground="{StaticResource Secondary}" Margin="0,16,0,0"/>
@@ -209,8 +207,8 @@
             <DockPanel>
                 <Button Content="返回视频   Esc" Click="Dismiss" AutomationProperties.AcceleratorKey="Esc"/>
                 <Button x:Name="CopyNotes" DockPanel.Dock="Right" Content="复制笔记" Click="Copy"
-                        Visibility="Collapsed" IsEnabled="False" AutomationProperties.AcceleratorKey="Ctrl+Shift+C"
-                        ToolTip="复制原句、译文和当前卡片的全部分区  Ctrl+Shift+C"/>
+                        Visibility="Collapsed" IsEnabled="False"
+                        ToolTip="复制原句、译文和当前卡片的全部分区"/>
                 <TextBlock x:Name="CopyStatus" TextAlignment="Right" VerticalAlignment="Center" Margin="10,0"
                            FontSize="13" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
             </DockPanel>

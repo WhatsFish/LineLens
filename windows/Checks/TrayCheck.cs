@@ -57,7 +57,7 @@ internal static class TrayCheck
             Require(menu.Length == 2, "Tray menu actions");
             const char f24 = (char)0x87;
             var source = Program.Target(video);
-            if (registerShortcut) main.BindStudyShortcut(f24, true, () => source);
+            if (registerShortcut) main.BindStudyShortcut(new VideoChord(7, f24), () => source);
             const string edit = "Keep this sentence.";
             main.Result.Text = edit;
             void Hide()
@@ -153,6 +153,7 @@ internal static class TrayCheck
             main.HandleShortcut(System.Windows.Input.Key.Escape, System.Windows.Input.ModifierKeys.None);
             Require(main.IsVisible && main.WindowState == WindowState.Minimized, "Esc should minimize, not hide");
             menu[0].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            main.Follow.Extraction.Choose(false);
             FollowCheck.PickWindow(main, source);
             await Until(() => main.Follow.History.Current != null, "local follow");
             Hide();
@@ -173,7 +174,7 @@ internal static class TrayCheck
             await Until(() => !IconPresent() && !Application.Current.Windows.Cast<Window>().Contains(main), "tray quit");
             await main.Follow.Completion.WaitAsync(TimeSpan.FromSeconds(3));
             Require(!main.Follow.Live && main.FollowPanel == null, "Tray quit left capture running");
-            using var released = registerShortcut ? new StudyShortcut((HwndSource)PresentationSource.FromVisual(video), f24, () => { }, true) : null;
+            using var released = registerShortcut ? new StudyShortcut((HwndSource)PresentationSource.FromVisual(video), new VideoChord(7, f24), () => { }) : null;
             Console.WriteLine("PASS quit from hidden state, shell icon removed; " +
                 (registerShortcut ? "registration reacquired" : "no global registration"));
         }

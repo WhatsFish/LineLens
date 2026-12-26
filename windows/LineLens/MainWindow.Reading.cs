@@ -29,8 +29,9 @@ public partial class MainWindow
             Standby.Dismiss.Click += (_, _) => { standbyHidden = true; Standby.Hide(); };
             Standby.Closed += (_, _) => { Standby = null; standbyHidden = true; };
         }
-        Standby.Home.Content = StudyKey.Visibility == Visibility.Visible && FollowKey.Visibility == Visibility.Visible
-            ? "●  就绪" : "●  快捷键冲突";
+        bool ready = StudyKey.Visibility == Visibility.Visible && FollowKey.Visibility == Visibility.Visible;
+        Standby.Home.Content = ready ? "●  就绪" : "●  改键";
+        Standby.Home.ToolTip = ready ? "打开 LineLens" : "返回主页更改视频快捷键";
         Standby.Study.Content = StudyKey.Visibility == Visibility.Visible ? $"精读  {ShortcutLabel.Text}" : "精读";
         Standby.Follow.Content = FollowKey.Visibility == Visibility.Visible ? $"跟看  {FollowHint.Text}" : "跟看";
         Standby.Show();

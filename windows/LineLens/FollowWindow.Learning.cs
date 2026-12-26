@@ -14,6 +14,7 @@ public partial class FollowWindow
         var learning = session.Learning;
         if (learning.Enabled)
         {
+            session.Extraction.Choose(false);
             learning.Disable();
             return;
         }
@@ -28,6 +29,7 @@ public partial class FollowWindow
             LearningHint.Text = "请先在主窗口设置模型。";
             return;
         }
+        session.Extraction.Choose(true);
         learning.Enable(model, session.History.Current);
     }
 
@@ -49,14 +51,16 @@ public partial class FollowWindow
         CancelBatch.Visibility = finalBatch ? Visibility.Visible : Visibility.Collapsed;
         LearningBar.Visibility = finalBatch || partial || learning.Error != null ? Visibility.Visible : Visibility.Collapsed;
         Actions.Margin = new Thickness(0, session.Live || LearningBar.Visibility == Visibility.Visible ? 3 : 11, 0, 0);
-        LearningHint.Text = learning.Paused ? "等待视频恢复" : learning.Error != null ? "提取已暂停"
-            : learning.Busy ? "正在提取…" : "";
+        LearningHint.Text = session.Extraction.Error ?? (learning.Paused ? "等待视频恢复" : learning.Error != null ? "提取已暂停"
+            : learning.Busy ? "正在提取…" : learning.Enabled && learning.LastBatchSkipped ? "未匹配的重点已跳过"
+            : learning.Enabled ? "" : settings() == null ? "未连接模型，仅本地识别"
+            : session.Extraction.Enabled ? "本轮仅本地识别" : "");
         OptIn.ToolTip = learning.Enabled ? "下划线为预标，彩色粗体为已确认的重点。" : null;
         ExtractionNotice.Visibility = finalBatch || partial || learning.Error != null ? Visibility.Visible : Visibility.Collapsed;
         LearningStatus.Foreground = ColorOf(learning.Error != null ? "Amber" : "Secondary");
         LearningStatus.ToolTip = learning.Error;
         LearningStatus.Text = learning.Paused && session.Live ? "提取中断，视频恢复后可重试"
-            : learning.Error != null ? $"{(learning.Unmatched ? "未匹配到原句" : "提取失败")} · {learning.PendingCount} 句待处理"
+            : learning.Error != null ? $"提取失败 · {learning.PendingCount} 句待处理"
             : partial ? $"已保留 {reviewCount} 项重点 · {(learning.End == ExtractionEnd.Cancelled ? "已取消" : "已中断")} {learning.DiscardedCount} 句提取"
             : $"正在整理 {learning.PendingCount} 句…";
         Retry.ToolTip = learning.Error;
