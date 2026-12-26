@@ -16,7 +16,8 @@ internal sealed record NotebookEntry(Guid Id, DateTimeOffset Created, string Kin
     public static NotebookEntry Create(StudyTopic topic, string sentence, string translation = "",
         IReadOnlyList<StudySection>? sections = null, bool pending = true) =>
         new(Guid.NewGuid(), DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()), topic.Kind,
-            EnglishForms.Bookmark(topic, sentence), topic.Meaning, sentence, translation, sections ?? [], "", pending,
+            EnglishForms.Bookmark(topic, sentence, sections?.FirstOrDefault(s => s.Title == "音标与词性")?.Rows.FirstOrDefault() ?? ""),
+            topic.Meaning, sentence, translation, sections ?? [], "", pending,
             topic.Kind == "词汇" ? topic.Expression : null);
 
     public bool Matches(string query) => query.Length == 0 || new[] { Expression, Meaning, Sentence, Translation, Note }
@@ -142,14 +143,17 @@ internal sealed class Notebook(string? path)
             var ids = entries.Select(e => e.Id).ToHashSet();
             var keys = entries.Select(e => e.Key).ToHashSet();
             var legacyKeys = incoming.Select(e => e.Key).ToHashSet();
+            legacyKeys.UnionWith(keys);
             foreach (var original in incoming)
             {
+                if (ids.Contains(original.Id) || keys.Contains(original.Key)) continue;
                 var item = original;
                 if (item.Kind == "词汇" && item.OriginalWord == null && !imported.Contains(item.Term))
                 {
                     var normalized = item with { OriginalWord = item.Expression,
                         Expression = EnglishForms.Bookmark(new(item.Kind, item.Expression, item.Meaning), item.Sentence) };
-                    if (normalized.Key == item.Key || !legacyKeys.Contains(normalized.Key)) item = normalized;
+                    item = normalized.Key == item.Key || legacyKeys.Add(normalized.Key)
+                        ? normalized : item with { OriginalWord = item.Expression };
                 }
                 if (ids.Contains(item.Id) || !keys.Add(item.Key)) continue;
                 ids.Add(item.Id);

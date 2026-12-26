@@ -17,6 +17,9 @@ internal static class NotebookCheck
             ("logistics", "He consults on logistics.", "logistics"), ("news", "I read the news.", "news"),
             ("interested", "They are interested.", "interested"), ("FBI", "The FBI arrived.", "FBI"),
             ("vendettas", "But you've let personal vendettas", "vendetta"),
+            ("morning", "The meeting starts this morning.", "morning"), ("meeting", "The meeting starts this morning.", "meeting"),
+            ("feed", "Check the feed.", "feed"), ("need", "They need help.", "need"), ("red", "It is red.", "red"),
+            ("gas", "Turn off the gas.", "gas"), ("this", "Try this.", "this"), ("serious", "Are you serious?", "serious"),
             ("regulations", "We started digging into regulations.", "regulation")
         })
             Require(EnglishForms.Bookmark(new("词汇", word, ""), source) == expected, source);
@@ -70,6 +73,15 @@ internal static class NotebookCheck
                 """;
             Require(await book.RestoreAsync(mac) == 1 && !book.Imported.Contains("vendetta") &&
                 book.Entries.Single(e => e.Note == "保留").Expression == "vendetta", "Mac fixture was not merged locally");
+            var old = word with { Id = Guid.NewGuid(), OriginalWord = null, Expression = "studied",
+                Sentence = "I studied and kept studying.", Note = "first" };
+            var pair = NotebookExchange.Backup([old, old with { Id = Guid.NewGuid(), Expression = "studying", Note = "second" }]);
+            Require(await book.RestoreAsync(pair) == 2 && await book.RestoreAsync(pair) == 0 &&
+                book.Entries.Single(e => e.Note == "first").Expression == "study" &&
+                book.Entries.Single(e => e.Note == "second").Expression == "studying", "Legacy collision dropped a note");
+            Require(EnglishForms.Bookmark(new("词汇", "meeting", ""), "She is meeting us.", "v.") == "meet" &&
+                EnglishForms.Bookmark(new("词汇", "meeting", ""), "There is meeting space.", "n.") == "meeting",
+                "Part of speech ignored");
             var times = new List<double>();
             for (int i = 0; i < 20; i++)
             {
