@@ -1,7 +1,44 @@
+using System.Text.RegularExpressions;
+
 namespace LineLens;
 
 internal static class EnglishForms
 {
+    private static readonly HashSet<string> Fixed = new(
+        "news logistics physics politics economics series species goods clothes scissors trousers analysis business status means headquarters mathematics".Split(' '));
+
+    public static string Bookmark(StudyTopic topic, string sentence)
+    {
+        var label = topic.Label;
+        var words = label.ToLowerInvariant().Split(' ');
+        string first = words[0];
+        if (!first.All(char.IsAsciiLetter) || Fixed.Contains(first)) return label;
+        if (topic.Kind is "短语" or "搭配" && words.Length >= 2)
+        {
+            if (first is "used" or "interested" or "fed" or "based" or "supposed" or "related" or "known" or "born" or "tired" or "according") return label;
+            if (Regex.IsMatch(words[1], "^(up|down|in|out|on|off|over|through|into|to|at|with|for|away|back|after|around|across|along|from|about|of)$")
+                || words.Length >= 3 && words[1] is "a" or "an" or "the" || words[^1] == "of")
+            {
+                var verb = Verb(first);
+                if (verb != first) return verb + label[first.Length..];
+            }
+            return label;
+        }
+        if (topic.Kind != "词汇" || words.Length != 1 || label.All(char.IsUpper)) return label;
+        var match = StudyPoint.Match(sentence, label);
+        if (!match.Success || match.Index > 0 && char.IsUpper(match.Value[0])) return label;
+        var before = sentence[..match.Index].TrimEnd().ToLowerInvariant();
+        if (first == "lives")
+            return Regex.IsMatch(before, @"\b(many|several|both|our|their|more|human|saved|lost|\d+)$") ? "life" : "live";
+        return first switch
+        {
+            "children" => "child", "women" => "woman", "men" => "man", "feet" => "foot", "teeth" => "tooth",
+            "mice" => "mouse", "people" => "person", "knives" => "knife", "wives" => "wife",
+            "interested" or "tired" or "excited" or "bored" or "worried" or "used" or "based" => label,
+            _ => Verb(first)
+        };
+    }
+
     public static string Verb(string word)
     {
         string lower = word.ToLowerInvariant();
@@ -33,7 +70,7 @@ internal static class EnglishForms
         {
             var stem = lower.EndsWith("ed") ? lower[..^2] : lower[..^3];
             if (stem.Length > 2 && stem[^1] == stem[^2] && "bdgmnprt".Contains(stem[^1])) return stem[..^1];
-            if (stem.EndsWith("at") || stem.EndsWith("iz") || stem.EndsWith("iv") ||
+            if (stem.EndsWith("ate") || stem.EndsWith("iz") || stem.EndsWith("iv") ||
                 stem.EndsWith("ur") || stem.EndsWith("lv") || stem is "mak" or "tak" or "mov" or "us" or "sav" or "lik")
                 return stem + "e";
             return stem;

@@ -4,6 +4,7 @@ namespace LineLens;
 
 internal sealed record StudySection(string Title, List<string> Rows)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
     public string Page => Title switch
     {
         "词形变化" or "派生词" or "词源" => "词形与词源",
