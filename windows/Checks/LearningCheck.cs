@@ -29,11 +29,22 @@ internal static class LearningCheck
         Require(points.Count == 2 && points[0].Quote == "Call it a day" && points[1].Index == 1,
             "Keep source spelling and reject a quote belonging to another index");
         Require(StudyPoint.Parse("[]", captions).Count == 0, "An empty batch is a valid answer");
+        const string layout = """[{"index":0,"kind":"短语","quote":"we're well-read","meaning":"博览群书"}]""";
+        Require(StudyPoint.Parse(layout, ["We’re  well‑read."]).Single().Quote == "We’re  well‑read" &&
+            StudyPoint.Parse(layout, ["We’re well-read. We’re well‑read."], out var ambiguous).Count == 0 &&
+            ambiguous.SetEquals([0]), "Typography must resolve to exactly one original span");
+        foreach (var (quote, source) in new[] { ("day", "daylight"), ("can", "can't"), ("t", "can't"), ("take 3", "take 2"),
+            ("go go", "go  go  go"),
+            ("we agree", "we don't agree"), ("give up", "give it up"), ("read", "bread"), ("part time", "part-time") })
+        {
+            var response = $$"""[{"index":0,"kind":"短语","quote":"{{quote}}","meaning":"例子"}]""";
+            Require(StudyPoint.Parse(response, [source], out var misses).Count == 0 && misses.SetEquals([0]),
+                "Non-contiguous or modified quote accepted");
+        }
         foreach (var input in new[]
         {
             "no JSON", """{"output":[]}""", "[", "[null]", """[{"index":-1,"kind":"词汇","quote":"day","meaning":"一天"}]""",
             """[{"index":"0","kind":"词汇","quote":"day","meaning":"一天"}]""",
-            """[{"index":1,"kind":"词汇","quote":"day","meaning":"一天"}]""",
             """[{"index":0,"kind":"语法","quote":"day","meaning":"一天"}]""",
             """[{"index":0,"kind":"词汇","quote":"day","meaning":"  "}]""",
             """[{"index":3,"kind":"词汇","quote":"day","meaning":"一天"}]""",
@@ -58,13 +69,12 @@ internal static class LearningCheck
         foreach (var bad in new[]
         {
             """[{"index":0,"index":1,"kind":"词汇","quote":"call","meaning":"呼叫"}]""",
-            """[{"index":0,"kind":"词汇","quote":"can","meaning":"可以"}]""",
             """[{"index":0,"kind":"词汇","quote":"call","meaning":"This meaning is much longer than the requested limit."}]"""
         })
         {
             try { StudyPoint.Parse(bad, ["I can't call now.", "Let's call."]); }
             catch (StudyException) { continue; }
-            throw new InvalidOperationException("Ambiguous field, partial contraction or long meaning accepted");
+            throw new InvalidOperationException("Ambiguous field or long meaning accepted");
         }
         Console.WriteLine("PASS grounded quote spans, empty versus invalid data, limits and duplicate suppression");
     }
@@ -179,23 +189,49 @@ internal static class LearningCheck
 
         learning.Reset();
         mock.Batches.Clear();
+        history.Clear();
+        const string miss = """[{"quote":"unrelated","index":0,"kind":"词汇","meaning":"无关的"}]""";
+        mock.Extract = (batch, _) => Task.FromResult(batch[0] == "Call it a day." ? Reply : miss);
+        learning.Enable(model, null);
+        for (int i = 1; i <= 11; i++)
+        {
+            Frame($"Check the regulations in room {i}.");
+            await learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+        }
+        for (int i = 0; i < 2; i++)
+        {
+            learning.Retry();
+            await learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+        }
+        Console.WriteLine($"Eleven misses after two retry attempts: requests={mock.Batches.Count}, distinct={mock.Batches.SelectMany(b => b).Distinct().Count()}, pending={learning.PendingCount}, paused={learning.Error != null}");
+        Frame("Call it a day.");
+        learning.Finish();
+        await learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+        Console.WriteLine($"After valid caption and stop: requests={mock.Batches.Count}, pending={learning.PendingCount}, confirmed={learning.Review.Count}");
+        Require(learning.End == ExtractionEnd.Completed && learning.Error == null && learning.PendingCount == 0 &&
+            learning.Review.Single().Point.Quote == "Call it a day" && history.Lines.Count == 12 &&
+            history.Lines.All(c => c.Display.Hint == null) && mock.Batches.Count == 12 &&
+            mock.Batches.SelectMany(b => b).Distinct().Count() == 12, "Unmatched content blocked subsequent captions");
+
+        learning.Reset();
+        mock.Batches.Clear();
         mock.Extract = (_, _) => Task.FromResult("""[{"quote":"unrelated","index":0,"kind":"词汇","meaning":"无关的"}]""");
         learning.Enable(model, history.Current);
         await learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
-        Require(learning.Unmatched && learning.Error != null && learning.Review.Count == 0 &&
-            history.Current!.Display.Hint == null, "Unmatched quote was confirmed or treated as an empty success");
+        Require(learning.LastBatchSkipped && learning.SkippedCount == 1 && learning.Error == null && learning.Review.Count == 0 &&
+            history.Current!.Display.Hint == null && history.Current.Display.Points.Count == 0, "Ungrounded highlight escaped");
+        learning.Observe(history.Current);
+        learning.Retry();
+        Require(learning.PendingCount == 0 && !learning.Busy && mock.Batches.Count == 1 && learning.Enabled,
+            "Unmatched content was queued again");
+        mock.Extract = (_, _) => Task.FromResult("[]");
         Frame("The museum opens after lunch.");
         learning.Finish();
-        Require(learning.PendingCount == 2 && !learning.Busy && mock.Batches.Count == 1 && learning.Enabled,
-            "A failed batch was forgotten or resent at stop");
-        mock.Extract = (lines, _) => Task.FromResult(lines[0] == history.Current!.Text ? "[]" : Reply);
-        learning.Retry();
         await learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
-        Require(learning.End == ExtractionEnd.Completed && !learning.Unmatched && learning.Error == null &&
-            learning.Review.Count == 1 && mock.Batches.Count == 3 &&
-            mock.Batches.ElementAt(1).SequenceEqual(mock.Batches.First()) && mock.Batches.Last().Single() == history.Current!.Text,
-            "Manual retry did not resolve the failed batch ahead of newer captions");
-        Console.WriteLine("PASS unmatched quotes pause with exact pending rows, no automatic resend, retry then drain");
+        Require(learning.End == ExtractionEnd.Completed && !learning.LastBatchSkipped && learning.Error == null &&
+            learning.Review.Count == 0 && mock.Batches.Count == 2 && mock.Batches.Last().Single() == history.Current!.Text,
+            "Unmatched content blocked stop or caused a duplicate request");
+        Console.WriteLine("PASS unmatched quotes clear provisional hints without a retry or a global pause");
 
         learning.Reset();
         mock.Batches.Clear();
@@ -210,14 +246,13 @@ internal static class LearningCheck
         Frame("Let's pick up the paint.");
         barrier.SetResult("[]");
         await learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
-        Require(learning.Unmatched && learning.PendingCount == 1 && learning.Review.Single().Point.Quote == "pick up" &&
-            mock.Batches.Count == 2, "A mixed response must retain its valid rows and pause only unresolved rows");
+        Require(learning.LastBatchSkipped && learning.SkippedCount == 1 && learning.Error == null && learning.PendingCount == 0 &&
+            learning.Review.Single().Point.Quote == "pick up" && mock.Batches.Count == 2, "Mixed response lost valid rows");
         mock.Extract = (_, _) => Task.FromResult("[]");
         learning.Retry();
         await learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
-        Require(mock.Batches.Count == 3 && mock.Batches.Last().Single() == "I left the brushes outside." &&
-            learning.PendingCount == 0 && learning.Review.Count == 1, "Retry billed a confirmed row again");
-        Console.WriteLine("PASS mixed grounded and unmatched results: only the unresolved sentence retried");
+        Require(mock.Batches.Count == 2 && learning.PendingCount == 0 && learning.Review.Count == 1, "Retry billed a row again");
+        Console.WriteLine("PASS mixed results retain confirmed points with no duplicate requests");
 
         foreach (var (original, revised, quote, valid) in new[]
         {
@@ -246,10 +281,31 @@ internal static class LearningCheck
                 Require(learning.End == ExtractionEnd.Completed && learning.Review.Single().Source == revised &&
                     caption.Display.Points.Single().Quote == quote, "A grounded delayed quote was lost");
             else
-                Require(learning.Unmatched && learning.PendingCount == 1 && learning.Review.Count == 0 &&
-                    caption.Display.Points.Count == 0, "An invalidated quote was accepted or silently discarded");
+                Require(learning.SkippedCount == 1 && learning.PendingCount == 0 && learning.Error == null &&
+                    learning.End == ExtractionEnd.Completed && learning.Review.Count == 0 &&
+                    caption.Display.Points.Count == 0, "An invalidated quote was accepted or blocked the queue");
         }
-        Console.WriteLine("PASS in-flight punctuation and hyphen revisions: exact quotes retained, invalid spans paused, no resend");
+        Console.WriteLine("PASS in-flight punctuation and hyphen revisions: exact quotes retained, invalid spans skipped, no resend");
+
+        foreach (int status in new[] { 401, 429, 503 })
+        {
+            learning.Reset();
+            mock.Batches.Clear();
+            mock.ExtractionStatus = status;
+            learning.Enable(model, history.Current);
+            await learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+            Require(learning.Error != null && learning.PendingCount == 1 && learning.SkippedCount == 0,
+                $"HTTP {status} did not pause the worker");
+            Frame($"Wait for the service {status}.");
+            Require(mock.Batches.Count == 1 && learning.PendingCount == 2, "Service errors retried automatically");
+            mock.ExtractionStatus = 200;
+            mock.Extract = (_, _) => Task.FromResult("[]");
+            learning.Retry();
+            await learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+            Require(learning.Error == null && learning.PendingCount == 0 && mock.Batches.Count == 3 &&
+                mock.Batches.ElementAt(1).SequenceEqual(mock.Batches.First()), "Recovery lost the actual failed request");
+        }
+        Console.WriteLine("PASS HTTP 401, 429 and 503 pause and recover only on manual retry");
 
         foreach (var action in new[] { "disable", "pause", "reset", "cancel-finish" })
         {

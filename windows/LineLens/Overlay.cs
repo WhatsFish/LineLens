@@ -8,6 +8,14 @@ namespace LineLens;
 
 internal static class Overlay
 {
+    internal static nint KeepVideoActive(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
+    {
+        const int wmMouseActivate = 0x21, maNoActivate = 3;
+        if (message != wmMouseActivate) return 0;
+        handled = true;
+        return maNoActivate;
+    }
+
     public static Rect WorkArea(Window window, nint target = 0)
     {
         if (PresentationSource.FromVisual(window) is not HwndSource source) return SystemParameters.WorkArea;

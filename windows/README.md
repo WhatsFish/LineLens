@@ -1,17 +1,38 @@
 # LineLens for Windows · 台词精读与本地跟看
 
-双击 **`windows\run.cmd`**。脚本会启动 .NET 构建并等待应用退出，首次还原 Windows SDK 引用需要联网。
+**Windows 11 22H2 或更高版本 · x64**：[下载 0.7.0 预览版 ZIP](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.0/LineLens-0.7.0-trial-win-x64.zip) · [SHA-256 校验文件](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.0/LineLens-0.7.0-trial-win-x64.zip.sha256) · [发布说明](https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.7.0)
+
+如有旧版在运行，先从系统托盘退出。右键 ZIP 选择「全部解压」，保留整个文件夹，双击 `LineLens.cmd` 或 `app\LineLens.exe`。预览版自带 .NET 10 桌面运行时，不需要另装 SDK。识别字幕需英语（美国）OCR，也可以直接粘贴台词。
 
 1. **只试本机识别**：点「本地取句」→「打开示例」，再点「本地取句」→「识别字幕」，应读出 **We decided to call it a day.**。也可用「本地取句」→「选择视频窗口」选定播放器或浏览器。即使已配置模型，「识别字幕」也不会发送文字。
-2. **启用精读**：已有设置会继续使用。首次启动会在后台查找本机 Magpie。「英文台词」右侧显示当前模型，点模型名、「连接模型」或页头「设置」均可打开模型设置。若连接失败，请启动 Magpie，刷新列表、选择或手填模型，再点「保存并启用」。粘贴或修正英文台词，也可点「试一句」填入示例；点「精读整句」或按 **Ctrl+Enter** 才会提交。
-3. **从视频取句**：让视频窗口位于前台，暂停在英文字幕处，按主页「看视频时」显示的组合键。默认 **Ctrl+Alt+L**，冲突时自动改用 **Shift+Ctrl+Alt+L**，均被占用时仍可手动选窗。模型就绪后，热键会自动发送本次识别出的原句；**正在跟看同一窗口时，会使用拼合后的当前句和最多 8 句前文**。没有可用设置时只识别。热键不会捕获 LineLens 自己的窗口，内置示例请用第 1 步。
-4. **指定查词**：在主页或浮窗按 **Ctrl+D** 或点「指定查词」，用方向键和 Enter 选词。打开菜单不会发请求，选定后才会发送当前原句、所选单词和已关联的前文。列表按首次出现顺序去重，略过常见虚词。修正原句后，列表会随之更新。已有整句讲解时，点「返回整句」直接恢复，不会再次发送。
-5. **复制笔记**：讲解完成后，点「复制笔记」或按 **Ctrl+Shift+C** 复制原句和整份词条或讲解，包括滚动区域里的内容。编辑原句后需重新精读或查词。
-6. 浮窗中点「取消」可终止等待，按 **Esc** 可先收起选词菜单；菜单关闭时，Esc 会取消操作、最小化浮窗并尝试返回视频。已发出的文字无法撤回，服务可能仍计费。
+2. **启用精读**：已有设置会继续使用。首次启动会在后台查找本机 Magpie。「英文台词」右侧显示当前模型，点模型名、「连接模型」或页头「设置」均可打开模型设置。若连接失败，请启动 Magpie，刷新列表、选择或手填模型，再点「保存并启用」。粘贴或修正英文台词，也可点「试一句」填入示例；点「精读整句」才会提交。
+3. **从视频取句**：让视频窗口位于前台，暂停在英文字幕处，按主页「看视频时」显示的精读键（默认 **Alt+1**）。模型就绪后，热键会自动发送本次识别出的原句；**正在跟看同一窗口时，会使用拼合后的当前句和最多 8 句前文**。没有可用设置时只识别。热键不会捕获 LineLens 自己的窗口，内置示例请用第 1 步。
+4. **切换重点**：先看译文，再选词汇、短语、搭配或句式。最多四项，只有一项时直接显示讲解。首次只详解第一项，其他重点点开再加载。例如「试一句」里的 *lukewarm* 是温度，*a few ounces of* 是数量，*I am asking you to* 是请求。实际重点随模型和上下文而变化。
+5. **指定查词**：主页点「指定查词」，浮窗点「…」→「指定查词」，用方向键和 Enter 选词。列表按首次出现顺序去重，略过常见虚词。打开菜单不发送。选定新词才会发送原句、选词和已关联的前文。点「返回整句」恢复查词前的重点，不重复发送。
+6. **复制笔记**：讲解完成后，点「复制笔记」复制原句、可用的译文和所选卡片的全部分区，不混入其他重点。也可选中译文、词头或正文后用 **Ctrl+C** 单独复制。
+7. **取消或重试**：点「取消」停止等待。点「重试」或「重试精读」重新提交刚才失败或取消的操作。按 **Esc** 先收起打开的菜单；菜单关闭时，Esc 会取消等待、关闭精读浮窗并尝试返回视频。
 
-视频热键和跟看点读都会打开独立的随看精读卡。拖动标题可移动，翻译或词义出现时卡片会展开。点「完整精读」可切回编辑窗口查看原句、修正或设置模型，不会重复提交。从浮窗的「前文」或主页的「回看前文」选定另一句，或直接点「上一句」，会发起新的精读请求。
+视频热键和跟看点读都会打开独立的随看精读卡。拖动标题可移动，翻译或词义出现时按内容展开。点「…」→「查看原句与完整精读」回到主页，不会重复提交。词汇按实际内容显示「释义与用法」「词形与词源」「辨析与例句」；其他表达侧重结构、变体和例句。用 Tab 和 Enter 选重点或分页，长内容可用滚轮或 Page Up / Page Down。主页整页滚动，浮窗优先固定译文和选项，空间很小时整张卡片在操作栏之间滚动。
 
-## 系统托盘
+同句中切换分页、回到已完成的重点、重复查同一个词都直接复用内存结果。首项缺少详解，或短语、搭配缺少本句用法、关键结构或例句时，会保留译文和选项，针对首项补问一次。仍不完整时由你决定是否重试。编辑台词、重新取句、换来源、开始新一轮跟看或保存模型设置会清除讲解缓存。从浮窗「前文」或主页「回看前文」选定另一句，或点「上一句」，会发起新的精读请求。切换重点和查词沿用点读时的前文快照，之后的字幕不会加入。
+
+「设置」显示当前构建标识。「性能诊断」只在内存展示最近十次操作的类型、接口、结果状态和阶段耗时，不记录原句、选词、回答、地址或密钥。首译、首个重点、首段详解按解析出可用内容的时间记录；一次性返回时可能同时出现。截图精读包含取帧和 OCR，文本精读、切换和查词从发起该操作算起，均不等待屏幕绘制。缓存复用单独标注。
+
+## 单词本与墨墨
+
+在精读、指定查词或跟看小结中点 ☆ 收藏。流式讲解尚未结束时先保存已有内容，完成后补齐同一条收藏，不另调模型。单词本尽量保留词典形式，如 *looked up to* 收为 *look up to*，英文原句不改动。不同台词里的同一个词可以分别记笔记。点 ★ 可取消收藏；已有个人笔记时会先询问。
+
+主页点「单词本」可离线搜索、按类型筛选、查看和编辑。按 Ctrl 或 Shift 多选，或点「全选」后批量删除。「导出与备份」可将筛选结果（多选时为所选条目）导出为 Anki 制表符文本或 CSV。JSON 始终备份整个单词本，合并时保留已有条目。单词本保存在 `%LOCALAPPDATA%\LineLens\Notebook.sqlite`，备份含台词和个人笔记，请妥善保管。不要把数据库文件本身当作跨端备份。
+
+**墨墨背单词 · Beta**：在单词本或设置中打开墨墨，按「获取个人令牌」前往官方页面，粘贴后点「验证并连接」。请在墨墨 App 开启自动同步。LineLens 的自动同步默认关闭。「核对学习计划」只查询；「立即同步」会把未确认且可匹配的表达加入学习计划。勾选自动同步后会处理已有及新收藏，网络中断时稍后重试。只按表达去重同步词汇、短语和搭配，不传原句、译文、讲解、笔记、句式或语境。取消本地收藏不动远端。
+
+个人令牌用 Windows DPAPI 加密，存放在 `%LOCALAPPDATA%\LineLens\maimemo.dat`，不写入备份。过期后需重新连接；本地功能继续可用。断开会清除本机令牌与同步标记，不删除收藏。
+
+## 就绪条与系统托盘
+
+只设置两个动作：**Alt+1** 精读、**Alt+2** 开始或停止跟看。任一默认键被占用时，整组尝试 **Ctrl+1**、**Ctrl+2**，以主页和就绪条实际显示为准。两组都不可用时点「不可用 · 改键」，也可手动选窗。已有自定义键继续沿用。在「设置 → 视频快捷键」选修饰键和字母或数字，点「应用」立即保存；改键冲突时保留旧键。
+
+最小化后拖动就绪条左侧圆点可移动，点「就绪」回到主页。视频在前台时可直接点「精读」或「跟看」。精读、跟看、历史或小结打开时隐藏就绪条；从历史点读后按 Esc 只留下跟看面板。就绪条上的 × 仅隐藏它，快捷键仍可用，下次手动最小化时再显示。
 
 启动后，LineLens 图标位于 Windows 通知区域（可能在「显示隐藏的图标」中）。点主窗口的 **×** 会把界面收进托盘，保留编辑中的台词和已完成的讲解，取消等待中的精读并停止跟看，不会在后台继续截取画面。已注册的快捷键仍可用。
 
@@ -19,33 +40,37 @@
 
 ## 跟看视频
 
-每次点「跟看视频」都会列出当前可选窗口，包括已打开的内置示例。上次选择仍有效时会有标记。选定后才开始新一轮，取消选窗不会更换来源或清空历史。也可以在前台视频窗口按 **Ctrl+Alt+K** 直接跟看。主窗口会最小化，浮窗在本地持续识别同一窗口。快捷键选中的窗口也会用于后续手动识别，已手动编辑的台词会保留。切换应用不会切换来源。原窗口隐藏、最小化或标题改变时暂停，恢复后继续；窗口关闭时停止。
+每次点「跟看视频」都会列出当前可选窗口，包括已打开的内置示例。上次选择仍有效时会有标记。可先在菜单顶部切换「AI 提取」。选定窗口后才开始新一轮，取消选窗不会更换来源或清空历史。也可以在前台视频窗口按 **Alt+2**（默认）直接跟看。主窗口会最小化，浮窗在本地持续识别同一窗口。快捷键选中的窗口也会用于后续手动识别，已手动编辑的台词会保留。切换应用不会切换来源。原窗口隐藏、最小化或标题改变时暂停，恢复后继续；窗口关闭时停止。
 
-跟看浮窗置顶，拖动顶部可移动。历史默认展开，按「历史」收起或展开。当前句单独显示，换句后才加入历史，新句在上。向下翻看旧句时列表保持原位，滚回顶部即可看到新句。点击当前句、「精读当前句」或任意历史行才会精读。**从跟看浮窗点读时会附带该句之前最多 8 句台词**，对这句继续查词也使用同一段前文，绝不包含后来的句子。修改原句、重新取句或更换来源后不再带前文。
+跟看浮窗置顶，拖动顶部可移动。历史默认展开，按「历史」收起或展开。当前句单独显示，换句后才加入历史，新句在上。向下翻看旧句时列表保持原位，滚回顶部即可看到新句。悬停字幕会高亮，点当前句或任意历史行即可精读。**从跟看浮窗点读时会附带该句之前最多 8 句台词**，对这句继续查词也使用同一段前文，绝不包含后来的句子。修改原句、重新取句或更换来源后不再带前文。
 
 滚动长句在浮窗中优先显示最新的三行，悬停可看完整原句，点读也使用完整原句。换句才会滑动，续句和高亮更新不会重播动画。关闭 Windows 的动画效果后，字幕和精读卡会直接切换。
 
-点主页「跟看中」可回到浮窗。再按 **Ctrl+Alt+K** 或点浮窗「停止跟看」结束。关闭跟看浮窗也会停止识别。停止后，主页有字幕时显示「历史」，用过 AI 学习提取时改为「学习小结」。字幕和小结只保存在内存，开始新一轮或退出应用时清空。
+点主页「跟看中」可回到浮窗。再按跟看快捷键或点浮窗「停止」结束。关闭跟看浮窗也会停止识别。停止后，主页有字幕时显示「历史」，用过 AI 学习提取时改为「学习小结」。字幕历史和小结只保存在内存，开始新一轮或退出应用时清空，已收藏的条目仍保留。
 
 ## AI 学习提取与学习小结
 
-每次开始跟看时，**AI 学习提取默认关闭**。只想保留本地字幕时不用开启。要提取学习重点，请先配置模型，再点跟看浮窗的「AI 学习提取」。核对模型、服务地址和费用提示，点「确认开启」后，才会把**确认时正在显示的台词和之后的字幕文字**发给所选服务。不会补发此前的历史，也不会发送截图、窗口标题或时间。新句和修正可能逐句计费。
+**未保存过选择时，AI 提取默认开启。** 选窗菜单和跟看页头共用一个偏好，手动开关后，下一轮、重启、快捷键和就绪条都会沿用。只想本地识别时，在选窗菜单中取消勾选，再选择视频窗口。
 
-确认时如果没有字幕，之后只读到旧句的片段，历史仍可能显示较完整的旧句，但不会因此发送旧句。只有再次读到整句或识别出修正后的新内容，才会将这条记录加入提取队列。
+主动开始跟看时模型已就绪，才会按偏好把本轮的当前句、新句和修正交给所选服务。中途开启从当前句开始，不补发历史。关闭开关立即停止提取，本地跟看继续。没有模型时本轮只做本地识别。后台发现模型或保存设置不会中途开始或恢复提取，需要手动开启或重新开始跟看。
+
+开启时如果没有字幕，之后只读到旧句的片段，历史仍可能显示较完整的旧句，但不会因此发送旧句。只有再次读到整句或识别出修正后的新内容，才会将这条记录加入提取队列。
 
 连续滚动的字幕会根据相邻画面的重叠、标点、说话人标记和时间间隔拼合。同屏多句反复出现时，尽量在原位置保留较清晰的读数，不因细小变化反复换句。授权前的旧句若只在新画面中露出结尾，即使接上了新内容也不会自动发送拼合结果。手动点读和精读热键是独立操作，会按上面的规则发送所选句及前文。
 
-空闲时立即发送。有提取正在进行时，新字幕排队；下一次先发最新一句，再带最多三条最早等待的字幕，不并发提取。下划线是本地或流式预标，并非最终结论。确认后的词汇、短语和句式分别用薄荷绿、青蓝和橙色粗体标出。空结果、出错和取消都会清除对应的预标。点「重点」查看结果；正常点「停止跟看」或再按快捷键会整理剩余字幕。遇到错误不会自动重试，点「重试」才会重新提交。原窗口暂时不可用时暂停提取。
+空闲时立即发送。有提取正在进行时，新字幕排队；下一次先发最新一句，再带最多三条最早等待的字幕，不并发提取。下划线是本地或流式预标，并非最终结论。确认后的词汇、短语和句式分别用薄荷绿、青蓝和橙色粗体标出。空结果、出错和取消都会清除对应的预标。点「重点」查看结果；正常点「停止」或再按快捷键会整理剩余字幕。遇到错误不会自动重试，点「重试」才会重新提交。原窗口暂时不可用时暂停提取。
 
-「未匹配到原句」表示模型返回的表达无法在对应字幕中定位，不会当作已确认重点。未匹配或提取失败时，浮窗显示待处理句数，悬停可看原因。提取暂停，本地跟看继续。点「重试」会先重新提交仍有效的失败批次，再处理排队的字幕，可能收费。只有标点、连字符等变化时不会自动重复提交，仍能匹配原句的重点会保留。
+模型返回的表达如果无法在原句中定位，会清除预标并跳过，不重复请求。原句仍在历史中，其他有效重点和后续字幕照常处理。网络、授权、限流或响应格式错误才会暂停提取并显示待处理句数，悬停可看原因。点「重试」先重新提交仍有效的失败批次，再处理排队的字幕。只有标点、连字符等变化时不会自动重复提交，仍能匹配原句的重点会保留。
 
 停止跟看后，整理中或等待重试时不显示「收起」。点「取消提取」会丢弃未完成的批次并保留已有重点。浮窗会区分主动取消和来源中断；正常完成不显示取消提示。提取完成或取消后，可以点「收起」关闭浮窗。
 
 点「学习小结」可查看按词汇、短语和句式分类的重点、释义和原句。每批最多 4 项，每句最多 2 项；只保留能在对应字幕中找到的表达，跨批次去重。点任意卡片可以精读原句（这会另发精读请求和最多 8 句前文），点「历史」返回字幕列表。停止后点「复制小结」复制分组笔记，开始下一次跟看前请保存想保留的内容。
 
-取消勾选、关闭浮窗、将主窗口收进托盘、保存模型设置或退出时会取消尚未完成的提取，不会自动发送剩余队列。已发送的内容无法撤回。切换服务后需要重新确认，已提取的小结仍可在本次历史中查看。
+关闭开关或浮窗、将主窗口收进托盘、保存模型设置或退出时会取消尚未完成的提取，不会自动发送剩余队列。切换服务后需手动重新开启，已提取的小结仍可在本次历史中查看。
 
 ## 模型与隐私
+
+精读、缺失详解的自动补问、首次加载其他重点、查词、学习提取和手动重试可能按服务商规则计费。取消操作不能撤回已经发出的请求。
 
 **Magpie**：没有保存配置时，启动仅匿名请求 `http://127.0.0.1:3425/v1/models`，不使用代理、其他工具的凭据或重定向。优先选 `copilot/gpt-4.1`，若未列出则从返回列表中排除常见非文本模型，优先其他 `copilot/gpt-` 模型。自动选择只在本次运行有效，不覆盖已保存的选择。离线时仍可识别。需要鉴权时，在「模型设置」选择 Magpie、输入 API Key 并刷新；也可以手填模型。Magpie 只允许回环地址，默认使用流式 Responses，兼容 JSON 回答，也可选 Chat Completions。
 
@@ -58,13 +83,13 @@ OpenAI 使用 `https://api.openai.com/v1` 的 Responses 接口；DeepSeek 使用
 - 打开下拉框才列出窗口标题和句柄，不抓取缩略图。每次用 Windows Graphics Capture 截取所选窗口或按热键时的前台窗口的一帧，不回退到桌面。画面只在内存中处理。切换标签、标题改变或窗口最小化后，请还原并重新选择。
 - 普通播放器读取窗口底部 39%，寻找居中的一至两行英文。浏览器（Chrome、Edge、Firefox、Brave、Opera、Vivaldi）改读下方 80%，同时考虑居中播放和左侧播放、右侧推荐的布局；根据窗口标题、文字位置和常见控件名排除页面干扰，不读取网页 DOM。
 - 使用系统 `en-US` OCR，优先浅色深底字幕。普通播放器遇到描边字或首轮没有字幕时会提取亮字重读，并用原始像素验证暗色描边，兼顾因播放列表而偏左的字幕。装有 `zh-Hans-CN` 时，额外用中文 OCR 排除主要由汉字构成的重叠行。中英文在同一行时可能整行被排除。窗口太小、非典型页面布局、低对比度、受保护内容都可能漏读或误读。空结果不等于确认受保护。
-- 这是未打包的开发验证，不是发行版。这里实测可以调用系统 OCR，但[微软仅正式支持具有包身份的桌面应用使用 Windows.Media.Ocr](https://learn.microsoft.com/uwp/api/windows.media.ocr)。正式分发前需验证带包身份的安装和运行，或替换 `SystemOcr`；捕获和 `Subtitles` 筛选可独立保留。
+- 公开预览版 ZIP 未签名、没有 Windows 包身份。本机已用解压后的程序组件验证示例取句和跟看，但[微软仅正式支持具有包身份的桌面应用使用 Windows.Media.Ocr](https://learn.microsoft.com/uwp/api/windows.media.ocr)，其他机器上不保证识别可用。
 
 ## 在另一台开发机上准备
 
 Windows 开发会话请先读仓库根目录的 [AGENTS.md](../AGENTS.md) 和[项目记忆](../PROJECT_MEMORY.md)。Windows 端也可以直接在自己的 PR 中维护共享记忆，补充平台差异、实测案例和对另一端有帮助的经验。
 
-Windows 11 22H2 或更新版本、x64、可用的交互式桌面、英语（美国）OCR，建议同时安装简体中文 OCR。已有 .NET 10 SDK 可直接启动。若没有，在 PowerShell 中按以下步骤将微软原版 SDK 安装到当前用户目录；不修改系统 PATH、执行策略或证书。
+**仅从源码运行时**需要 .NET 10 SDK。双击仓库中的 `windows\run.cmd` 启动，首次还原 Windows SDK 引用需要联网。开发环境需 Windows 11 22H2 或更新版本、x64、可用的交互式桌面、英语（美国）OCR，建议同时安装简体中文 OCR。若没有 SDK，在 PowerShell 中按以下步骤将微软原版 SDK 安装到当前用户目录；不修改系统 PATH、执行策略或证书。
 
 ```powershell
 $sdk = "$env:LOCALAPPDATA\LineLens\dotnet"
@@ -97,17 +122,37 @@ dotnet run --project .\windows\Checks -c Release --no-build -- --live
 dotnet run --project .\windows\Checks -c Release --no-build -- --video
 dotnet run --project .\windows\Checks -c Release --no-build -- --magpie
 dotnet run --project .\windows\Checks -c Release --no-build -- --words
+dotnet run --project .\windows\Checks -c Release --no-build -- --cards
+dotnet run --project .\windows\Checks -c Release --no-build -- --cards-ui
+dotnet run --project .\windows\Checks -c Release --no-build -- --notebook
+dotnet run --project .\windows\Checks -c Release --no-build -- --notebook-ui
+dotnet run --project .\windows\Checks -c Release --no-build -- --maimemo
+dotnet run --project .\windows\Checks -c Release --no-build -- --watch-ui
+dotnet run --project .\windows\Checks -c Release --no-build -- --controls-ui
+dotnet run --project .\windows\Checks -c Release --no-build -- --home-ready
 dotnet run --project .\windows\Checks -c Release --no-build -- --follow
 dotnet run --project .\windows\Checks -c Release --no-build -- --learning
 dotnet run --project .\windows\Checks -c Release --no-build -- --learning-ui
+dotnet run --project .\windows\Checks -c Release --no-build -- --learning-ui-local
 dotnet run --project .\windows\Checks -c Release --no-build -- --density
 dotnet run --project .\windows\Checks -c Release --no-build -- --tray
+dotnet run --project .\windows\Checks -c Release --no-build -- --tray-local
 dotnet run --project .\windows\Checks -c Release --no-build -- --study
 dotnet run --project .\windows\Checks -c Release --no-build -- --browser chrome
 dotnet run --project .\windows\Checks -c Release --no-build -- --browser edge
 ```
 
-不带参数只测文本、布局与服务地址规则。`--live` 只捕获检查程序自己的窗口，覆盖单行、双行、中英上下两种排列、纯中文、空白、播放器控件、主界面示例和窗口改名/关闭；可追加一个不存在的 PNG 路径保存主界面截图。`--video` 用系统媒体组件把两张自制字幕图编码成 8 秒 720p H.264 MP4，在 WPF 播放中两次截帧，结束后清理临时素材。
+不带参数检查文本、精读解析与选题、布局、模拟快捷键注册与服务地址规则。`--live` 只捕获检查程序自己的窗口，覆盖单行、双行、中英上下两种排列、纯中文、空白、播放器控件、主界面示例和窗口改名/关闭；可追加一个不存在的 PNG 路径保存主界面截图。`--video` 用系统媒体组件把两张自制字幕图编码成 8 秒 720p H.264 MP4，在 WPF 播放中两次截帧，结束后清理临时素材。
+
+`--controls-ui` exercises the WPF picker, header, standby bar, keyboard labels, manual buttons and preference persistence across restarts using synthetic captions, temporary stores and loopback services. No global keys are registered. `--learning-ui-local` runs the controlled WPF learning cases without the interactive capture/tray phase. `--learning` also tests eleven ungrounded replies followed by a valid caption: no stalled queue, replay or fabricated highlights. Authentication, throttling, server and malformed-response failures must remain retryable.
+
+`--cards` sends nine synthetic requests per loopback protocol (Chat and streaming Responses) for the basic workflow, then checks bounded repair, cancellation and complete first answers separately. `StudyCard` parses complete lines; `StudyTopic` keeps original spans even when displaying a reusable label. `StudySession` holds one sentence snapshot, independent of live `LearningSession` extraction.
+
+`--notebook` uses temporary Windows SQLite databases and a v1 interchange fixture. `--notebook-ui` checks streamed stars, local editing, Markdown and cached card layout. `--maimemo` injects an HTTP handler; no account, real token or plan is used. `--watch-ui` injects a shortcut registrar and an owned video window to check conflicts, restart, standby, follow and Escape without global registration. Both UI modes accept an empty screenshot directory. `--home-ready` times a fresh test process through its first sample action after rendering, without model discovery or global shortcuts.
+
+**Separate, opt-in model evaluation:** `--study-eval <new.jsonl>` makes real generation requests to Magpie on `127.0.0.1:3425` using `copilot/gpt-4.1`. It uses only the 15 fixed cases in [StudyEvaluation.cs](Checks/StudyEvaluation.cs), up to one repair each and up to three additional switches. Run serially and keep captures outside the repository. `--study-replay <existing.jsonl>` is offline and compares the recorded choices to the current parser on the initial reply. Score distinct original topic rows, first target, strict expression coverage, additional choices and source spans separately. An extra choice is not necessarily bad: *shelved the proposal* conveys the intended sense even though the boundary misses *shelved*. Manually review meaning, first-detail ownership, omissions and timing tails. Generation timings start at text submission, not process startup, capture, OCR or rendering.
+
+`--cards-ui` needs an interactive desktop. It uses an owned WPF caption source, a temporary settings store, an in-memory copy sink and a loopback mock. Pass an existing empty directory for app-only screenshots. It checks the single home scroll region, selectable text, keyboard paging, invalidation, diagnostics and 24 fresh panel openings (eight per 0/35/125 ms chunk interval). The check observes the bottom edge for 300 ms after final layout and exercises long/short pages and a simulated small work area. The height budget is 78% of the inset work area or 760 DIP, whichever is smaller. Measure the header, overview, detail content and footer at the panel width, not the last scroll viewport. Mock timings are not model benchmarks.
 
 The offline checks replay adjacent OCR readings in both orders, including damaged starts, split words, a missed frame, and distinct names, numbers and negations. The rolling fixtures cover repeated multi-sentence screens, temporary row loss, overlap, delayed punctuation, speaker markers, abbreviations and gaps. Corrections retain each row's identity and first timestamp. Without overlap, a lowercase start alone is not sufficient to join two adjacent readings. Two blank samples or a gap over two seconds allow an identical line to appear again. Severe OCR errors can still produce extra rows.
 
@@ -117,17 +162,17 @@ The offline checks replay adjacent OCR readings in both orders, including damage
 
 `--words` exercises the WPF sample, editing, contextual lookup menu, streamed and non-streamed mock responses, invalid entries, cancellation, copying, scrolling, and returning to the sample with Esc. It uses an in-memory copy target, not the system clipboard. Pass an existing empty directory to save app-only screenshots at the default and minimum window sizes. Run this check separately on an interactive desktop.
 
-`--tray` registers a temporary notification icon and checks its presence through the Windows shell. It routes click and registered hotkey notifications directly to the test window, using Ctrl+Alt+Shift+F24 to avoid the user's shortcuts. It uses a synthetic source and loopback model mock, checks cancellation and resource cleanup, and does not send keyboard input or edit user settings.
+`--tray` registers a temporary notification icon and checks its presence through the Windows shell. It routes click and registered hotkey notifications directly to the test window, using Ctrl+Alt+Shift+F24 to avoid the user's shortcuts. `--tray-local` instead invokes the handler directly without registering any global shortcut. Both use a synthetic source and loopback mock, check cancellation and cleanup, and do not send keyboard input or edit user settings.
 
-`--learning` covers grounded quotes, provisional and streaming hints, malformed versus empty replies, Chat and Responses, immediate dispatch, backlog ordering, retries, corrections and cancellation using loopback mocks. `--learning-ui` requires an interactive desktop. It exercises the actual follow UI and an owned sample window, including consent during a caption change, live and historical highlights, history navigation, an in-memory copy target, isolated settings and tray shutdown. Pass an empty directory to save synthetic WPF client-area previews. Neither check calls an external model or changes the system clipboard.
+`--learning` covers grounded quotes, provisional and streaming hints, malformed versus empty replies, Chat and Responses, immediate dispatch, backlog ordering, retries, corrections and cancellation using loopback mocks. `--learning-ui` requires an interactive desktop. It exercises the actual follow UI and an owned sample window, including single-click activation on the current caption, immediate cancellation, blank frames, no replay on re-enable, live and historical highlights, history navigation, an in-memory copy target, isolated settings and tray shutdown. Pass an empty directory to save synthetic WPF client-area previews. Neither check calls an external model or changes the system clipboard.
 
-`--density` renders the WPF panel using synthetic history and a loopback service. It measures the actual tab text at 376 and 356 DIP, including a stopped session with 17 points / 113 rows, an unmatched reply, cancellation and a completed 125-point / 1,234-row session. Pass an existing empty directory for app-only PNGs.
+`--density` renders the WPF panel using synthetic history and a loopback service. It measures the actual tab text at 376 and 356 DIP, including a stopped session with 17 points / 114 rows, an unmatched reply, a separate format failure, cancellation and a completed 125-point / 1,234-row session. Pass an existing empty directory for app-only PNGs.
 
 `--follow` checks picker cancellation, stale sources, explicit switching, the built-in sample, minimum-size shortcut labels, edits, and scrolled history. It plays a generated muted MP4 with 16 segments at 1.2 seconds each: 13 intended lines, one partial, one blank and one control label. It pauses for five seconds, resumes at a different size, compares ordered captions, measures dispatcher and stop latency, and checks bounded context, cancellation and shutdown. It uses only its own windows and a loopback model mock. Run it by itself; an optional empty directory receives app-only screenshots. It invokes the shortcut handler directly and simulates registration results without global input. The no-argument checks also cover deduplication, changed numbers, delayed captures and rapid restarts without a desktop.
 
 `--study` 请先退出运行中的 LineLens，单独运行检查，期间不要切换窗口或按键。检查使用独立测试窗口、临时 DPAPI 文件、随机测试值和只监听回环地址的本地模拟服务，不读取实际配置。它在确认测试窗口获得前台后模拟取句按键和 Esc；可追加一个不存在的 PNG 路径保存模拟精读结果。
 
-本机实测 Magpie 列表返回 19 个模型，应用自动选中 `copilot/gpt-4.1`。默认组合键被系统拒绝（1409），自动启用的备用键完成了前台捕获 → OCR → 本机模拟请求 → 中文浮窗 → Esc 返回，以及重新注册后自动选择模拟 Magpie 并流式精读。另覆盖双键冲突与手动输入、密钥加密、编辑后提交、取消、迟到结果、401/429、拒绝重定向、损坏的 JSON 和两种响应协议。**没有使用真实密钥或调用线上模型生成内容**，不能据此判断模型讲解质量或费用。
+`--study` covers foreground capture, OCR, study, Escape, conflict handling, settings encryption, cancellation, stale results, 401/429, redirects and malformed JSON. It requires at least one available shortcut pair. The normal offline checks use a simulated registrar for conflict and rollback coverage.
 
 本机记录：Windows 11 x64（26200）、.NET SDK 10.0.405、英文和简中 OCR。上述检查通过；一次 946 × 573 的播放窗口实测如下。耗时为单次截帧和 OCR（含筛选），不是性能承诺。
 

@@ -1,13 +1,13 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([switch]$Offline, [switch]$Msix)
+param([switch]$Offline, [switch]$Msix, [string]$OutputDirectory = "$PSScriptRoot\out")
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $dotnet = "$env:LOCALAPPDATA\LineLens\dotnet\dotnet.exe"
 if (!(Test-Path -LiteralPath $dotnet)) { $dotnet = 'dotnet.exe' }
-$out = Join-Path $PSScriptRoot 'out'
+$out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 
 function Complete-Package($Path) {
     $hash = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -44,7 +44,7 @@ try {
     }
     & $dotnet publish "$PSScriptRoot\..\LineLens\LineLens.csproj" -c Release -r win-x64 --self-contained true `
         --artifacts-path "$work\build" -o "$stage\app" -p:DebugType=None -p:DebugSymbols=false `
-        -p:ContinuousIntegrationBuild=true -p:VersionSuffix=dev @restore
+        -p:ContinuousIntegrationBuild=true @restore
     if ($LASTEXITCODE -ne 0) { throw 'LineLens publish failed.' }
 
     $projectAssets = Get-Content -LiteralPath "$work\build\obj\LineLens\project.assets.json" -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -63,7 +63,8 @@ try {
         Set-Content -LiteralPath "$licenses\Windows-SDK.txt" -Encoding ASCII
     Copy-Item -LiteralPath "$PSScriptRoot\LineLens.cmd", "$PSScriptRoot\README.txt" -Destination $stage
 
-    $zip = "$work\LineLens-win-x64-dev.zip"
+    $version = (Get-Item -LiteralPath "$stage\app\LineLens.dll").VersionInfo.ProductVersion.Split('+')[0]
+    $zip = "$work\LineLens-$version-win-x64.zip"
     $archive = [IO.Compression.ZipFile]::Open($zip, 'Create')
     try {
         # Stable order and times keep repeat builds comparable on the same toolchain.

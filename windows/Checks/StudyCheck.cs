@@ -5,7 +5,6 @@ using System.Text;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Documents;
 using System.Windows.Input;
 using LineLens;
 
@@ -14,7 +13,7 @@ internal static class StudyCheck
     private static ModelSettings Service(string address, string key, bool chat = true, Provider provider = Provider.Custom) =>
         new() { Provider = provider, Address = address, Model = "local-mock", Key = key, Chat = chat };
 
-    private static void Require(bool ok, string reason)
+    internal static void Require(bool ok, string reason)
     {
         if (!ok) throw new InvalidOperationException(reason);
     }
@@ -70,9 +69,9 @@ internal static class StudyCheck
             main.Show();
             await Until(() => main.ModelName.Text.Contains(ModelSettings.DefaultModel), "automatic model");
             Require(mock.CatalogRequests == 1 && !File.Exists(path), "Auto discovery must not change settings.");
-            main.ShowStudyShortcut(alternate: true);
-            main.ShowFollowShortcut();
-            Require(main.Guide.IsVisible && main.Placeholder.Text.Contains("Shift+Ctrl+Alt+L") &&
+            main.ShowStudyShortcut(VideoChord.AlternateStudy);
+            main.ShowFollowShortcut(VideoChord.AlternateFollow);
+            Require(main.Guide.IsVisible && main.Placeholder.Text.Contains("Ctrl+1") && main.FollowHint.Text == "Ctrl+2" &&
                 main.StudyKey.IsVisible && main.FollowKey.IsVisible && main.TryLine.IsVisible &&
                 !main.Study.IsEnabled && !main.Lookup.IsVisible && !main.CopyNotes.IsVisible &&
                 !main.History.IsVisible && main.FollowToggle.IsEnabled, "Unexpected empty home actions");
@@ -126,7 +125,7 @@ internal static class StudyCheck
                 main.CopyNotes.IsVisible && main.Lookup.IsVisible, "Final answer replacement");
             main.HandleShortcut(Key.Enter, ModifierKeys.Control);
             Require(main.CopyNotes.IsVisible && mock.Lines.Count == 1, "Hidden action resubmitted a completed study");
-            WordCheck.Choose(main, "call");
+            await WordCheck.ChooseAsync(main, "call");
             await Until(() => main.Back.IsVisible && main.CopyNotes.IsVisible, "home word with saved sentence");
             Click(main.Back);
             Require(HasPhrase(main) && mock.Lines.Count == 1 && mock.Lookups.Count == 1 && !main.Back.IsVisible,
@@ -190,13 +189,13 @@ internal static class StudyCheck
             var narrow = new MainWindow(store, null, mock.Address);
             narrow.Width = narrow.MinWidth;
             narrow.Height = narrow.MinHeight;
-            narrow.ShowStudyShortcut(alternate: false);
-            narrow.ShowFollowShortcut();
+            narrow.ShowStudyShortcut(VideoChord.Study);
+            narrow.ShowFollowShortcut(VideoChord.Follow);
             narrow.Show();
             await narrow.Dispatcher.InvokeAsync(narrow.UpdateLayout, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             Require(narrow.ModelButton.ToolTip.ToString()!.Contains(longModel) &&
                 narrow.ModelName.ActualWidth > 100 && narrow.ModelName.ActualWidth < narrow.Page.ViewportWidth - 100 &&
-                narrow.Placeholder.Text.Contains("Ctrl+Alt+L") && !narrow.Placeholder.Text.Contains("Shift") &&
+                narrow.Placeholder.Text.Contains("Alt+1") && narrow.FollowHint.Text == "Alt+2" &&
                 narrow.Page.ScrollableWidth == 0 && narrow.Page.ScrollableHeight == 0, "Long model squeezed the guide");
             if (directory != null) await Program.ScreenshotAsync(narrow, Path.Combine(directory, "Narrow.png"));
             narrow.Close();
@@ -230,11 +229,11 @@ internal static class StudyCheck
         try
         {
             main.Show();
-            bool alternate = main.UsesAlternate;
-            Require(main.ShortcutError.Visibility == Visibility.Collapsed, main.ShortcutError.Text);
+            bool alternate = main.Bindings!.Study == VideoChord.AlternateStudy;
+            Require(main.ShortcutError.Visibility == Visibility.Collapsed, "Both default pairs unavailable");
             var second = new MainWindow(store, () => null);
             second.Show();
-            Require(second.UsesAlternate || second.ShortcutError.IsVisible, "No fallback on hotkey conflict");
+            Require(second.Bindings!.Study == VideoChord.AlternateStudy || second.ShortcutError.IsVisible, "No fallback on hotkey conflict");
             var conflict = new MainWindow(store, () => null);
             conflict.Show();
             conflict.Result.Text = "Manual input.";
@@ -251,7 +250,7 @@ internal static class StudyCheck
             var panel = Program.Target(main);
             await Task.Delay(400);
             await HotkeyAsync(target!, alternate);
-            await Until(() => main.Status.Text.Contains("未发送") && main.Result.Text.Length > 0, "unconfigured OCR");
+            await Until(() => main.Status.Text.Contains("请先连接模型") && main.Result.Text.Length > 0, "unconfigured OCR");
             Require(mock.Lines.IsEmpty && main.Result.Text == "We decided to call it a day.", "Unconfigured study");
             Click(main.Reading!.Full);
             Configure(main, mock);
@@ -305,7 +304,7 @@ internal static class StudyCheck
             Require(store.Load() == null, "Settings not cleared");
             main = new MainWindow(store, TestWindow, mock.Address);
             main.Show();
-            Require(!main.ShortcutError.IsVisible && main.UsesAlternate == alternate, "Hotkey not released");
+            Require(!main.ShortcutError.IsVisible && (main.Bindings!.Study == VideoChord.AlternateStudy) == alternate, "Hotkey not released");
             await Until(() => main.ModelName.Text.Contains(ModelSettings.DefaultModel), "Magpie ready");
             await HotkeyAsync(target!, alternate);
             await Until(() => Answer(main).Contains("正在模拟"), "hotkey stream");
@@ -328,13 +327,24 @@ internal static class StudyCheck
         }
     }
 
-    internal static string Answer(MainWindow main) =>
-        new TextRange(main.Answer.Document.ContentStart, main.Answer.Document.ContentEnd).Text;
+    internal static string Answer(MainWindow main)
+    {
+        var view = main.Answer;
+        var gloss = new System.Windows.Documents.TextRange(view.Gloss.ContentStart, view.Gloss.ContentEnd).Text;
+        var lines = new[] { view.Translation.Text, view.Term.Text, gloss.Trim(), view.Form.Text }
+            .Concat(view.Sections.Children.Cast<UIElement>().Select(c => c switch
+            {
+                TextBlock t => t.Text, TextBox b => b.Text,
+                RichTextBox r => new System.Windows.Documents.TextRange(r.Document.ContentStart, r.Document.ContentEnd).Text,
+                _ => throw new InvalidOperationException("Unexpected section")
+            }));
+        return string.Join("\n", lines.Where(line => line.Length > 0));
+    }
 
     internal static bool HasPhrase(MainWindow main) =>
-        Answer(main).ReplaceLineEndings("\n").Contains("短语\ncall it a day");
+        Answer(main).Contains("短语｜call it a day");
 
-    private static void Configure(MainWindow main, MockTutor mock)
+    internal static void Configure(MainWindow main, MockTutor mock)
     {
         main.Dispatcher.InvokeAsync(() =>
         {
@@ -377,7 +387,7 @@ internal static class StudyCheck
         if (VideoWindow.GetForegroundWindow() != target.Handle)
             AutomationElement.FromHandle(target.Handle).SetFocus();
         await Until(() => VideoWindow.GetForegroundWindow() == target.Handle, "fixture foreground");
-        Press(target.Handle, alternate ? [0x11, 0x12, 0x10, 0x4C] : [0x11, 0x12, 0x4C]);
+        Press(target.Handle, alternate ? [0x11, 0x31] : [0x12, 0x31]);
     }
 
     private static void Press(nint owned, params byte[] keys)

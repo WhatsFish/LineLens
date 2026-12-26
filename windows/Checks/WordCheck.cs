@@ -70,18 +70,26 @@ internal static class WordCheck
             main.HandleShortcut(Key.Escape, ModifierKeys.None);
             Require(main.WindowState == WindowState.Normal && mock.Lookups.IsEmpty, "Dismissed menu must not submit");
 
-            Choose(main, "reluctant");
+            Require(!main.HandleShortcut(Key.D, ModifierKeys.Control) && !main.HandleShortcut(Key.Enter, ModifierKeys.Control) &&
+                main.Lookup.ContextMenu is not { IsOpen: true } && mock.Requests.IsEmpty, "Removed shortcuts submitted a study");
+            await ChooseAsync(main, "reluctant");
             await Until(() => Answer(main).Contains("不太情愿的"), "partial definition");
             Require(main.Stop.IsVisible && !main.CopyNotes.IsEnabled && !Answer(main).Contains('{')
                 && !Answer(main).Contains("meaning") && mock.Lookups.Single() == (corrected, "reluctant"),
                 "Stream or context was not isolated");
             mock.FinishEntry.TrySetResult();
             await Until(() => main.CopyNotes.IsEnabled, "complete entry");
-            Require(Answer(main).Contains("本句用法") && Answer(main).Contains("搭配与例句") &&
-                Answer(main).Contains("同根词"), "Incomplete structured entry");
+            Require(Answer(main).Contains("本句用法") && main.Answer.Pages.Children.Count == 3, "Incomplete structured entry");
+            Click((Button)main.Answer.Pages.Children[1]);
+            Require(Answer(main).Contains("派生词"), "Missing word family");
+            Click((Button)main.Answer.Pages.Children[2]);
+            Require(Answer(main).Contains("例句"), "Missing example");
+            Click((Button)main.Answer.Pages.Children[0]);
             await CheckReadingPaneAsync(main, screenshotDirectory, "Word-study");
-            Require(main.HandleShortcut(Key.C, ModifierKeys.Control | ModifierKeys.Shift)
-                && copied.StartsWith(corrected + "\n\nreluctant\n不太情愿的") && copied.Contains("同根词")
+            Require(!main.HandleShortcut(Key.C, ModifierKeys.Control | ModifierKeys.Shift) && copied.Length == 0 &&
+                !main.HandleShortcut(Key.C, ModifierKeys.Control), "Application intercepted a copy shortcut");
+            Click(main.CopyNotes);
+            Require(copied.StartsWith(corrected + "\n\nreluctant\n不太情愿的") && copied.Contains("派生词")
                 && !copied.Contains('{'), "Copy did not include the full finished entry");
             rejectCopy = true;
             Click(main.CopyNotes);
@@ -91,7 +99,7 @@ internal static class WordCheck
 
             main.Result.Text = "After another rehearsal, she was reluctant to call it a day, even after the last train had left the station and everyone else had packed up their equipment and gone home.";
             Require(!main.CopyNotes.IsEnabled && string.IsNullOrWhiteSpace(Answer(main)), "Stale notes after edits");
-            Choose(main, "reluctant");
+            await ChooseAsync(main, "reluctant");
             await Until(() => main.CopyNotes.IsEnabled, "long entry");
             Require(mock.Lookups.Last() == (main.Result.Text, "reluctant"), "Noninitial candidate lost context");
             await CheckReadingPaneAsync(main, null, "Long sentence");
@@ -99,17 +107,17 @@ internal static class WordCheck
             main.Height = main.MinHeight;
             await CheckReadingPaneAsync(main, screenshotDirectory, "Word-study-narrow");
             main.Result.Text = "She was uncertain.";
-            Choose(main, "uncertain");
+            await ChooseAsync(main, "uncertain");
             await Until(() => main.Status.Text.Contains("缺少"), "invalid word entry");
             Require(!main.CopyNotes.IsEnabled && main.Lookup.IsEnabled && string.IsNullOrWhiteSpace(Answer(main)),
                 "Invalid entry leaked into the UI");
             main.Result.Text = "She felt hesitant.";
-            Choose(main, "hesitant");
+            await ChooseAsync(main, "hesitant");
             await Until(() => Answer(main).Contains("不太情愿的"), "cancellable entry");
             Click(main.Stop);
             Require(!main.Result.IsReadOnly && string.IsNullOrWhiteSpace(Answer(main)), "Cancel did not clear preview");
             main.Result.Text = "Let's try again.";
-            Require(main.HandleShortcut(Key.Enter, ModifierKeys.Control), "Sentence shortcut disabled");
+            Click(main.Study);
             await Until(() => main.CopyNotes.IsEnabled, "sentence after cancellation");
             await mock.Aborted.Task.WaitAsync(TimeSpan.FromSeconds(3));
             await Task.Delay(800);
@@ -132,10 +140,18 @@ internal static class WordCheck
         finally { main.Close(); }
     }
 
-    internal static void Choose(MainWindow main, string word)
+    internal static async Task ChooseAsync(MainWindow main, string word)
     {
-        Require(main.HandleShortcut(Key.D, ModifierKeys.Control), "Lookup shortcut disabled");
-        var menu = (main.Reading?.Lookup ?? main.Lookup).ContextMenu ?? throw new InvalidOperationException("Lookup menu missing");
+        if (main.Reading is { } panel)
+        {
+            Click(panel.More);
+            Require(panel.Lookup.IsEnabled && panel.Lookup.InputGestureText.Length == 0, "Unexpected lookup menu");
+            panel.More.ContextMenu.IsOpen = false;
+            Click(panel.Lookup);
+            await Until(() => main.Lookup.ContextMenu is { IsOpen: true }, "lookup from overflow");
+        }
+        else Click(main.Lookup);
+        var menu = main.Lookup.ContextMenu ?? throw new InvalidOperationException("Lookup menu missing");
         var item = menu.Items.Cast<MenuItem>().Single(i => Equals(i.Header, word));
         item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
     }
@@ -147,7 +163,7 @@ internal static class WordCheck
         double readingHeight = page.ViewportHeight - main.Answer.TranslatePoint(new Point(), page).Y;
         Console.WriteLine($"{name}: {main.ActualWidth}x{main.ActualHeight}, reading height {readingHeight:F0}, page height {page.ExtentHeight:F0}");
         if (directory != null) await Program.ScreenshotAsync(main, Path.Combine(directory, name + ".png"));
-        Require(readingHeight >= 175 && page.ScrollableWidth == 0 && main.Answer.ExtentWidth <= main.Answer.ViewportWidth + 2,
+        Require(readingHeight >= 175 && page.ScrollableWidth == 0 && main.Answer.DetailScroll == null,
             "Reading pane clipped or too short");
         foreach (var button in new[] { main.Lookup, main.Study, main.CopyNotes, main.SourceButton })
         {
@@ -158,10 +174,10 @@ internal static class WordCheck
         page.ScrollToBottom();
         await main.Dispatcher.InvokeAsync(main.UpdateLayout, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         Require(main.Answer.TranslatePoint(new Point(0, main.Answer.ActualHeight), page).Y <= page.ViewportHeight + 2 &&
-            main.Answer.ExtentHeight <= main.Answer.ViewportHeight + 2, "Last section unreachable");
+            page.VerticalOffset >= page.ScrollableHeight - 2, "Last section unreachable");
         if (page.ScrollableHeight > 0)
         {
-            var host = (UIElement)main.Answer.Template.FindName("PART_ContentHost", main.Answer);
+            var host = main.Answer.Sections.Children.OfType<TextBox>().Last();
             host.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, 120) { RoutedEvent = Mouse.MouseWheelEvent });
             await main.Dispatcher.InvokeAsync(main.UpdateLayout, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             Require(page.VerticalOffset < page.ScrollableHeight, "The answer swallowed the page scroll");

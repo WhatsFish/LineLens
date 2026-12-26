@@ -1,0 +1,314 @@
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace LineLens;
+
+internal sealed class MaiMemoExpired() : StudyException("墨墨授权已失效，请用新的个人令牌重新连接。");
+internal sealed class MaiMemoTransient(string message) : StudyException(message);
+
+internal sealed class MaiMemoApi(HttpClient client, string token)
+{
+    internal sealed record Word(string Id, string Spelling);
+
+    private async Task<JsonElement> Post(string path, object body, string step, CancellationToken ct)
+    {
+        using var message = new HttpRequestMessage(HttpMethod.Post, "https://open.maimemo.com/open/api/v1/memo/" + path)
+        {
+            Content = JsonContent.Create(body)
+        };
+        message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        message.Headers.Accept.Add(new("application/json"));
+        using var response = await client.SendAsync(message, ct);
+        ct.ThrowIfCancellationRequested();
+        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) throw new MaiMemoExpired();
+        if (response.StatusCode == HttpStatusCode.TooManyRequests || (int)response.StatusCode >= 500)
+            throw new MaiMemoTransient($"{step}失败（HTTP {(int)response.StatusCode}），请稍后再试。");
+        if (response.StatusCode != HttpStatusCode.OK)
+            throw new StudyException($"{step}失败（HTTP {(int)response.StatusCode}），请检查墨墨接口权限和学习计划。");
+        var root = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+        if (root.ValueKind != JsonValueKind.Object) throw new JsonException();
+        if (root.TryGetProperty("success", out var success) && success.ValueKind != JsonValueKind.True)
+            throw new StudyException($"{step}失败，请检查墨墨接口权限和学习计划。");
+        return root.TryGetProperty("data", out var data) ? data : root;
+    }
+
+    private static JsonElement Field(JsonElement root, string key, JsonValueKind type) =>
+        root.ValueKind == JsonValueKind.Object && root.TryGetProperty(key, out var value) && value.ValueKind == type
+            ? value : throw new JsonException();
+
+    public async Task Verify(CancellationToken ct)
+    {
+        var result = await Post("study/query_study_records", new { as_count = true }, "验证令牌", ct);
+        if (!Field(result, "count", JsonValueKind.Number).TryGetInt32(out int count) || count < 0) throw new JsonException();
+    }
+
+    public async Task<Word[]> Match(string[] terms, CancellationToken ct)
+    {
+        var result = await Post("vocabulary/query", new { spellings = terms }, "匹配词库", ct);
+        return Field(result, "voc", JsonValueKind.Array).EnumerateArray().Select(w => new Word(
+            Field(w, "id", JsonValueKind.String).GetString()!, Field(w, "spelling", JsonValueKind.String).GetString()!.ToLowerInvariant()))
+            .Where(w => w.Id.Length > 0 && terms.Contains(w.Spelling)).DistinctBy(w => w.Id).DistinctBy(w => w.Spelling).ToArray();
+    }
+
+    public async Task<string[]> Recorded(Word[] words, CancellationToken ct)
+    {
+        if (words.Length == 0) return [];
+        var result = await Post("study/query_study_records", new { voc_ids = words.Select(w => w.Id), limit = 1000 }, "查询学习记录", ct);
+        var ids = Field(result, "records", JsonValueKind.Array).EnumerateArray()
+            .Select(row => Field(row, "voc_id", JsonValueKind.String).GetString()).ToHashSet();
+        return words.Where(w => ids.Contains(w.Id)).Select(w => w.Spelling).ToArray();
+    }
+
+    public async Task<string[]> Add(Word[] words, CancellationToken ct)
+    {
+        if (words.Length == 0) return [];
+        var result = await Post("study/add_words", new { words = words.Select(w => new { id = w.Id }), advance = false }, "添加单词", ct);
+        if (!Field(result, "added_count", JsonValueKind.Number).TryGetInt32(out int count) || count < 0 || count > words.Length)
+            throw new JsonException();
+        // Even a successful count does not identify which terms made it into the plan.
+        return await Recorded(words, ct);
+    }
+}
+
+internal sealed class MaiMemoSync : IDisposable
+{
+    private sealed record Credential(string Token, bool Automatic);
+    private readonly Notebook book;
+    private readonly HttpClient client;
+    private readonly string? file;
+    private Credential? credential;
+    private CancellationTokenSource? active;
+    private readonly HashSet<string> unmatched = [];
+    private HashSet<string> known = [];
+    private bool rerun;
+    private bool partial;
+    private int backoff = 60;
+    private DateTimeOffset nextBatch;
+    public bool Connected => credential != null;
+    public bool Automatic => credential?.Automatic == true;
+    public bool Busy { get; private set; }
+    public string Message { get; private set; } = "";
+    public event Action? Changed;
+    internal Task Completion { get; private set; } = Task.CompletedTask;
+
+    public MaiMemoSync(Notebook book, string? folder, HttpMessageHandler? handler = null)
+    {
+        this.book = book;
+        file = folder == null ? null : Path.Combine(folder, "maimemo.dat");
+        client = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+            { Timeout = TimeSpan.FromSeconds(18), MaxResponseContentBufferSize = 2 * 1024 * 1024 };
+        if (file != null && File.Exists(file))
+        {
+            try
+            {
+                var data = ProtectedData.Unprotect(File.ReadAllBytes(file), null, DataProtectionScope.CurrentUser);
+                try
+                {
+                    credential = JsonSerializer.Deserialize<Credential>(data);
+                    if (string.IsNullOrWhiteSpace(credential?.Token)) throw new JsonException();
+                }
+                finally { CryptographicOperations.ZeroMemory(data); }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or JsonException)
+            {
+                credential = null;
+                Message = "无法读取墨墨令牌，请重新连接。";
+            }
+        }
+        book.Changed += OnNotebookChanged;
+        OnNotebookChanged();
+    }
+
+    private void Store(Credential? value)
+    {
+        if (file != null)
+        {
+            if (value == null) File.Delete(file);
+            else
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(value);
+                string temp = file + "." + Guid.NewGuid().ToString("N");
+                try
+                {
+                    File.WriteAllBytes(temp, ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser));
+                    File.Move(temp, file, true);
+                }
+                finally { CryptographicOperations.ZeroMemory(bytes); File.Delete(temp); }
+            }
+        }
+        credential = value;
+    }
+
+    public string Status(NotebookEntry item) => !Connected || !item.Eligible ? "" :
+        book.Imported.Contains(item.Term) ? "已在墨墨学习计划" :
+        unmatched.Contains(item.Term) ? "仅本地 · 墨墨词库未匹配" : "墨墨待确认";
+
+    private void OnNotebookChanged()
+    {
+        var terms = book.Terms.ToHashSet();
+        if (known.SetEquals(terms)) return;
+        known = terms;
+        if (!Automatic || !known.Except(book.Imported).Except(unmatched).Any()) return;
+        if (Busy) rerun = true;
+        else Schedule(2);
+    }
+
+    private void Schedule(int seconds)
+    {
+        active?.Cancel();
+        Completion = RunAsync(async ct =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(seconds), ct);
+            if (Automatic) await Sync(false, ct);
+        }, delayed: true);
+    }
+
+    public Task ConnectAsync(string raw, bool automatic) => RunAsync(async ct =>
+    {
+        string token = raw.Trim();
+        if (token.Length == 0 || token.Any(c => c is < '!' or > '~')) throw new StudyException("请粘贴有效的墨墨个人令牌。");
+        await new MaiMemoApi(client, token).Verify(ct);
+        ct.ThrowIfCancellationRequested();
+        await book.ReconcileAsync(book.Imported, []);
+        ct.ThrowIfCancellationRequested();
+        Store(new(token, automatic));
+        unmatched.Clear();
+        Message = "已连接墨墨。";
+        rerun = automatic;
+    });
+
+    public Task SetAutomaticAsync(bool value)
+    {
+        if (!value) active?.Cancel();
+        return RunAsync(_ =>
+        {
+            if (credential != null) Store(credential with { Automatic = value });
+            rerun = value;
+            Message = value ? "已启用自动同步。" : "已关闭自动同步。";
+            return Task.CompletedTask;
+        });
+    }
+
+    public Task DisconnectAsync()
+    {
+        active?.Cancel();
+        return RunAsync(async _ =>
+        {
+            credential = null;
+            unmatched.Clear();
+            Store(null);
+            await book.ReconcileAsync(book.Imported, []);
+            Message = "已断开墨墨连接，本地收藏不变。";
+        });
+    }
+
+    public Task SyncAsync(bool checkOnly) => RunAsync(async ct =>
+    {
+        unmatched.Clear();
+        await Sync(checkOnly, ct);
+    }, checkOnly: checkOnly);
+
+    private async Task Sync(bool checkOnly, CancellationToken ct)
+    {
+        if (credential == null) throw new StudyException("请先连接墨墨。");
+        Busy = true;
+        Changed?.Invoke();
+        var api = new MaiMemoApi(client, credential.Token);
+        var terms = book.Terms.Where(t => checkOnly || !book.Imported.Contains(t) && !unmatched.Contains(t)).ToArray();
+        int failed = 0;
+        foreach (var batch in terms.Chunk(500))
+        {
+            var wait = nextBatch - DateTimeOffset.UtcNow;
+            if (wait > TimeSpan.Zero) await Task.Delay(wait, ct);
+            ct.ThrowIfCancellationRequested();
+            nextBatch = DateTimeOffset.UtcNow.AddSeconds(7);
+            var matches = await api.Match(batch, ct);
+            var existing = await api.Recorded(matches, ct);
+            ct.ThrowIfCancellationRequested();
+            unmatched.UnionWith(batch.Except(matches.Select(m => m.Spelling)));
+            await book.ReconcileAsync(batch, existing);
+            ct.ThrowIfCancellationRequested();
+            if (checkOnly) continue;
+            var pending = book.Terms.Except(book.Imported).ToHashSet();
+            var missing = matches.Where(w => pending.Contains(w.Spelling)).ToArray();
+            var added = await api.Add(missing, ct);
+            ct.ThrowIfCancellationRequested();
+            if (added.Length > 0) await book.ReconcileAsync([], added);
+            failed += missing.Length - added.Length;
+        }
+        backoff = 60;
+        int total = book.Terms.Count();
+        int unknown = book.Terms.Intersect(unmatched).Count();
+        Message = $"墨墨已确认 {book.Terms.Intersect(book.Imported).Count()}/{total}" +
+            (unknown == 0 ? "" : $" · {unknown} 项未匹配") + (failed == 0 ? "" : $" · {failed} 项待确认，请检查学习上限");
+        partial = failed > 0;
+    }
+
+    private async Task RunAsync(Func<CancellationToken, Task> action, bool delayed = false, bool checkOnly = false)
+    {
+        if (Busy && active is { IsCancellationRequested: false }) return;
+        active?.Cancel();
+        using var owner = new CancellationTokenSource();
+        active = owner;
+        Busy = !delayed;
+        rerun = false;
+        partial = false;
+        int retry = 0;
+        Changed?.Invoke();
+        try
+        {
+            await action(owner.Token);
+            if (partial && !checkOnly && Automatic) retry = 1800;
+        }
+        catch (OperationCanceledException) when (owner.IsCancellationRequested) { }
+        catch (MaiMemoExpired ex) when (active == owner)
+        {
+            credential = null;
+            Message = ex.Message;
+            try { Store(null); }
+            catch (Exception io) when (io is IOException or UnauthorizedAccessException) { Message += " 未能清除旧令牌。"; }
+        }
+        catch (Exception ex) when (ex is StudyException or HttpRequestException or OperationCanceledException or JsonException
+            or IOException or UnauthorizedAccessException or CryptographicException)
+        {
+            if (active != owner) return;
+            Message = ex switch
+            {
+                StudyException => ex.Message,
+                JsonException => "墨墨返回的数据格式异常，请稍后重试。",
+                HttpRequestException or OperationCanceledException => "墨墨连接中断，请稍后重试。",
+                _ => "无法保存墨墨连接，请检查本地权限。"
+            };
+            if (!checkOnly && Automatic && ex is MaiMemoTransient or HttpRequestException or OperationCanceledException)
+            {
+                retry = backoff;
+                backoff = Math.Min(1800, backoff * 2);
+            }
+        }
+        finally
+        {
+            if (active == owner)
+            {
+                active = null;
+                Busy = false;
+                Changed?.Invoke();
+                if (Automatic && (retry > 0 || rerun)) Schedule(retry > 0 ? retry : 2);
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        book.Changed -= OnNotebookChanged;
+        var owner = active;
+        active = null;
+        owner?.Cancel();
+        client.Dispose();
+    }
+}

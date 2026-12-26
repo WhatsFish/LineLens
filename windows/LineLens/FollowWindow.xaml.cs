@@ -13,6 +13,7 @@ public partial class FollowWindow : Window
     private readonly Action<Caption> study;
     private readonly Func<ModelSettings?> settings;
     private readonly Action<string> writeNotes;
+    private readonly Notebook? book;
     private readonly ObservableCollection<Caption> past = [];
     private Caption? displayed;
     private bool readingHistory;
@@ -20,8 +21,10 @@ public partial class FollowWindow : Window
     private bool wasLive;
     internal bool AllowMotion { get; set; } = true;
 
-    internal FollowWindow(FollowSession session, Action<Caption> study, Func<ModelSettings?> settings, Action<string> writeNotes)
+    internal FollowWindow(FollowSession session, Action<Caption> study, Func<ModelSettings?> settings, Action<string> writeNotes,
+        Notebook? book = null)
     {
+        this.book = book;
         this.session = session;
         this.study = study;
         this.settings = settings;
@@ -30,7 +33,7 @@ public partial class FollowWindow : Window
         Left = Math.Max(SystemParameters.WorkArea.Left, SystemParameters.WorkArea.Right - Width - 16);
         Top = SystemParameters.WorkArea.Top + 16;
         HistoryList.ItemsSource = past;
-        SourceInitialized += (_, _) => ((HwndSource)PresentationSource.FromVisual(this)).AddHook(KeepVideoActive);
+        SourceInitialized += (_, _) => ((HwndSource)PresentationSource.FromVisual(this)).AddHook(Overlay.KeepVideoActive);
         PreviewGotKeyboardFocus += (_, e) => e.Handled = true;
         Controls.SizeChanged += (_, _) => ResizePanel();
         DpiChanged += (_, _) => Dispatcher.InvokeAsync(ResizePanel);
@@ -51,14 +54,6 @@ public partial class FollowWindow : Window
         Refresh();
     }
 
-    private static nint KeepVideoActive(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
-    {
-        const int wmMouseActivate = 0x21, maNoActivate = 3;
-        if (message != wmMouseActivate) return 0;
-        handled = true;
-        return maNoActivate;
-    }
-
     private void MovePanel(object sender, MouseButtonEventArgs e)
     {
         if (e.LeftButton != MouseButtonState.Pressed) return;
@@ -72,10 +67,11 @@ public partial class FollowWindow : Window
     {
         Status.ToolTip = Status.Text = session.Status;
         SourceLabel.ToolTip = SourceLabel.Text = session.Target?.Title ?? "";
-        Stop.Content = session.Live ? "停止跟看" : "收起";
+        Stop.Content = session.Live ? "停止" : "收起";
         Stop.Foreground = ColorOf(session.Live ? "Amber" : "Ink");
         PanelSurface.Background = ColorOf(session.Live ? "LiveSurface" : "ReviewSurface");
-        Dismiss.Visibility = LiveCard.Visibility = StudyCurrent.Visibility = session.Live ? Visibility.Visible : Visibility.Collapsed;
+        Dismiss.Visibility = LiveCard.Visibility = OptIn.Visibility = LearningHint.Visibility =
+            session.Live ? Visibility.Visible : Visibility.Collapsed;
         var current = session.History.Current;
         bool changed = displayed != current;
         if (changed && IsVisible && session.Live)
@@ -92,7 +88,6 @@ public partial class FollowWindow : Window
         CurrentLine.ToolTip = current?.Text;
         CurrentLine.DataContext = current;
         if (current == null) CurrentLine.Text = "等待画面中的英文字幕";
-        StudyCurrent.IsEnabled = current != null;
         if (session.Live && !wasLive)
         {
             past.Clear();
@@ -103,7 +98,6 @@ public partial class FollowWindow : Window
         bool stopped = wasLive && !session.Live;
         if (stopped)
         {
-            DismissConsent();
             reviewing = session.Learning.Used;
             SetExpanded(true);
         }
@@ -127,8 +121,7 @@ public partial class FollowWindow : Window
         int count = HistoryCount;
         bool expanded = HistoryPanel.Visibility == Visibility.Visible;
         HistoryLabel.Text = $"历史 · {count}";
-        Hint.Text = "点读及同窗热键会发送本句与最多 8 句前文";
-        Hint.Visibility = session.Live ? Visibility.Visible : Visibility.Collapsed;
+        CopyFeedback.Visibility = Visibility.Collapsed;
         HistoryList.Visibility = reviewing ? Visibility.Collapsed : Visibility.Visible;
         ReviewPane.Visibility = reviewing ? Visibility.Visible : Visibility.Collapsed;
         var learning = session.Learning;
@@ -141,12 +134,12 @@ public partial class FollowWindow : Window
         Empty.Text = !reviewing ? "之前的字幕会显示在这里。" : learning.Error != null ? "还没有确认的重点。"
             : learning.Enabled ? "提取到的重点会显示在这里。"
             : learning.End == ExtractionEnd.Cancelled ? "提取已取消，没有已完成的重点。"
-            : learning.End == ExtractionEnd.Interrupted ? "提取已中断，没有已完成的重点。" : "本次暂无可复习的重点。";
+            : learning.End == ExtractionEnd.Interrupted ? "提取已中断，没有已完成的重点。"
+            : learning.SkippedCount > 0 ? "未匹配的重点已跳过，本次暂无可复习的重点。" : "本次暂无可复习的重点。";
     }
 
     internal void SetExpanded(bool expanded)
     {
-        DismissConsent();
         if (!expanded) ResumeHistory();
         HistoryPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
         UpdateLabels();

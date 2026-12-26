@@ -18,8 +18,22 @@
             <Setter Property="Padding" Value="12,7"/>
         </Style>
     </Window.Resources>
+    <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="24,20">
-        <TextBlock Text="模型服务" FontSize="19" FontWeight="SemiBold" Margin="0,0,0,10"/>
+        <DockPanel Margin="0,0,0,10">
+            <Button x:Name="Diagnostics" Content="性能诊断" DockPanel.Dock="Right" Click="ToggleDiagnostics"/>
+            <TextBlock x:Name="SectionTitle" Text="模型服务" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center"/>
+        </DockPanel>
+        <TextBlock x:Name="Build" Foreground="#456460" FontSize="12" Margin="0,0,0,12"/>
+        <ScrollViewer x:Name="Report" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="0,0,8,0">
+                <TextBlock TextWrapping="Wrap" LineHeight="22" Foreground="#456460"
+                           Text="最近 10 次操作，仅在内存中保留。截图精读含取帧和识别，所有耗时均不含屏幕绘制。"/>
+                <TextBlock x:Name="Entries" TextWrapping="Wrap" LineHeight="22" Margin="0,12,0,0"/>
+            </StackPanel>
+        </ScrollViewer>
+        <StackPanel x:Name="Configuration">
         <ComboBox x:Name="Service" AutomationProperties.Name="服务商">
             <ComboBoxItem Content="OpenAI"/>
             <ComboBoxItem Content="DeepSeek"/>
@@ -42,14 +56,18 @@
         <TextBlock Text="API Key（Magpie 和兼容服务可留空）"/>
         <PasswordBox x:Name="Secret" AutomationProperties.Name="API Key" Padding="8,6" Margin="0,5,0,10"/>
         <TextBlock TextWrapping="Wrap" Foreground="#456460" FontSize="13" LineHeight="21"
-                   Text="仅保存一组设置，由当前 Windows 用户加密保护。切换服务或修改地址会清空密钥。刷新列表使用当前密钥，不发送台词。"/>
-        <TextBlock TextWrapping="Wrap" Foreground="#19665D" Margin="0,8,0,0" LineHeight="22"
-                   Text="跟看默认仅在本机。精读和查词发送原句与选词，点读历史另带最多 8 句前文。保存设置会关闭 AI 学习提取。服务可能收费，不发送截图。"/>
+                   Text="密钥由当前 Windows 用户加密保护。切换服务或修改地址会清空密钥。保存设置会关闭 AI 提取。"/>
+        <Expander x:Name="Shortcuts" Header="视频快捷键" Expanded="LoadShortcuts" Margin="0,12,0,0">
+            <StackPanel x:Name="ShortcutRows"/>
+        </Expander>
+        <Button x:Name="Memo" Content="墨墨背单词 · Beta" Click="ShowMemo" Margin="0,12,0,0" HorizontalAlignment="Left"/>
         <TextBlock x:Name="Error" Foreground="Firebrick" TextWrapping="Wrap" Margin="0,8"/>
         <DockPanel>
             <Button DockPanel.Dock="Right" x:Name="Enable" Content="保存并启用" Click="Save" IsDefault="True" Background="#176B60" Foreground="White"/>
             <Button DockPanel.Dock="Right" Content="取消" IsCancel="True" Margin="0,0,8,0"/>
             <Button Content="清除配置" Click="Forget" HorizontalAlignment="Left"/>
         </DockPanel>
+        </StackPanel>
     </StackPanel>
+    </ScrollViewer>
 </Window>

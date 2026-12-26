@@ -1,21 +1,66 @@
 using System.ComponentModel;
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 
 namespace LineLens;
 
-internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<string>>? read = null)
+internal sealed class ExtractionPreference
+{
+    private readonly string? path;
+    public bool Enabled { get; private set; } = true;
+    public string? Error { get; private set; }
+
+    public ExtractionPreference(string? folder)
+    {
+        if (folder == null) return;
+        path = Path.Combine(folder, "extraction.json");
+        try { Enabled = JsonSerializer.Deserialize<bool>(File.ReadAllBytes(path)); }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            Enabled = false;
+            Error = "无法读取 AI 提取偏好，已切换为本地跟看。";
+        }
+    }
+
+    public void Choose(bool enabled)
+    {
+        Enabled = enabled;
+        Error = null;
+        if (path == null) return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var temp = path + "." + Guid.NewGuid().ToString("N");
+            try
+            {
+                File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(enabled));
+                File.Move(temp, path, true);
+            }
+            finally { File.Delete(temp); }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Error = "无法保存 AI 提取偏好，仅本次运行有效。";
+        }
+    }
+}
+
+internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<string>>? read = null, string? dataFolder = null)
 {
     private CancellationTokenSource? monitor;
     private int manualFrame;
     public CaptionHistory History { get; } = new();
     public LearningSession Learning { get; } = new();
+    public ExtractionPreference Extraction { get; } = new(dataFolder);
     public VideoWindow? Target { get; private set; }
     public bool Live => monitor != null;
     public string Status { get; private set; } = "";
     public Task Completion { get; private set; } = Task.CompletedTask;
     public event Action? Changed;
 
-    public void Start(VideoWindow target)
+    public void Start(VideoWindow target, ModelSettings? model = null)
     {
         Learning.Reset(read == null ? target.Validate : null);
         Stop();
@@ -23,6 +68,8 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
         Target = target;
         monitor = new CancellationTokenSource();
         Status = "正在识别字幕…";
+        // Sample the preference and model only at the start of a new, empty session.
+        if (Extraction.Enabled && model != null) Learning.Enable(model, null);
         Completion = PollAsync(target, monitor, Completion);
         Changed?.Invoke();
     }

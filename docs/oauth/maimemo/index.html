@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>连接墨墨背单词 · LineLens</title>
+  <script defer src="callback.js"></script>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, -apple-system, "PingFang SC", sans-serif; }
+    body { margin: 0; min-height: 100svh; display: grid; place-items: center; color: #f6f9f7;
+      background: radial-gradient(ellipse at top, #10332f, #050909 70%); }
+    main { width: min(86%, 26rem); padding: 3rem 0; }
+    header { display: flex; align-items: center; gap: .5rem; font-size: 1.3rem; font-weight: 700; }
+    h1 { margin: 2rem 0 .7rem; font-size: clamp(1.55rem, 5vw, 2rem); }
+    p { color: #bccfc9; line-height: 1.8; margin: 0; }
+    button { margin-top: 1.5rem; padding: .8rem 1.4rem; border: 0; border-radius: 2rem;
+      color: #082a24; background: #80ebc6; font: inherit; font-weight: 650; cursor: pointer; }
+    button:hover { background: #adf7dd; }
+  </style>
+</head>
+<body>
+  <main>
+    <header><img src="../../assets/icon.png" width="44" height="44" alt="">LineLens</header>
+    <h1>连接墨墨背单词</h1>
+    <p>请在 LineLens 的单词本中选择「连接墨墨」，从应用内开始授权。</p>
+    <button hidden>打开 LineLens</button>
+    <noscript>请启用 JavaScript 后重新授权。</noscript>
+  </main>
+</body>
+</html>

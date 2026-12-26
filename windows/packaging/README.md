@@ -1,14 +1,19 @@
 # Windows x64 preview
 
-**Developer ZIP only, not a release.** On Windows 11 22H2 or newer, use **Extract All**
+**[Windows 0.7.0 public preview](https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.7.0)** ·
+[Download the x64 ZIP](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.0/LineLens-0.7.0-trial-win-x64.zip) ·
+[SHA-256](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.0/LineLens-0.7.0-trial-win-x64.zip.sha256)
+
+On Windows 11 22H2 or newer, exit any earlier copy from the tray, use **Extract All**
 and double-click `LineLens.cmd` (or `app\LineLens.exe`). Keep the folder intact.
 The .NET 10 desktop runtime is included; no SDK or runtime installation is needed.
-The ZIP has no package identity, so [Windows.Media.Ocr is unsupported](https://learn.microsoft.com/uwp/api/windows.media.ocr)
+The preview is unsigned and has no package identity, so [Windows.Media.Ocr is unsupported](https://learn.microsoft.com/uwp/api/windows.media.ocr)
 even if it works locally. English (US) OCR is a separate Windows feature.
 
 ## Build and check
 
-Run from the desired app revision at the repository root in Windows PowerShell 5.1.
+Only source builds require the SDK. Run from the desired revision at the repository root in Windows PowerShell 5.1.
+To reproduce this preview, use tag `windows-v0.7.0` and set `$env:SatelliteResourceLanguages = 'zh-Hans;zh-Hant'` for the build.
 The builder uses `%LOCALAPPDATA%\LineLens\dotnet\dotnet.exe` if present, otherwise
 `dotnet.exe` on PATH. Use a .NET 10 SDK (tested with 10.0.405). First restore needs
 NuGet access; add `-Offline` once the Windows reference and runtime packs are cached.
@@ -19,17 +24,23 @@ NuGet access; add `-Offline` once the Windows reference and runtime packs are ca
 ```
 
 Each build publishes into a fresh directory, verifies the archive and replaces
-`windows\packaging\out\LineLens-win-x64-dev.zip` and its `.sha256` sidecar.
+`windows\packaging\out\LineLens-0.7.0-trial-win-x64.zip` and its `.sha256` sidecar.
+To keep an earlier build of the same version, pass `-OutputDirectory` with a new
+directory to the builder and `-Path` with its ZIP to the verifier.
+The project version determines the filename. Settings shows the version and the
+first ten characters of the source revision (or a module ID for source archives).
 Only use outputs from a successful run. Verification checks the digest, extracts
 into a new path with spaces, and checks the launcher, x64 host and CLR, WPF,
-WinRT, dependency files and notices against the expected layout. Run the verifier
+WinRT, application version, dependency files and notices against the expected layout. Run the verifier
 from the matching checkout. A checksum detects corruption, not publisher identity.
 
 Local offline builds produced identical ZIPs on repeat runs. The verifier rejected
 a bad digest, an x86 host, extra settings or symbols, and a missing WPF assembly.
-These checks do **not** launch the app. Before sharing, test the extracted launcher
-on a clean machine without .NET, then try the built-in sample with the OCR button
-only. The capture hotkey can send text to a configured model.
+The verifier does **not** launch the app. The 0.7.0 preview was also checked
+with an isolated host loading the extracted runtime and app assemblies for
+local sample OCR and follow capture. A clean-machine launcher test without a
+preinstalled .NET runtime remains outstanding. The capture hotkey can send text
+to a configured model.
 
 ## Optional unsigned MSIX
 

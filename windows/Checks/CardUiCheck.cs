@@ -1,0 +1,288 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using LineLens;
+using static CardCheck;
+using static StudyCheck;
+
+internal static class CardUiCheck
+{
+    private static void Choose(StudyView view, int index) => Click((Button)view.Choices.Children[index]);
+    private static void Page(StudyView view, int index) => Click((Button)view.Pages.Children[index]);
+
+    private static void CheckSelection(StudyView view)
+    {
+        view.Translation.SelectAll();
+        Require(view.Translation.SelectedText == view.Translation.Text && ApplicationCommands.Copy.CanExecute(null, view.Translation),
+            "Translation is not selectable");
+        view.Translation.Select(0, 0);
+        view.Heading.SelectAll();
+        Require(view.Heading.Selection.Text.Contains("lukewarm") && view.Heading.Selection.Text.Contains("微温的") &&
+            ApplicationCommands.Copy.CanExecute(null, view.Heading), "Heading is not selectable");
+        view.Heading.Selection.Select(view.Heading.Document.ContentStart, view.Heading.Document.ContentStart);
+    }
+
+    private static async Task Inspect(Window window, StudyView view, string? directory, string name)
+    {
+        await window.Dispatcher.InvokeAsync(window.UpdateLayout, DispatcherPriority.ApplicationIdle);
+        Require(view.IsVisible && view.Translation.IsVisible, $"Missing translation for {name}");
+        if (window is MainWindow main)
+            Require(view.DetailScroll == null && main.Page.ScrollableWidth == 0, "Unexpected nested home scrolling");
+        if (window is ReadingWindow panel)
+        {
+            var cap = ReadingWindow.ReadingHeight(2000, Overlay.WorkArea(panel).Height - 16);
+            var scroll = view.DetailScroll!;
+            Require(scroll.ViewportHeight > 50 && scroll.ScrollableWidth == 0 && panel.ActualHeight <= cap + 1 &&
+                (panel.ActualHeight >= cap - 1 || scroll.ScrollableHeight < 2),
+                $"Incorrect height for {name}: {panel.ActualHeight} with {scroll.ScrollableHeight} overflow below {cap}");
+        }
+        foreach (var control in view.Choices.Children.Cast<Button>().Concat(view.Pages.Children.Cast<Button>()).Where(b => b.IsVisible))
+        {
+            var at = control.TranslatePoint(new Point(), window);
+            Require(at.X >= 0 && at.X + control.ActualWidth <= window.ActualWidth && at.Y < window.ActualHeight, name + " clipped selector");
+        }
+        if (directory != null) await Program.ScreenshotAsync(window, Path.Combine(directory, name + ".png"));
+    }
+
+    public static async Task RunAsync(string? directory)
+    {
+        await using var mock = new MockTutor();
+        await mock.StartAsync();
+        var temp = Directory.CreateTempSubdirectory("LineLens-Cards-");
+        var store = new SettingsStore(Path.Combine(temp.FullName, "test.dat"));
+        string copied = "";
+        var video = new SampleWindow();
+        video.Captions.Text = "I am asking you to take a few\nounces of lukewarm coffee.";
+        var main = new MainWindow(store, null, mock.Address, value => copied = value,
+            availableWindows: () => [Program.Target(video)]);
+        var delayed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        const string pattern = "本句用法｜这里在提出明确的请求。\n关键结构｜ask + 人 + to + 动词原形\n例句｜I asked her to stay. 我请她留下。";
+        int attempts = 0;
+        mock.StudyReply = (input, _) => input switch
+        {
+            { Focus: "coffee" } => Task.FromResult(Dictionary),
+            { Expression: "a few ounces of" } => Task.FromResult(Quantity),
+            { Expression: "I am asking you to" } => Task.FromResult(++attempts == 1 ? "词汇｜coffee｜咖啡\n本句用法｜错位" : pattern),
+            { Expression: "lukewarm coffee" } => delayed.Task,
+            _ => Task.FromResult(CoffeeAnswer)
+        };
+        try
+        {
+            main.Show();
+            await Until(() => main.ModelName.Text.Contains(ModelSettings.DefaultModel), "mock ready");
+            Click(main.TryLine);
+            Click(main.Study);
+            await Until(() => main.CopyNotes.IsEnabled, "first topic");
+            var home = main.Answer;
+            Require(home.Choices.Children.Count == 4 && home.Pages.Children.Count == 3 && mock.Requests.Count == 1 &&
+                home.Sections.Children.OfType<TextBlock>().First().Text == "一句话记住", "Home choices or memory cue");
+            await Inspect(main, home, directory, "Home");
+            CheckSelection(home);
+            var tab = (Button)home.Pages.Children[1];
+            Require(tab.Focus(), "Cannot reach the page selector");
+            tab.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(tab), 0, Key.Enter)
+            { RoutedEvent = Keyboard.KeyDownEvent });
+            Require(Answer(main).Contains("派生词") && !Answer(main).Contains("常见搭配"), "Word pages mixed");
+            await Inspect(main, home, directory, "Home-forms");
+            main.Width = main.MinWidth;
+            main.Height = main.MinHeight;
+            main.Page.ScrollToBottom();
+            await Inspect(main, home, directory, "Home-narrow");
+            Click(main.CopyNotes);
+            Require(copied.Contains("微温的咖啡") && copied.Contains("lukewarmness") && copied.Contains("温水") &&
+                copied.Contains("The soup") && !copied.Contains("请求句式") && mock.Requests.Count == 1, "Incomplete notes or page request");
+            Choose(home, 1);
+            Choose(home, 1);
+            await Until(() => main.CopyNotes.IsEnabled, "quantity");
+            Require(home.Term.Text == "a few ounces of" && !home.Pages.IsVisible && mock.Requests.Count == 2, "Double submission");
+            await WordCheck.ChooseAsync(main, "coffee");
+            await Until(() => main.Back.IsVisible && main.CopyNotes.IsEnabled, "lookup");
+            Click(main.CopyNotes);
+            Require(copied.Contains("我请你取") && copied.Contains("土耳其语") && !copied.Contains("计量单位"), "Lookup note leaked topic");
+            Click(main.Back);
+            Require(home.Term.Text == "a few ounces of" && Answer(main).Contains("加几盎司水"), "Lost quantity after lookup");
+            await WordCheck.ChooseAsync(main, "coffee");
+            Click(main.Back);
+            Choose(home, 0);
+            Require(home.Term.Text == "lukewarm" && mock.Requests.Count == 3 && Answer(main).Contains("常见搭配"), "Cached return");
+            Choose(home, 2);
+            await Until(() => main.Retry.IsVisible, "invalid detail");
+            Require(!main.CopyNotes.IsEnabled && home.Translation.IsVisible, "Invalid content copyable");
+            Click(main.Retry);
+            await Until(() => main.CopyNotes.IsEnabled, "pattern retry");
+            Require(mock.Requests.Count == 5 && attempts == 2 && Answer(main).Contains("明确的请求"), "Wrong retry");
+            Choose(home, 3);
+            await Until(() => mock.Requests.Count == 6, "pending detail");
+            Click(main.Stop);
+            Require(main.Retry.IsVisible && !main.CopyNotes.IsEnabled, "Interrupted topic exposed notes");
+            Click(main.Retry);
+            await Until(() => mock.Requests.Count == 7, "retry detail");
+            Choose(home, 1);
+            delayed.SetResult("本句用法｜过时的结果");
+            await Task.Delay(250);
+            Require(home.Term.Text == "a few ounces of" && !Answer(main).Contains("过时") && mock.Requests.Count == 7, "Late result");
+            main.Result.Text = Coffee;
+            Require(!main.CopyNotes.IsEnabled && !home.IsVisible, "Edit retained a card");
+            Click(main.Study);
+            await Until(() => main.CopyNotes.IsEnabled, "edited line");
+            Require(mock.Requests.Count == 8, "Edit retained the cache");
+            Console.WriteLine("PASS WPF selector, narrow layout, paging, complete notes, lookup return, cancel, late response and edit");
+            video.Show();
+            await Task.Delay(350);
+            main.OnShortcut(() => Program.Target(video));
+            await Until(() => main.Reading != null && main.CopyNotes.IsEnabled, "shortcut OCR");
+            var panel = main.Reading!;
+            var compact = panel.Explanation;
+            Require(main.Result.Text == Coffee && mock.Requests.Count == 9, "Wrong OCR or new source reused the editor");
+            await Until(() => compact.DetailScroll!.ViewportHeight > 100, "initial panel layout");
+            await Inspect(panel, compact, directory, "Panel");
+            CheckSelection(compact);
+            Page(compact, 2);
+            await Inspect(panel, compact, directory, "Panel-examples");
+            Choose(compact, 1);
+            await Until(() => main.CopyNotes.IsEnabled, "panel quantity");
+            await Inspect(panel, compact, directory, "Panel-quantity");
+            Click(panel.More);
+            Require(panel.More.ContextMenu.IsOpen && panel.Lookup.IsEnabled, "Missing overflow lookup");
+            panel.More.ContextMenu.IsOpen = false;
+            Click(panel.Lookup);
+            await Until(() => main.Lookup.ContextMenu is { IsOpen: true }, "overflow word menu");
+            main.HandleShortcut(Key.Escape, ModifierKeys.None);
+            Require(main.Reading == panel && mock.Requests.Count == 10, "Opening lookup sent a request");
+            Choose(compact, 0);
+            Page(compact, 1);
+            Click(panel.Full);
+            Require(main.Reading == null && Answer(main).Contains("派生词") && mock.Requests.Count == 10, "Lost page on full view");
+            var report = new SettingsWindow(store, null, timings: main.Timings) { Owner = main };
+            report.Show();
+            await report.Dispatcher.InvokeAsync(report.UpdateLayout, DispatcherPriority.ApplicationIdle);
+            var settingsHeight = report.ActualHeight;
+            Click(report.Diagnostics);
+            await report.Dispatcher.InvokeAsync(report.UpdateLayout, DispatcherPriority.ApplicationIdle);
+            var entries = report.Entries.Text;
+            Require(main.Timings.Entries.Count == 10 && report.Report.IsVisible && report.Build.Text.Contains("构建") &&
+                new[] { "首译", "首个重点", "首段详解", "切换重点", "缓存复用", "已取消", "截图精读" }.All(entries.Contains) &&
+                !new[] { "coffee", "lukewarm", mock.Address, mock.Key, "派生词" }.Any(entries.Contains),
+                "Missing or sensitive timing fields");
+            if (directory != null) await Program.ScreenshotAsync(report, Path.Combine(directory, "Timing.png"));
+            Require(report.ActualHeight <= settingsHeight + 1 && report.SettingsScroll.ScrollableHeight < 1 &&
+                report.Report.ScrollableHeight > 0, "Diagnostics expanded past settings or introduced nested scrolling");
+            report.Report.ScrollToEnd();
+            await Until(() => report.Report.VerticalOffset >= report.Report.ScrollableHeight - 1, "last timing reachable");
+            Click(report.Diagnostics);
+            Require(report.Configuration.IsVisible, "Cannot return to settings");
+            report.Close();
+            Console.WriteLine("PASS owned sample OCR, shared panel and home state, overflow, Esc and cached return");
+            await CheckLongHome(main, mock, directory);
+            await CheckPanelStreams(main, mock, video, directory);
+            main.WindowState = WindowState.Normal;
+            int sent = mock.Requests.Count;
+            Configure(main, mock);
+            Require(main.Study.IsEnabled && !main.CopyNotes.IsEnabled && !home.IsVisible && mock.Requests.Count == sent,
+                "Switching service retained or submitted a study");
+            Click(main.Study);
+            await Until(() => main.CopyNotes.IsEnabled, "same line after service change");
+            Require(mock.Requests.Count == sent + 1 && mock.Requests.Last().Line == Coffee, "New service reused prior answer");
+        }
+        finally
+        {
+            delayed.TrySetResult("本句用法｜结束");
+            main.Close();
+            video.Close();
+            temp.Delete(true);
+        }
+    }
+
+    private static async Task CheckLongHome(MainWindow main, MockTutor mock, string? directory)
+    {
+        const string translation = "站在小店门口的朋友对我说，他想请我从那只放在窗边、已经没有多少热气的玻璃壶里取几液量盎司微温的咖啡，放进那个蓝色陶杯里，等店员回来以后再把壶放回原位，因为晚上还有客人会来这里喝咖啡。";
+        var answer = translation + CoffeeAnswer[CoffeeAnswer.IndexOf('\n')..];
+        mock.StudyReply = (_, _) => Task.FromResult(answer);
+        main.Result.Text = Coffee + " The blue mug is on the shelf.";
+        Click(main.Study);
+        await Until(() => main.CopyNotes.IsEnabled, "long translation");
+        var home = main.Answer;
+        await main.Dispatcher.InvokeAsync(main.UpdateLayout, DispatcherPriority.ApplicationIdle);
+        Require(home.Translation.Text == translation && home.Translation.LineCount > 3 &&
+            home.Translation.GetLastVisibleLineIndex() == home.Translation.LineCount - 1 &&
+            home.DetailScroll == null && main.Page.ScrollableHeight > 0, "Home truncated translation");
+        var choice = (Button)home.Choices.Children[0];
+        Require(choice.Focus(), "Cannot focus topic");
+        main.Page.ScrollToVerticalOffset(home.TranslatePoint(new Point(), main.Page).Y + main.Page.VerticalOffset);
+        await Inspect(main, home, directory, "Home-long");
+        Require(main.HandleShortcut(Key.PageDown, ModifierKeys.None), "PageDown unavailable");
+        await Until(() => main.Page.VerticalOffset == main.Page.ScrollableHeight, "home page down");
+        Require(main.HandleShortcut(Key.PageUp, ModifierKeys.None), "PageUp unavailable");
+        await Until(() => main.Page.VerticalOffset < main.Page.ScrollableHeight, "home page up");
+        main.Page.ScrollToTop();
+        Console.WriteLine("PASS single home scroll, selectable headword and full long translation, Enter and page keys");
+    }
+
+    private static async Task CheckPanelStreams(MainWindow main, MockTutor mock, SampleWindow video, string? directory)
+    {
+        var target = Program.Target(video);
+        int requests = mock.Requests.Count;
+        var longAnswer = CoffeeAnswer + "\n" + string.Join("\n", Enumerable.Range(1, 24)
+            .Select(i => $"常见搭配｜第 {i} 条补充说明：温度、语气和搭配随上下文而变化。"));
+        foreach (int delay in new[] { 0, 35, 125 })
+        {
+            for (int i = 0; i < 8; i++)
+            {
+                var answer = i % 2 == 0 ? longAnswer : CoffeeAnswer;
+                mock.StudyReply = (_, _) => Task.FromResult(answer);
+                mock.ChunkDelay = delay;
+                mock.StudyChunks = [answer[..5], answer[5..(answer.IndexOf('\n') + 1)],
+                        answer[(answer.IndexOf('\n') + 1)..answer.IndexOf("本句用法")],
+                        answer[answer.IndexOf("本句用法")..]];
+                main.OnShortcut(() => target);
+                var panel = main.Reading!;
+                var view = panel.Explanation;
+                if (delay == 125)
+                {
+                    await Until(() => view.Translation.IsVisible, "streamed translation");
+                    Require(panel.Cancel.IsVisible && !panel.Copy.IsVisible && !panel.Original.IsVisible &&
+                        panel.Activity.IsVisible, "Missing footer during streaming");
+                }
+                await Until(() => main.CopyNotes.IsEnabled, "stream finish");
+                await panel.Dispatcher.InvokeAsync(panel.UpdateLayout, DispatcherPriority.ApplicationIdle);
+                var edge = panel.Top + panel.ActualHeight;
+                int movements = 0;
+                panel.SizeChanged += (_, _) => movements++;
+                panel.LocationChanged += (_, _) => movements++;
+                await Task.Delay(300);
+                Require(movements == 0 && panel.Top + panel.ActualHeight == edge, "Unstable first opening after completion");
+                var scroll = view.DetailScroll!;
+                if (i % 2 == 0)
+                {
+                    Require(scroll.ScrollableHeight > 0 && Math.Abs(panel.Height -
+                        ReadingWindow.ReadingHeight(5000, Overlay.WorkArea(panel).Height - 16)) < 1, "Long card cap");
+                    var before = view.Pages.TranslatePoint(new Point(), panel);
+                    main.HandleShortcut(Key.PageDown, ModifierKeys.None);
+                    await Until(() => scroll.VerticalOffset > 0, "panel page down");
+                    Require(view.Pages.TranslatePoint(new Point(), panel) == before && view.Translation.IsVisible,
+                        "Panel overview moved with details");
+                    if (delay == 0 && i == 0) await Inspect(panel, view, directory, "Panel-long");
+                    Page(view, 2);
+                    await Until(() => scroll.VerticalOffset == 0 && panel.ActualHeight < edge - panel.Top, "short page did not reset");
+                    Page(view, 0);
+                    await Until(() => panel.Top + panel.ActualHeight == edge, "long page did not recover");
+                    if (i == 0)
+                    {
+                        panel.Height = panel.FitContent(panel.Width, 300);
+                        await panel.Dispatcher.InvokeAsync(panel.UpdateLayout, DispatcherPriority.ApplicationIdle);
+                        Require(panel.Height <= 234 && scroll.ScrollableHeight > 0 && !view.Layout.Children.Contains(view.Overview)
+                            && panel.Footer.TranslatePoint(new Point(0, panel.Footer.ActualHeight), panel).Y <= panel.ActualHeight,
+                            "Small work area hid actions");
+                    }
+                }
+                else Require(scroll.ScrollableHeight < 2 || panel.Height >=
+                    ReadingWindow.ReadingHeight(5000, Overlay.WorkArea(panel).Height - 16) - 1, "Short panel clipped");
+                main.HandleShortcut(Key.Escape, ModifierKeys.None);
+            }
+        }
+        Require(mock.Requests.Count == requests + 24, "Page switches submitted another study");
+        Console.WriteLine("PASS 24 fresh WPF panel streams (0/35/125 ms chunks), stable edge, pinned controls, scroll reset and small area");
+    }
+}

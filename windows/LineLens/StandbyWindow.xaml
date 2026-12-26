@@ -1,0 +1,19 @@
+<Window x:Class="LineLens.StandbyWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="LineLens · 就绪"
+        WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent"
+        ShowInTaskbar="False" ShowActivated="False" Topmost="True" SizeToContent="WidthAndHeight" Focusable="False"
+        FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13">
+    <Window.Resources><ResourceDictionary Source="Overlay.xaml"/></Window.Resources>
+    <Border Style="{StaticResource Surface}" Padding="9,6">
+        <StackPanel Orientation="Horizontal">
+            <TextBlock Text="⠿" Foreground="{StaticResource Secondary}" Cursor="SizeAll" Background="Transparent"
+                       FontSize="18" VerticalAlignment="Center" Padding="4,0" MouseLeftButtonDown="Drag"/>
+            <Button x:Name="Home" Content="●  就绪" Foreground="{StaticResource Mint}" Background="Transparent" Padding="7,4"
+                    ToolTip="打开 LineLens"/>
+            <Button x:Name="Study" Padding="9,4" Margin="4,0"/>
+            <Button x:Name="Follow" Padding="9,4"/>
+            <Button x:Name="Dismiss" Content="×" Padding="7,2" FontSize="17" Background="Transparent"
+                    ToolTip="隐藏就绪条，快捷键仍可用" AutomationProperties.Name="隐藏就绪条"/>
+        </StackPanel>
+    </Border>
+</Window>

@@ -1,9 +1,13 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([string]$Path = "$PSScriptRoot\out\LineLens-win-x64-dev.zip")
+param([string]$Path)
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+$project = [xml](Get-Content -LiteralPath "$PSScriptRoot\..\LineLens\LineLens.csproj" -Raw)
+$properties = $project.Project.PropertyGroup
+$version = "$($properties.VersionPrefix)-$($properties.VersionSuffix)"
+if (!$Path) { $Path = "$PSScriptRoot\out\LineLens-$version-win-x64.zip" }
 $package = Get-Item -LiteralPath $Path
 $hash = (Get-FileHash -LiteralPath $package.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
 $checksum = Get-Content -LiteralPath "$($package.FullName).sha256" -Raw
@@ -37,6 +41,8 @@ try {
     }
     Assert-X64 "$test\app\LineLens.exe"
     Assert-X64 "$test\app\coreclr.dll"
+    $product = (Get-Item -LiteralPath "$test\app\LineLens.dll").VersionInfo.ProductVersion
+    if ($product.Split('+')[0] -ne $version) { throw "Unexpected application version: $product" }
     $options = (Get-Content -LiteralPath "$test\app\LineLens.runtimeconfig.json" -Raw | ConvertFrom-Json).runtimeOptions
     $deps = Get-Content -LiteralPath "$test\app\LineLens.deps.json" -Raw | ConvertFrom-Json
     $target = $deps.runtimeTarget.name

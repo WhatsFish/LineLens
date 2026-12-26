@@ -417,11 +417,16 @@ internal static class FollowCheck
         var sample = new SampleWindow();
         sample.Show();
         sources.Add(Program.Target(sample));
-        main.ShowStudyShortcut(alternate: true);
-        main.ShowFollowShortcut();
+        main.ShowStudyShortcut(VideoChord.AlternateStudy);
+        main.ShowFollowShortcut(VideoChord.AlternateFollow);
         Click(main.FollowToggle);
         var picker = main.FollowToggle.ContextMenu;
         Require(picker is { IsOpen: true } && !main.Follow.Live, "No-source follow did not offer a picker");
+        var extraction = picker.Items.OfType<MenuItem>().Single(item => item.IsCheckable);
+        Require(extraction.IsChecked, "Fresh picker must default to AI extraction");
+        extraction.IsChecked = false;
+        Click(extraction);
+        Require(picker.IsOpen && !main.Follow.Extraction.Enabled && mock.Batches.IsEmpty, "Picker choice started capture");
         main.HandleShortcut(Key.Escape, ModifierKeys.None);
         Require(!picker.IsOpen && !main.Follow.Live && main.WindowState == WindowState.Normal, "Dismissed picker started capture");
         await Until(() => main.FollowToggle.ContextMenu == null, "close source menu");
@@ -451,7 +456,7 @@ internal static class FollowCheck
         var saved = main.Follow.History.Lines.Single();
         Click(main.FollowToggle);
         picker = main.FollowToggle.ContextMenu;
-        Require(!main.Follow.Live && picker.Items.OfType<MenuItem>().Single().InputGestureText.Length > 0,
+        Require(!main.Follow.Live && picker.Items.OfType<MenuItem>().Single(item => !item.IsCheckable).InputGestureText.Length > 0,
             "Previously selected window was started implicitly or not marked");
         main.HandleShortcut(Key.Escape, ModifierKeys.None);
         Require(!main.Follow.Live && main.Follow.History.Lines.Single() == saved && main.Follow.Target == original &&
@@ -460,7 +465,7 @@ internal static class FollowCheck
         Click(main.FollowToggle);
         picker = main.FollowToggle.ContextMenu;
         sample.Title = "LineLens · Another episode";
-        Click(picker.Items.OfType<MenuItem>().Single());
+        Click(picker.Items.OfType<MenuItem>().Single(item => !item.IsCheckable));
         picker.IsOpen = false;
         Require(!main.Follow.Live && main.Status.Text.Contains("重新选择") && main.Follow.History.Lines.Single() == saved,
             "Source changed while picking but stale capture started or cleared history");
@@ -471,7 +476,7 @@ internal static class FollowCheck
         sources.Add(Program.Target(other));
         Click(main.FollowToggle);
         picker = main.FollowToggle.ContextMenu;
-        var choices = picker.Items.OfType<MenuItem>().ToArray();
+        var choices = picker.Items.OfType<MenuItem>().Where(item => !item.IsCheckable).ToArray();
         Require(choices.Length == 2 && choices.All(i => i.InputGestureText.Length == 0) &&
             choices.All(i => !Equals(i.ToolTip, original.ToString())), "Fresh picker reused the previous window title");
         Click(choices.Single(i => Equals(i.ToolTip, sources[1].ToString())));
@@ -514,14 +519,14 @@ internal static class FollowCheck
             var panel = main.FollowPanel!;
             Require(main.WindowState == WindowState.Minimized && !panel.IsActive, "Follow took focus");
             main.WindowState = WindowState.Normal;
-            main.ShowStudyShortcut(alternate: true);
-            main.ShowFollowShortcut();
+            main.ShowStudyShortcut(VideoChord.AlternateStudy);
+            main.ShowFollowShortcut(VideoChord.AlternateFollow);
             await ShotAsync(main, directory, "Shortcut-active");
             Require(main.SourceLabel.Text == target.Title && Equals(main.Capture.ToolTip, target.ToString()) &&
                 main.Result.Text == edit && main.Capture.IsEnabled, "Shortcut did not synchronize the selected window");
             CheckMinimumControls(main);
-            main.ShowStudyShortcut(alternate: true, error: 1409);
-            main.ShowFollowShortcut(error: 1409);
+            main.ShowStudyShortcut(VideoChord.Study, error: 1409);
+            main.ShowFollowShortcut(VideoChord.Follow, error: 1409);
             await ShotAsync(main, directory, "Shortcut-conflict");
             CheckMinimumControls(main);
             Require(main.ShortcutError.IsVisible && main.FollowError.IsVisible && !main.StudyKey.IsVisible &&
@@ -551,6 +556,7 @@ internal static class FollowCheck
             Click(button);
             await Until(() => main.CopyNotes.IsEnabled, "anchored history study");
             Require(mock.Lines.TryDequeue(out var sent) && sent == older.Text && mock.Lines.IsEmpty, "Studied the wrong row");
+            await CheckCardContext(main, mock, panel, lines[9]);
             mock.ExpectedPrevious = "";
             var scroll = Child<ScrollViewer>(panel.HistoryList) ?? throw new InvalidOperationException("Missing history scroll");
             scroll.ScrollToTop();
@@ -601,8 +607,8 @@ internal static class FollowCheck
             main.WindowState = WindowState.Normal;
             main.Width = size.Width;
             main.Height = size.Height;
-            main.ShowStudyShortcut(alternate: true);
-            main.ShowFollowShortcut();
+            main.ShowStudyShortcut(VideoChord.AlternateStudy);
+            main.ShowFollowShortcut(VideoChord.AlternateFollow);
         }
     }
 
@@ -661,7 +667,7 @@ internal static class FollowCheck
             {
                 await Task.Delay(500);
                 Require(follow.Live && paused != null && follow.History.Current == paused &&
-                    lines.Count == 1 && panel.StudyCurrent.IsEnabled, "Paused frame timed out, duplicated or cleared");
+                    lines.Count == 1 && panel.LiveCard.IsEnabled, "Paused frame timed out, duplicated or cleared");
             }
             player.Play();
             window.Width = 1120;
@@ -674,11 +680,9 @@ internal static class FollowCheck
             await Until(() => lines.Count >= 4, "early history");
             await ShotAsync(panel, directory, "Follow-small");
             var root = (FrameworkElement)panel.Content;
-            var hint = panel.Hint.TranslatePoint(new Point(), root);
-            Require(hint.Y + panel.Hint.ActualHeight <= root.ActualHeight + 1 && panel.Stop.IsEnabled &&
-                panel.Hint.ActualHeight + 1 >= panel.Hint.DesiredSize.Height - panel.Hint.Margin.Top &&
-                panel.CurrentLine.ActualHeight >= 20,
-                $"Compact hint or controls clipped: required {hint.Y + panel.Hint.ActualHeight}, available {root.ActualHeight}");
+            var bottom = panel.Actions.TranslatePoint(new Point(0, panel.Actions.ActualHeight), root).Y;
+            Require(bottom <= root.ActualHeight + 1 && panel.Stop.IsEnabled && !panel.CopyFeedback.IsVisible &&
+                panel.CurrentLine.ActualHeight >= 20, "Compact follow controls clipped");
             await Until(() => lines.Count >= 8, "midpoint history");
             await Until(() => lines.Count >= 10, "sufficient preceding lines");
             Require(mock.Lines.IsEmpty && mock.Lookups.IsEmpty, "Passive capture contacted the model");
@@ -694,7 +698,7 @@ internal static class FollowCheck
                 !new Rect(panel.Left, panel.Top, panel.Width, panel.Height).IntersectsWith(
                     new Rect(card.Left, card.Top, card.Width, card.Height)), "Reading and follow overlays collided");
             string sentence = Answer(main);
-            Require(sentence.StartsWith("她不太愿意") && sentence.Contains("reluctant  不太情愿的") &&
+            Require(sentence.StartsWith("她不太愿意") && sentence.Contains("reluctant｜不太情愿的") &&
                 sentence.IndexOf("不太情愿的") < sentence.IndexOf("本句用法") && card.Previous.IsVisible,
                 "Missing translation, gloss or preceding captions");
             Click(card.Previous);
@@ -702,17 +706,17 @@ internal static class FollowCheck
             Require(previous.Items.Count == 8 && ((MenuItem)previous.Items[0]).ToolTip as string == lines[7].Text,
                 "Previous menu included later captions or omitted the nearest one");
             previous.IsOpen = false;
-            WordCheck.Choose(main, "reluctant");
+            await WordCheck.ChooseAsync(main, "reluctant");
             await Until(() => Answer(main).ReplaceLineEndings("\n").Contains("reluctant\n不太情愿的"), "word gloss");
             Require(card.Explanation.IsVisible && card.Cancel.IsVisible && card.Back.IsVisible && !card.Copy.IsVisible,
                 "Word preview lost return or exposed unfinished notes");
             mock.FinishEntry.TrySetResult();
             await Until(() => main.CopyNotes.IsEnabled, "history word with context");
             Require(mock.Lookups.Single() == (chosen.Text, "reluctant"), "Wrong historical word");
-            await Until(() => card.Explanation.ViewportHeight > 175, "reading expansion after rapid lookup");
+            await Until(() => card.Explanation.DetailScroll!.ViewportHeight > 30, "reading expansion after rapid lookup");
             await ShotAsync(card, directory, "Word");
             Click(card.Copy);
-            Require(copied().StartsWith(chosen.Text) && copied().Contains("同根词") && card.Explanation.ViewportHeight > 175,
+            Require(copied().StartsWith(chosen.Text) && copied().Contains("派生词") && card.Explanation.DetailScroll!.ScrollableHeight < 2,
                 "Reading card clipped or copied incomplete notes");
             await ended.Task.WaitAsync(TimeSpan.FromSeconds(15));
             heartbeat.Stop();
@@ -834,7 +838,7 @@ internal static class FollowCheck
         await Task.Delay(300);
         PickWindow(main, Program.Target(sample));
         await Until(() => session.History.Current?.Text == "Delayed.", "restart");
-        Click(main.FollowPanel!.StudyCurrent);
+        Click(main.FollowPanel!.LiveCard);
         await Until(() => Answer(main).Contains("正在模拟"), "pending history study");
         Click(main.FollowPanel.Stop);
         await mock.Aborted.Task.WaitAsync(TimeSpan.FromSeconds(3));
@@ -857,6 +861,43 @@ internal static class FollowCheck
         await session.Completion.WaitAsync(TimeSpan.FromSeconds(2));
         Require(!session.Live && main.FollowPanel == null && mock.Lines.Count == requests + 1, "Background capture after app close");
         Console.WriteLine("PASS 133 rows, edited/unrelated context, title, hide, minimize, restore, target close, cancellation, restart, panel and app shutdown");
+    }
+
+    private static async Task CheckCardContext(MainWindow main, MockTutor mock, FollowWindow panel, Caption caption)
+    {
+        var preceding = main.Follow.History.Preceding(caption);
+        var snapshot = main.Follow.History.Context(caption);
+        var original = preceding[0].Text;
+        Require(preceding.Count == 8, "Expected eight earlier captions");
+        mock.Requests.Clear();
+        mock.StudyReply = (input, _) => Task.FromResult(input switch
+        {
+            { Focus: "train" } => """{"meaning":"列车","usage":"这里指交通工具。"}""",
+            { Expression: "Take the train" } => "本句用法｜这里指搭乘火车出行。\n关键结构｜take + 交通工具\n例句｜Take the bus. 坐公交车。",
+            _ => "乘火车去九号站台。\n词汇｜platform｜站台\n搭配｜Take the train｜乘火车\n本句用法｜这里指车站的站台。"
+        });
+        try
+        {
+            SelectHistory(panel, caption);
+            await Until(() => main.CopyNotes.IsEnabled, "structured history");
+            preceding[0].Improve("A later correction.");
+            var card = main.Reading!;
+            Click((Button)card.Explanation.Choices.Children[1]);
+            await Until(() => main.CopyNotes.IsEnabled, "history detail");
+            await WordCheck.ChooseAsync(main, "train");
+            await Until(() => main.CopyNotes.IsEnabled, "history dictionary");
+            Click(card.Back);
+            SelectHistory(panel, caption);
+            Require(card.Explanation.Term.Text == "Take the train" && mock.Requests.Count == 3 &&
+                mock.Requests.All(input => input.Previous == snapshot && input.Line == caption.Text),
+                "Changed context, lost selection or resubmitted a historical card");
+            Console.WriteLine("PASS structured history, unchanged eight-line snapshot through correction, switch, lookup and return");
+        }
+        finally
+        {
+            preceding[0].Improve(original);
+            mock.StudyReply = null;
+        }
     }
 
     private static void SelectHistory(FollowWindow panel, Caption caption) => Click(HistoryButton(panel, caption));

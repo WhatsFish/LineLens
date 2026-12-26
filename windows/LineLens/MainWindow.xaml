@@ -1,6 +1,7 @@
 <Window x:Class="LineLens.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:LineLens"
         Title="LineLens · 台词精读" Icon="/LineLens;component/Icon.png"
         Width="580" Height="750" MinWidth="492" MinHeight="610"
         PreviewKeyDown="HandleKey" WindowStartupLocation="CenterScreen"
@@ -71,9 +72,10 @@
         <Border BorderThickness="0,0,0,1" BorderBrush="{StaticResource Divider}" Padding="20,11">
             <DockPanel>
                 <Image Source="/LineLens;component/Icon.png" Height="42" Width="42" Margin="0,0,7,0"/>
-                <TextBlock Text="LineLens" FontWeight="Bold" FontSize="22" VerticalAlignment="Center"/>
+                <TextBlock Text="LineLens" FontWeight="Bold" FontSize="21" VerticalAlignment="Center"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <Button x:Name="History" Click="ShowHistory" Margin="0,0,8,0" Visibility="Collapsed"/>
+                    <Button x:Name="OpenBook" Click="ShowNotebook" Content="单词本" Padding="8,5" Margin="0,0,6,0"/>
+                    <Button x:Name="History" Click="ShowHistory" Padding="7,5" Margin="0,0,6,0" Visibility="Collapsed"/>
                     <Button x:Name="FollowToggle" Click="ToggleFollow" Content="跟看视频"/>
                     <Button x:Name="Settings" Click="Configure" Margin="8,0,0,0" AutomationProperties.Name="设置">
                         <StackPanel Orientation="Horizontal">
@@ -119,16 +121,14 @@
                     </Grid>
                 </Border>
                 <DockPanel x:Name="ContextActions" Visibility="Collapsed" Margin="0,12,0,0">
-                    <Button x:Name="Previous" Click="ChoosePrevious" Content="回看前文" Padding="10,4"
-                            ToolTip="选定台词后将发送该句和它之前最多 8 句，可能收费"/>
-                    <Button x:Name="Earlier" Click="StudyPrevious" Content="上一句" Margin="8,0,0,0" Padding="10,4"
-                            ToolTip="精读上一句，会发送该句和它之前最多 8 句，可能收费"/>
+                    <Button x:Name="Previous" Click="ChoosePrevious" Content="回看前文" Padding="10,4"/>
+                    <Button x:Name="Earlier" Click="StudyPrevious" Content="上一句" Margin="8,0,0,0" Padding="10,4"/>
                     <TextBlock x:Name="ContextCount" TextAlignment="Right" VerticalAlignment="Center"
                                Foreground="{StaticResource Secondary}" FontSize="13"/>
                 </DockPanel>
                 <DockPanel x:Name="Actions" Margin="0,15,0,0">
                     <Button x:Name="SourceButton" DockPanel.Dock="Right" Click="OpenLocal" Style="{StaticResource Link}"
-                            ToolTip="选择窗口、打开示例或识别字幕。仅在本机处理，不发送台词。"
+                            ToolTip="选择窗口、打开示例或识别字幕"
                             AutomationProperties.Name="本地取句">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="本地取句"/>
@@ -137,7 +137,7 @@
                         <Button.ContextMenu>
                             <ContextMenu Placement="Bottom" Closed="CloseLocal">
                                 <MenuItem x:Name="Capture" Click="ReadCaption" IsEnabled="False" Visibility="Collapsed"
-                                          ToolTip="只识别当前画面的英文字幕，不发送台词">
+                                          ToolTip="在本机识别当前画面的英文字幕">
                                     <MenuItem.Header>
                                         <StackPanel>
                                             <TextBlock Text="识别字幕"/>
@@ -152,16 +152,14 @@
                         </Button.ContextMenu>
                     </Button>
                     <Button x:Name="TryLine" DockPanel.Dock="Right" Click="FillExample" Content="试一句"
-                            ToolTip="填入一句示例台词，不会自动发送" Style="{StaticResource Link}" Margin="0,0,13,0"/>
+                            ToolTip="填入一句示例台词" Style="{StaticResource Link}" Margin="0,0,13,0"/>
                     <WrapPanel>
-                        <Button x:Name="Retry" Click="RetryWord" Content="重试查词" Margin="0,0,8,0" Visibility="Collapsed"/>
+                        <Button x:Name="Retry" Click="RetryStudy" Content="重试" Margin="0,0,8,0" Visibility="Collapsed"/>
                         <Button x:Name="Back" Click="GoBack" Content="返回整句" Margin="0,0,8,0"
-                                Visibility="Collapsed" ToolTip="返回刚才的讲解，不重复发送"/>
+                                Visibility="Collapsed" ToolTip="返回刚才的讲解"/>
                         <Button x:Name="Study" Content="精读整句" Click="Submit" Margin="0,0,8,0"
-                                ToolTip="精读整句  Ctrl+Enter" AutomationProperties.AcceleratorKey="Ctrl+Enter"
                                 Foreground="White" Background="{StaticResource Accent}" IsEnabled="False"/>
                         <Button x:Name="Lookup" Click="ChooseWord" AutomationProperties.Name="指定查词"
-                                AutomationProperties.AcceleratorKey="Ctrl+D" ToolTip="选择单词后再查词  Ctrl+D"
                                 Visibility="Collapsed" IsEnabled="False">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="指定查词"/>
@@ -172,7 +170,7 @@
                 </DockPanel>
                 <DockPanel x:Name="Feedback" Visibility="Collapsed" Margin="0,9,0,0">
                     <Button DockPanel.Dock="Right" x:Name="Stop" Content="取消" Click="Cancel" Margin="12,0,0,0"
-                            ToolTip="停止等待。已发送的文字无法撤回，可能仍会收费。" Visibility="Collapsed"/>
+                            Visibility="Collapsed"/>
                     <TextBlock x:Name="Status" Foreground="{StaticResource Secondary}" VerticalAlignment="Center"
                                TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                 </DockPanel>
@@ -180,8 +178,6 @@
                              Foreground="{StaticResource Accent}" IsIndeterminate="True"/>
                 <TextBlock x:Name="ConnectionError" TextWrapping="Wrap" Foreground="#A24224"
                            Margin="0,10,0,0" Visibility="Collapsed" FontSize="13"/>
-                <TextBlock x:Name="Privacy" Foreground="{StaticResource Secondary}" TextWrapping="Wrap"
-                           Margin="0,10,0,0" LineHeight="18" FontSize="12"/>
                 <Border Height="1" Background="{StaticResource Divider}" Margin="0,15,0,15"/>
                 <StackPanel x:Name="Guide">
                     <TextBlock Text="看视频时" FontSize="15" FontWeight="SemiBold"/>
@@ -190,33 +186,29 @@
                         <Border x:Name="StudyKey" DockPanel.Dock="Right" Style="{StaticResource Keycap}">
                             <TextBlock x:Name="ShortcutLabel"/>
                         </Border>
-                        <TextBlock x:Name="ShortcutError" Visibility="Collapsed" Foreground="#A24224"
-                                   TextWrapping="Wrap" TextAlignment="Right" VerticalAlignment="Center"/>
+                        <Button x:Name="ShortcutError" Visibility="Collapsed" Style="{StaticResource Link}" Foreground="#A24224"
+                                Content="不可用 · 改键" Click="Configure" HorizontalAlignment="Right"/>
                     </DockPanel>
                     <DockPanel Margin="0,16,0,0">
                         <TextBlock Text="跟看当前窗口或停止" VerticalAlignment="Center"/>
                         <Border x:Name="FollowKey" DockPanel.Dock="Right" Style="{StaticResource Keycap}">
                             <TextBlock x:Name="FollowHint"/>
                         </Border>
-                        <TextBlock x:Name="FollowError" Visibility="Collapsed" Foreground="#A24224"
-                                   TextWrapping="Wrap" TextAlignment="Right" VerticalAlignment="Center"/>
+                        <Button x:Name="FollowError" Visibility="Collapsed" Style="{StaticResource Link}" Foreground="#A24224"
+                                Content="不可用 · 改键" Click="Configure" HorizontalAlignment="Right"/>
                     </DockPanel>
                     <TextBlock x:Name="GuideText"
                                TextWrapping="Wrap" LineHeight="23" Foreground="{StaticResource Secondary}" Margin="0,16,0,0"/>
                 </StackPanel>
-                <RichTextBox x:Name="Answer" IsReadOnly="True" BorderThickness="0" IsDocumentEnabled="False"
-                             VerticalScrollBarVisibility="Disabled" Background="Transparent" Margin="-2,0,0,0"
-                             FontSize="15" AutomationProperties.Name="精读与词条" Visibility="Collapsed">
-                    <FlowDocument PagePadding="0" LineHeight="24"/>
-                </RichTextBox>
+                <local:StudyView x:Name="Answer" Visibility="Collapsed"/>
             </StackPanel>
         </ScrollViewer>
         <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Divider}" Padding="15,13">
             <DockPanel>
                 <Button Content="返回视频   Esc" Click="Dismiss" AutomationProperties.AcceleratorKey="Esc"/>
                 <Button x:Name="CopyNotes" DockPanel.Dock="Right" Content="复制笔记" Click="Copy"
-                        Visibility="Collapsed" IsEnabled="False" AutomationProperties.AcceleratorKey="Ctrl+Shift+C"
-                        ToolTip="复制原句和完整讲解  Ctrl+Shift+C"/>
+                        Visibility="Collapsed" IsEnabled="False"
+                        ToolTip="复制原句、译文和当前卡片的全部分区"/>
                 <TextBlock x:Name="CopyStatus" TextAlignment="Right" VerticalAlignment="Center" Margin="10,0"
                            FontSize="13" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
             </DockPanel>

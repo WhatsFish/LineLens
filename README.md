@@ -2,12 +2,12 @@
 <h1 align="center">LineLens · 台词精读</h1>
 <p align="center">看英文视频时，暂停一下，弄懂刚才那句话。</p>
 <p align="center">LineLens 在本机识别视频窗口里的英文字幕，结合台词讲解生词和习语。错过一句？从跟看历史里点回来。</p>
-<p align="center"><a href="https://github.com/WhatsFish/LineLens/releases">下载 macOS 预览版</a> · <a href="windows/README.md">试用 Windows 开发版</a> · <a href="https://whatsfish.github.io/LineLens/">官网</a> · <a href="https://github.com/WhatsFish/LineLens/issues/new/choose">反馈问题</a></p>
+<p align="center"><a href="https://github.com/WhatsFish/LineLens/releases">下载 macOS 预览版</a> · <a href="https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.0/LineLens-0.7.0-trial-win-x64.zip">下载 Windows 预览版</a> · <a href="https://whatsfish.github.io/LineLens/">官网</a> · <a href="https://github.com/WhatsFish/LineLens/issues/new/choose">反馈问题</a></p>
 
 | 平台 | 当前进展 | 运行环境 |
 | --- | --- | --- |
 | **macOS** | 已发布 [DMG 预览包](https://github.com/WhatsFish/LineLens/releases)，主分支包含后续改进 | Apple 芯片 · macOS 14+ |
-| **Windows** | 正在优化本地字幕识别，暂未发布安装包。可[从源码运行](windows/README.md) | Windows 11 22H2+ · x64 · .NET 10 SDK |
+| **Windows** | 已发布 [0.7.0 ZIP 预览版](https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.7.0)，支持精读、跟看和[本地单词本](windows/README.md#单词本与墨墨) | Windows 11 22H2+ · x64 · 自带 .NET 10 |
 
 ## 每个词都认识，整句却没看懂？
 
@@ -15,7 +15,7 @@
 
 > I’m gonna make sure they **dot their i’s and cross their t’s** —
 
-暂停视频，按 `⌥1`（Mac）或 `Ctrl+Alt+L`（Windows），就能在视频旁看到这句习语的解释。下图为 macOS 版。
+暂停视频，按 `⌥1`（Mac）或 `Alt+1`（Windows），就能在视频旁看到这句习语的解释。下图为 macOS 版。
 
 [![《风骚律师》播放画面和 LineLens 精读浮窗，左边是视频，右边是习语解释及例句](docs/assets/scene.jpg)](docs/assets/scene.jpg)
 
@@ -36,11 +36,11 @@
 2. 按 `⌘,` 打开设置，连好模型后点「试一句」，再点精读按钮体验讲解。
 3. 要从视频取句，请在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」中允许 LineLens 访问屏幕，按系统提示重新打开应用。
 
-### Windows 开发版
+### Windows 预览版
 
-1. 准备好 .NET 10 SDK 和英语（美国）OCR。看中英双语字幕时，建议同时安装简体中文 OCR。详见 [Windows 环境准备与测试](windows/README.md#在另一台开发机上准备)。
-2. 下载并解压仓库源码或用 Git 克隆，双击 `windows\run.cmd`。首次构建需要联网。
-3. 点「打开示例」→「识别字幕」，可在本地试读 *We decided to call it a day.*。这一步无需 API Key。想看讲解时，再打开「模型设置」配置服务。
+1. [下载 Windows x64 ZIP](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.0/LineLens-0.7.0-trial-win-x64.zip)，无需另装 .NET SDK。选择「全部解压」，保留整个文件夹，双击 `LineLens.cmd`。
+2. 识别字幕需安装英语（美国）OCR。预览包未签名、没有 Windows 包身份，系统 OCR 不保证可用；也可以直接粘贴台词。详见 [Windows 指南](windows/README.md)。
+3. 从「本地取句」打开示例，再从同一菜单点「识别字幕」，可在本地试读 *We decided to call it a day.*。这一步无需 API Key。想看讲解时，再打开「设置」配置服务。
 
 ### 连接模型
 
@@ -52,17 +52,17 @@
 
 | 想做什么 | macOS | Windows |
 | --- | --- | --- |
-| 暂停并精读当前台词 | `⌥1` | `Ctrl+Alt+L` |
-| 只查一个生词，了解本句用法 | 浮窗点「…」→「指定查词」，主窗口直接点「指定查词」 | 点「指定查词」或按 `Ctrl+D` |
-| 开始或停止跟看 | `⌥2` | `Ctrl+Alt+K` |
+| 暂停并精读当前台词 | `⌥1` | `Alt+1` |
+| 只查一个生词，了解本句用法 | 浮窗点「…」→「指定查词」，主窗口直接点「指定查词」 | 浮窗点「…」→「指定查词」，主页直接点「指定查词」 |
+| 开始或停止跟看 | `⌥2` | `Alt+2` |
 | 回看错过的台词 | 点跟看历史中的一句 | 展开「历史」，点选一句 |
 | 返回视频 | `Esc` 收起精读，跟看时只留跟看面板，单独精读时恢复就绪浮窗 | `Esc`，选词菜单打开时先收起菜单 |
 
 macOS 在「设置 → 视频快捷键」中点当前组合，选择修饰键和字母或数字后点「应用」。⌥ 是 Option。主窗口最小化后，拖动就绪浮窗左侧的圆点可调整位置。点 × 隐藏浮窗，快捷键仍然可用。
 
-Windows 若遇到精读快捷键冲突，会尝试 `Ctrl+Shift+Alt+L`。以窗口上方显示的快捷键为准，也可以手动选窗。
+Windows 默认键有冲突时，整组改用 `Ctrl+1` 和 `Ctrl+2`，以主页或就绪条显示为准。也可在「设置 → 视频快捷键」改键。
 
-两端都能在本地持续识别字幕，点历史中的一句可结合前文精读。开启「AI 学习提取」后可回顾词汇、短语和句式。参见 [Windows 跟看与学习小结](windows/README.md#ai-学习提取与学习小结)。
+两端都能在本地持续识别字幕，点历史中的一句可结合前文精读。两端跟看默认开启「AI 提取」，可在选窗时或跟看中关闭，应用会记住选择。可在精读、查词或小结中点 ☆ 收藏，离线整理、导出，也可主动连接墨墨。参见 [Windows 指南](windows/README.md#单词本与墨墨)。
 
 ### macOS 0.7.0 · 单词本
 
@@ -74,17 +74,17 @@ Windows 若遇到精读快捷键冲突，会尝试 `Ctrl+Shift+Alt+L`。以窗�
 
 在主窗口点「试一句」→「精读整句」。以咖啡这句为例，先看译文，再点 *lukewarm* 学习词义，点 *a few ounces of* 看数量表达，或点 *I am asking you to* 看请求句式。实际重点随模型和上下文而变化。
 
-词汇详情按内容分为「释义与用法」「词形与词源」「辨析与例句」。首次打开其他重点会按需请求模型，切回当前句已加载的重点可直接复用结果。「复制笔记」将原句和当前知识卡片复制到剪贴板。
+词汇详情按内容分为「释义与用法」「词形与词源」「辨析与例句」。首次打开其他重点时按需加载，切回当前句已加载的重点可直接复用结果。「复制笔记」复制原句、可用的译文和当前卡片的全部分区，不包含其他重点。
 
 ## 常见问题
 
 **支持哪些播放器？** LineLens 读取窗口中可见的英文字幕。本地播放器和网页视频都可以尝试。建议给视频单独开一个浏览器窗口。切换应用时仍会跟看原窗口，网页标题改变、窗口最小化或画面受保护时可能暂停或漏句。遇到识别错误，可以修正原句再分析。
 
-**什么会发送给模型？** 截图和 OCR 在本机处理。精读和查词会把原句、所选单词及可用的前文（最多八句）发给所选模型。macOS「AI 提取」默认开启，可在选窗或跟看时关闭，应用会记住选择。Windows 默认关闭，开启后会持续发送字幕，停止时处理剩余内容。两端的跟看历史都保存在内存里，开始下一次跟看或退出前请复制要保留的内容。
+**什么会发送给模型？** 截图和 OCR 在本机处理。精读和查词会把原句、所选单词及可用的前文（最多八句）发给所选模型。开启 AI 提取并开始跟看后，会将当前及后续字幕文字交给已连接的模型，停止时处理剩余内容。跟看历史只保存在内存里，开始下一次跟看或退出前请保存想保留的内容。
 
 **密钥放在哪里？** macOS 使用钥匙串，可在「设置 → 性能诊断」查看最近十次精读或查词的耗时。Windows 使用当前用户的 DPAPI 加密保存含密钥的配置，详见 [Windows 模型与隐私](windows/README.md#模型与隐私)。
 
-**如何更新？** macOS 预览版通过 [Releases](https://github.com/WhatsFish/LineLens/releases) 下载。从 0.5.2 起，Mac 版支持通过 [Sparkle](https://sparkle-project.org/) 检查正式更新，安装前会请求确认。0.5.1 需手动升级。Windows 开发版可更新源码后重新运行 `windows\run.cmd`。
+**如何更新？** macOS 预览版通过 [Releases](https://github.com/WhatsFish/LineLens/releases) 下载。从 0.5.2 起，Mac 版支持通过 [Sparkle](https://sparkle-project.org/) 检查正式更新，安装前会请求确认。0.5.1 需手动升级。Windows 请从托盘退出旧版，再把新版 ZIP 完整解压到新文件夹。
 
 ## 从源码构建
 
@@ -102,7 +102,7 @@ open ../LineLens.app
 
 首次构建会下载并校验 Sparkle SDK。可用 `LINELENS_OUT` 指定输出路径，或用 `LINELENS_SIGN_IDENTITY` 指定完整的签名身份。临时签名更新后可能需要重新授权屏幕录制。
 
-**Windows** · 在仓库根目录运行 `windows\run.cmd`。有关本地 OCR、跟看和模型测试，请参阅 [Windows 开发指南](windows/README.md) 和 [x64 打包说明](windows/packaging/README.md)。
+**Windows** · 从源码运行需 .NET 10 SDK。在仓库根目录运行 `windows\run.cmd`。有关本地 OCR、跟看和模型测试，请参阅 [Windows 开发指南](windows/README.md) 和 [x64 打包说明](windows/packaging/README.md)。
 
 ## 参与项目
 
