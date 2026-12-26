@@ -1,6 +1,8 @@
 # LineLens for Windows · 台词精读与本地跟看
 
-双击 **`windows\run.cmd`**。脚本会启动 .NET 构建并等待应用退出，首次还原 Windows SDK 引用需要联网。
+**Windows 11 22H2 或更高版本 · x64**：[下载 0.7.0 预览版 ZIP](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.0/LineLens-0.7.0-trial-win-x64.zip) · [SHA-256 校验文件](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.0/LineLens-0.7.0-trial-win-x64.zip.sha256) · [发布说明](https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.7.0)
+
+如有旧版在运行，先从系统托盘退出。右键 ZIP 选择「全部解压」，保留整个文件夹，双击 `LineLens.cmd` 或 `app\LineLens.exe`。预览版自带 .NET 10 桌面运行时，不需要另装 SDK。识别字幕需英语（美国）OCR，也可以直接粘贴台词。
 
 1. **只试本机识别**：点「本地取句」→「打开示例」，再点「本地取句」→「识别字幕」，应读出 **We decided to call it a day.**。也可用「本地取句」→「选择视频窗口」选定播放器或浏览器。即使已配置模型，「识别字幕」也不会发送文字。
 2. **启用精读**：已有设置会继续使用。首次启动会在后台查找本机 Magpie。「英文台词」右侧显示当前模型，点模型名、「连接模型」或页头「设置」均可打开模型设置。若连接失败，请启动 Magpie，刷新列表、选择或手填模型，再点「保存并启用」。粘贴或修正英文台词，也可点「试一句」填入示例；点「精读整句」才会提交。
@@ -81,13 +83,13 @@ OpenAI 使用 `https://api.openai.com/v1` 的 Responses 接口；DeepSeek 使用
 - 打开下拉框才列出窗口标题和句柄，不抓取缩略图。每次用 Windows Graphics Capture 截取所选窗口或按热键时的前台窗口的一帧，不回退到桌面。画面只在内存中处理。切换标签、标题改变或窗口最小化后，请还原并重新选择。
 - 普通播放器读取窗口底部 39%，寻找居中的一至两行英文。浏览器（Chrome、Edge、Firefox、Brave、Opera、Vivaldi）改读下方 80%，同时考虑居中播放和左侧播放、右侧推荐的布局；根据窗口标题、文字位置和常见控件名排除页面干扰，不读取网页 DOM。
 - 使用系统 `en-US` OCR，优先浅色深底字幕。普通播放器遇到描边字或首轮没有字幕时会提取亮字重读，并用原始像素验证暗色描边，兼顾因播放列表而偏左的字幕。装有 `zh-Hans-CN` 时，额外用中文 OCR 排除主要由汉字构成的重叠行。中英文在同一行时可能整行被排除。窗口太小、非典型页面布局、低对比度、受保护内容都可能漏读或误读。空结果不等于确认受保护。
-- 这是未打包的开发验证，不是发行版。这里实测可以调用系统 OCR，但[微软仅正式支持具有包身份的桌面应用使用 Windows.Media.Ocr](https://learn.microsoft.com/uwp/api/windows.media.ocr)。正式分发前需验证带包身份的安装和运行，或替换 `SystemOcr`；捕获和 `Subtitles` 筛选可独立保留。
+- 公开预览版 ZIP 未签名、没有 Windows 包身份。本机已用解压后的程序组件验证示例取句和跟看，但[微软仅正式支持具有包身份的桌面应用使用 Windows.Media.Ocr](https://learn.microsoft.com/uwp/api/windows.media.ocr)，其他机器上不保证识别可用。
 
 ## 在另一台开发机上准备
 
 Windows 开发会话请先读仓库根目录的 [AGENTS.md](../AGENTS.md) 和[项目记忆](../PROJECT_MEMORY.md)。Windows 端也可以直接在自己的 PR 中维护共享记忆，补充平台差异、实测案例和对另一端有帮助的经验。
 
-Windows 11 22H2 或更新版本、x64、可用的交互式桌面、英语（美国）OCR，建议同时安装简体中文 OCR。已有 .NET 10 SDK 可直接启动。若没有，在 PowerShell 中按以下步骤将微软原版 SDK 安装到当前用户目录；不修改系统 PATH、执行策略或证书。
+**仅从源码运行时**需要 .NET 10 SDK。双击仓库中的 `windows\run.cmd` 启动，首次还原 Windows SDK 引用需要联网。开发环境需 Windows 11 22H2 或更新版本、x64、可用的交互式桌面、英语（美国）OCR，建议同时安装简体中文 OCR。若没有 SDK，在 PowerShell 中按以下步骤将微软原版 SDK 安装到当前用户目录；不修改系统 PATH、执行策略或证书。
 
 ```powershell
 $sdk = "$env:LOCALAPPDATA\LineLens\dotnet"
