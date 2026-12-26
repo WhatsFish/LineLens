@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Windows;
+using System.Windows.Controls;
 
 namespace LineLens;
 
@@ -62,6 +63,39 @@ public partial class SettingsWindow : Window
         Report.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         SectionTitle.Text = show ? "性能诊断" : "模型服务";
         Diagnostics.Content = show ? "返回设置" : "性能诊断";
+    }
+
+    private void LoadShortcuts(object sender, RoutedEventArgs e)
+    {
+        if (Owner is not MainWindow { Bindings: { } keys } main || ShortcutRows.Children.Count > 0) return;
+        foreach (bool reading in new[] { true, false })
+        {
+            var chord = reading ? keys.Study : keys.Follow;
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+            var modifiers = new ComboBox { ItemsSource = VideoChord.Options.Values, SelectedItem = VideoChord.Options[chord.Modifiers],
+                Width = 144, Margin = new Thickness(0) };
+            var key = new ComboBox { ItemsSource = "1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ".ToCharArray(), SelectedItem = chord.Key,
+                Width = 64, Margin = new Thickness(8, 0, 8, 0) };
+            var apply = new Button { Content = "应用", Padding = new Thickness(9, 4, 9, 4) };
+            apply.Click += (_, _) =>
+            {
+                try
+                {
+                    var candidate = new VideoChord(VideoChord.Options.Single(pair => Equals(pair.Value, modifiers.SelectedItem)).Key,
+                        (char)key.SelectedItem);
+                    keys.Change(reading, candidate);
+                    main.UpdateShortcuts();
+                    Error.Foreground = System.Windows.Media.Brushes.DarkSlateGray;
+                    Error.Text = $"已应用 {candidate}";
+                }
+                catch (StudyException ex) { ShowError(ex.Message); }
+            };
+            row.Children.Add(new TextBlock { Text = reading ? "暂停精读" : "切换跟看", Width = 80, VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(modifiers);
+            row.Children.Add(key);
+            row.Children.Add(apply);
+            ShortcutRows.Children.Add(row);
+        }
     }
 
     private void ShowMemo(object sender, RoutedEventArgs e)

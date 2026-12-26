@@ -21,6 +21,9 @@ public partial class MainWindow : Window
     private string notes = "";
     private ModelSettings? settings;
     private StudyShortcut? shortcut;
+    internal VideoBindings? Bindings { get; private set; }
+    internal StandbyWindow? Standby { get; private set; }
+    private bool standbyHidden;
     private CancellationTokenSource? operation;
     private bool settingCaption;
     private CancellationTokenSource? discovery;
@@ -66,6 +69,7 @@ public partial class MainWindow : Window
     private void RestoreWindow()
     {
         if (quitting) return;
+        Standby?.Hide();
         if (configuring)
         {
             OwnedWindows.OfType<SettingsWindow>().FirstOrDefault()?.Activate();
@@ -78,7 +82,8 @@ public partial class MainWindow : Window
     }
 
     internal MainWindow(SettingsStore store, Func<VideoWindow?>? foreground, string? magpieAddress = null,
-        Action<string>? writeNotes = null, Func<IReadOnlyList<VideoWindow>>? availableWindows = null, string? dataFolder = null)
+        Action<string>? writeNotes = null, Func<IReadOnlyList<VideoWindow>>? availableWindows = null,
+        string? dataFolder = null, Func<VideoChord, Action, IDisposable>? register = null)
     {
         Book = new Notebook(dataFolder == null ? null : Path.Combine(dataFolder, "Notebook.sqlite"));
         Memo = new MaiMemoSync(Book, dataFolder);
@@ -123,9 +128,18 @@ public partial class MainWindow : Window
         Deactivated += (_, _) => { if (!configuring && FollowPanel != null) FollowPanel.Topmost = true; };
         if (foreground != null) SourceInitialized += (_, _) =>
         {
-            RegisterShortcut(foreground, alternate: false);
-            RegisterFollowShortcut();
+            Bindings = new VideoBindings(dataFolder, register ?? ((chord, action) =>
+                new StudyShortcut((HwndSource)PresentationSource.FromVisual(this), chord, action)),
+                () => OnShortcut(foreground), () => OnFollowShortcut(Follow.Live ? null : foreground.Invoke()));
+            try { Bindings.Start(); UpdateShortcuts(); }
+            catch (StudyException ex) { ShowError(ex.Message); }
         };
+        StateChanged += (_, _) =>
+        {
+            if (WindowState == WindowState.Minimized && Reading == null && FollowPanel == null) standbyHidden = false;
+            Dispatcher.InvokeAsync(UpdateStandby);
+        };
+        IsVisibleChanged += (_, _) => Dispatcher.InvokeAsync(UpdateStandby);
         Closed += (_, _) => sample?.Close();
     }
 
@@ -167,24 +181,18 @@ public partial class MainWindow : Window
 
     internal bool UsesAlternate { get; private set; }
 
-    private void RegisterShortcut(Func<VideoWindow?> resolve, bool alternate)
+    internal void UpdateShortcuts()
     {
-        try
-        {
-            BindStudyShortcut('L', alternate, resolve);
-            ShowStudyShortcut(alternate);
-        }
-        catch (Win32Exception ex) when (!alternate && ex.NativeErrorCode == 1409)
-        {
-            RegisterShortcut(resolve, alternate: true);
-        }
-        catch (Win32Exception ex) { ShowStudyShortcut(alternate, ex.NativeErrorCode); }
+        if (Bindings == null) return;
+        ShowStudyShortcut(Bindings.Study == new VideoChord(7, 'L'), Bindings.StudyError);
+        ShowFollowShortcut(Bindings.FollowError);
+        UpdateStandby();
     }
 
     internal void ShowStudyShortcut(bool alternate, int error = 0)
     {
         UsesAlternate = alternate && error == 0;
-        ShortcutLabel.Text = alternate ? "Shift+Ctrl+Alt+L" : "Ctrl+Alt+L";
+        ShortcutLabel.Text = Bindings?.Study.ToString() ?? (alternate ? "Shift+Ctrl+Alt+L" : "Ctrl+Alt+L");
         StudyKey.Visibility = error == 0 ? Visibility.Visible : Visibility.Collapsed;
         ShortcutError.Visibility = error == 0 ? Visibility.Collapsed : Visibility.Visible;
         Placeholder.Text = error == 0 ? $"粘贴英文台词，或在视频窗口按 {ShortcutLabel.Text}"
@@ -197,6 +205,8 @@ public partial class MainWindow : Window
     {
         base.OnClosing(e);
         if (e.Cancel) return;
+        standbyHidden = true;
+        Standby?.Hide();
         CloseReading();
         notebookWindow?.Close();
         Follow.Learning.Disable();
@@ -212,10 +222,11 @@ public partial class MainWindow : Window
             return;
         }
         quitting = true;
+        Standby?.Close();
         Application.Current.SessionEnding -= SessionEnding;
         Tray?.Dispose();
         shortcut?.Dispose();
-        followShortcut?.Dispose();
+        Bindings?.Dispose();
         discovery?.Cancel();
     }
 
@@ -299,6 +310,7 @@ public partial class MainWindow : Window
         CancelOperation();
         Topmost = false;
         WindowState = WindowState.Minimized;
+        UpdateStandby();
         selected?.Activate();
     }
 

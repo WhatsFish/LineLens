@@ -312,7 +312,7 @@ internal static class LearningUiCheck
             Click(panel.LiveCard);
             Require(selected == session.History.Current, "Live caption is not directly readable");
             await Task.Delay(350);
-            await Inspect(panel, directory, "Local", panel.Stop, panel.OptIn, panel.StudyCurrent, panel.Expand);
+            await Inspect(panel, directory, "Local", panel.Stop, panel.OptIn, panel.LiveCard, panel.Expand);
             Require(!learning.Used && panel.OptIn.IsChecked == false && !panel.CopyFeedback.IsVisible &&
                 panel.LearningHint.Text.Length == 0 && mock.Batches.IsEmpty, "New session should start quietly and locally");
             double openHeight = panel.Height;
@@ -362,14 +362,14 @@ internal static class LearningUiCheck
             int sent = mock.Batches.Count;
             panel.Width = panel.MinWidth;
             panel.Height = panel.MinHeight;
-            await Inspect(panel, directory, "Live-small", panel.Stop, panel.StudyCurrent, panel.Expand, panel.ReviewButton, panel.OptIn);
+            await Inspect(panel, directory, "Live-small", panel.Stop, panel.LiveCard, panel.Expand, panel.ReviewButton, panel.OptIn);
             Click(panel.ReviewButton);
             panel.Height = panel.MinHeight;
-            await Inspect(panel, directory, "Live-review", panel.Stop, panel.StudyCurrent, panel.Expand, panel.ReviewButton);
+            await Inspect(panel, directory, "Live-review", panel.Stop, panel.LiveCard, panel.Expand, panel.ReviewButton);
             Require(panel.ReviewList.Items.Count == 3 && panel.ReviewPane.ViewportHeight > 90, "Review layout");
             Click(panel.Expand);
             Require(panel.HistoryList.IsVisible && panel.HistoryList.Items.Count == 8, "Return to live history");
-            Click(panel.StudyCurrent);
+            Click(panel.LiveCard);
             Require(selected == session.History.Current && selected?.Text == lines[^1], "Current study lost its source");
             var pending = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             mock.Extract = (_, _) => pending.Task;

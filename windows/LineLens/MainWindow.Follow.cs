@@ -9,27 +9,15 @@ namespace LineLens;
 
 public partial class MainWindow
 {
-    private StudyShortcut? followShortcut;
     private string? historyContext;
     internal FollowSession Follow { get; } = new();
     internal FollowWindow? FollowPanel { get; private set; }
-
-    private void RegisterFollowShortcut()
-    {
-        try
-        {
-            followShortcut = new StudyShortcut((HwndSource)PresentationSource.FromVisual(this), 'K',
-                () => OnFollowShortcut(Follow.Live ? null : foreground?.Invoke()));
-            ShowFollowShortcut();
-        }
-        catch (Win32Exception ex) { ShowFollowShortcut(ex.NativeErrorCode); }
-    }
 
     internal void ShowFollowShortcut(int error = 0)
     {
         FollowKey.Visibility = error == 0 ? Visibility.Visible : Visibility.Collapsed;
         FollowError.Visibility = error == 0 ? Visibility.Collapsed : Visibility.Visible;
-        FollowHint.Text = "Ctrl+Alt+K";
+        FollowHint.Text = Bindings?.Follow.ToString() ?? "Ctrl+Alt+K";
         if (error != 0)
             FollowError.Text = error == 1409 ? "快捷键已占用，请用跟看按钮" : $"快捷键不可用（{error}）";
     }
@@ -95,8 +83,9 @@ public partial class MainWindow
         if (FollowPanel == null)
         {
             FollowPanel = new FollowWindow(Follow, StudyCaption, () => settings, writeNotes, Book);
-            FollowPanel.Closed += (_, _) => FollowPanel = null;
+            FollowPanel.Closed += (_, _) => { FollowPanel = null; UpdateStandby(); };
         }
+        Standby?.Hide();
         FollowPanel.ShowHistory(review);
         FollowPanel.Show();
     }

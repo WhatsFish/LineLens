@@ -33,7 +33,7 @@ public partial class FollowWindow : Window
         Left = Math.Max(SystemParameters.WorkArea.Left, SystemParameters.WorkArea.Right - Width - 16);
         Top = SystemParameters.WorkArea.Top + 16;
         HistoryList.ItemsSource = past;
-        SourceInitialized += (_, _) => ((HwndSource)PresentationSource.FromVisual(this)).AddHook(KeepVideoActive);
+        SourceInitialized += (_, _) => ((HwndSource)PresentationSource.FromVisual(this)).AddHook(Overlay.KeepVideoActive);
         PreviewGotKeyboardFocus += (_, e) => e.Handled = true;
         Controls.SizeChanged += (_, _) => ResizePanel();
         DpiChanged += (_, _) => Dispatcher.InvokeAsync(ResizePanel);
@@ -54,14 +54,6 @@ public partial class FollowWindow : Window
         Refresh();
     }
 
-    private static nint KeepVideoActive(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
-    {
-        const int wmMouseActivate = 0x21, maNoActivate = 3;
-        if (message != wmMouseActivate) return 0;
-        handled = true;
-        return maNoActivate;
-    }
-
     private void MovePanel(object sender, MouseButtonEventArgs e)
     {
         if (e.LeftButton != MouseButtonState.Pressed) return;
@@ -75,10 +67,11 @@ public partial class FollowWindow : Window
     {
         Status.ToolTip = Status.Text = session.Status;
         SourceLabel.ToolTip = SourceLabel.Text = session.Target?.Title ?? "";
-        Stop.Content = session.Live ? "停止跟看" : "收起";
+        Stop.Content = session.Live ? "停止" : "收起";
         Stop.Foreground = ColorOf(session.Live ? "Amber" : "Ink");
         PanelSurface.Background = ColorOf(session.Live ? "LiveSurface" : "ReviewSurface");
-        Dismiss.Visibility = LiveCard.Visibility = StudyCurrent.Visibility = session.Live ? Visibility.Visible : Visibility.Collapsed;
+        Dismiss.Visibility = LiveCard.Visibility = OptIn.Visibility = LearningHint.Visibility =
+            session.Live ? Visibility.Visible : Visibility.Collapsed;
         var current = session.History.Current;
         bool changed = displayed != current;
         if (changed && IsVisible && session.Live)
@@ -95,7 +88,6 @@ public partial class FollowWindow : Window
         CurrentLine.ToolTip = current?.Text;
         CurrentLine.DataContext = current;
         if (current == null) CurrentLine.Text = "等待画面中的英文字幕";
-        StudyCurrent.IsEnabled = current != null;
         if (session.Live && !wasLive)
         {
             past.Clear();

@@ -662,7 +662,7 @@ internal static class FollowCheck
             {
                 await Task.Delay(500);
                 Require(follow.Live && paused != null && follow.History.Current == paused &&
-                    lines.Count == 1 && panel.StudyCurrent.IsEnabled, "Paused frame timed out, duplicated or cleared");
+                    lines.Count == 1 && panel.LiveCard.IsEnabled, "Paused frame timed out, duplicated or cleared");
             }
             player.Play();
             window.Width = 1120;
@@ -833,7 +833,7 @@ internal static class FollowCheck
         await Task.Delay(300);
         PickWindow(main, Program.Target(sample));
         await Until(() => session.History.Current?.Text == "Delayed.", "restart");
-        Click(main.FollowPanel!.StudyCurrent);
+        Click(main.FollowPanel!.LiveCard);
         await Until(() => Answer(main).Contains("正在模拟"), "pending history study");
         Click(main.FollowPanel.Stop);
         await mock.Aborted.Task.WaitAsync(TimeSpan.FromSeconds(3));

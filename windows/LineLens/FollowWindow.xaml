@@ -12,7 +12,6 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="Overlay.xaml"/>
             </ResourceDictionary.MergedDictionaries>
-            <SolidColorBrush x:Key="LiveSurface" Color="#F719212D"/>
             <SolidColorBrush x:Key="ReviewSurface" Color="#181F2B"/>
             <Style x:Key="Tab" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                 <Setter Property="Background" Value="Transparent"/>
@@ -27,6 +26,7 @@
                 </Style.Triggers>
             </Style>
             <Style x:Key="CaptionRow" TargetType="Button" BasedOn="{StaticResource Row}">
+                <Setter Property="Cursor" Value="Hand"/>
                 <Setter Property="Padding" Value="6,9"/>
                 <Setter Property="Template">
                     <Setter.Value>
@@ -60,28 +60,9 @@
                     <Button DockPanel.Dock="Right" x:Name="Dismiss" Click="ClosePanel" Content="×"
                             FontSize="16" Padding="7,1" Background="Transparent" Margin="3,0,0,0"
                             ToolTip="停止跟看并取消未完成的提取" AutomationProperties.Name="关闭跟看"/>
-                    <Button DockPanel.Dock="Right" x:Name="Stop" Content="停止跟看" Click="StopOrClose"
+                    <Button DockPanel.Dock="Right" x:Name="Stop" Content="停止" Click="StopOrClose"
                             Padding="10,4" Margin="8,0,0,0"/>
-                    <DockPanel MouseLeftButtonDown="MovePanel" Background="Transparent" Cursor="SizeAll">
-                        <Ellipse x:Name="Indicator" Width="8" Height="8" Margin="0,0,8,0"/>
-                        <TextBlock x:Name="Status" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="15"
-                                   VerticalAlignment="Center" MaxWidth="154" AutomationProperties.LiveSetting="Polite"/>
-                        <TextBlock x:Name="SourceLabel" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                                   Margin="8,0,0,0" Foreground="{StaticResource Secondary}" FontSize="12"/>
-                    </DockPanel>
-                </DockPanel>
-                <Button x:Name="LiveCard" Style="{StaticResource CaptionRow}" Padding="3,0" Margin="-3,7"
-                        Click="StudyLatest" PreviewMouseLeftButtonDown="RememberCurrent" Height="68">
-                    <Grid ClipToBounds="True">
-                        <local:CaptionText x:Name="Outgoing" TextWrapping="Wrap" ShowEnding="True" LineStackingStrategy="BlockLineHeight"
-                                   VerticalAlignment="Center" LineHeight="21" FontSize="17" Opacity="0"/>
-                        <local:CaptionText x:Name="CurrentLine" Reading="{Binding Display}" TextWrapping="Wrap" ShowEnding="True" LineStackingStrategy="BlockLineHeight"
-                                   VerticalAlignment="Center" LineHeight="21" FontSize="17"/>
-                    </Grid>
-                </Button>
-                <StackPanel x:Name="LearningBar" Margin="0,2,0,9">
-                    <DockPanel x:Name="LearningSwitch">
-                        <CheckBox x:Name="OptIn" Content="AI 学习提取" Click="ToggleExtraction"
+                        <CheckBox DockPanel.Dock="Right" x:Name="OptIn" Content="AI 提取" Click="ToggleExtraction"
                                   Foreground="{StaticResource Ink}" VerticalContentAlignment="Center"
                                   VerticalAlignment="Center" Cursor="Hand" FontSize="13">
                             <CheckBox.Template>
@@ -105,11 +86,25 @@
                                 </ControlTemplate>
                             </CheckBox.Template>
                         </CheckBox>
-                        <TextBlock x:Name="LearningHint" FontSize="12" VerticalAlignment="Center"
-                                   Foreground="{StaticResource Secondary}"
-                                   TextWrapping="Wrap" TextAlignment="Right" Margin="6,0,0,0"
-                                   AutomationProperties.LiveSetting="Polite"/>
+                    <DockPanel MouseLeftButtonDown="MovePanel" Background="Transparent" Cursor="SizeAll" Margin="0,0,6,0">
+                        <Ellipse x:Name="Indicator" Width="8" Height="8" Margin="0,0,8,0"/>
+                        <TextBlock x:Name="Status" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="15"
+                                   VerticalAlignment="Center" MaxWidth="132" AutomationProperties.LiveSetting="Polite"/>
+                        <TextBlock x:Name="SourceLabel" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                   Margin="8,0,0,0" Foreground="{StaticResource Secondary}" FontSize="12"/>
                     </DockPanel>
+                </DockPanel>
+                <Button x:Name="LiveCard" Style="{StaticResource CaptionRow}" Padding="3,0" Margin="-3,7"
+                        Click="StudyLatest" PreviewMouseLeftButtonDown="RememberCurrent" Height="68"
+                        AutomationProperties.HelpText="点击精读这句字幕">
+                    <Grid ClipToBounds="True">
+                        <local:CaptionText x:Name="Outgoing" TextWrapping="Wrap" ShowEnding="True" LineStackingStrategy="BlockLineHeight"
+                                   VerticalAlignment="Center" LineHeight="21" FontSize="17" Opacity="0"/>
+                        <local:CaptionText x:Name="CurrentLine" Reading="{Binding Display}" TextWrapping="Wrap" ShowEnding="True" LineStackingStrategy="BlockLineHeight"
+                                   VerticalAlignment="Center" LineHeight="21" FontSize="17"/>
+                    </Grid>
+                </Button>
+                <StackPanel x:Name="LearningBar" Margin="0,2,0,9">
                     <Border x:Name="ExtractionNotice" CornerRadius="9" Margin="0,7,0,0" Padding="9,6"
                             Background="#0EFFFFFF" Visibility="Collapsed">
                         <DockPanel>
@@ -130,8 +125,9 @@
                     </Grid.ColumnDefinitions>
                     <Button x:Name="CopyReview" Content="复制小结" Click="CopySummary" Padding="10,5"
                             Style="{StaticResource Primary}" Visibility="Collapsed"/>
-                    <Button x:Name="StudyCurrent" Content="精读当前句" Click="StudyLatest" Padding="10,5"
-                            PreviewMouseLeftButtonDown="RememberCurrent" Style="{StaticResource Primary}"/>
+                    <TextBlock x:Name="LearningHint" Grid.ColumnSpan="2" FontSize="12" VerticalAlignment="Center"
+                               Foreground="{StaticResource Secondary}" TextWrapping="Wrap" Margin="0,0,6,0"
+                               AutomationProperties.LiveSetting="Polite"/>
                     <Border Grid.Column="2" CornerRadius="10" Background="#10FFFFFF" Padding="2">
                         <StackPanel Orientation="Horizontal">
                             <Button x:Name="ReviewButton" Style="{StaticResource Tab}" Click="ToggleReview" Visibility="Collapsed">

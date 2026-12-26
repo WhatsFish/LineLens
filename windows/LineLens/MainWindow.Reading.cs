@@ -12,6 +12,30 @@ public partial class MainWindow
     private string selectedPage = "";
     private Caption? historySelection;
 
+    private void UpdateStandby()
+    {
+        if (quitting || standbyHidden || !IsVisible || WindowState != WindowState.Minimized ||
+            Reading != null || FollowPanel != null || foreground == null)
+        {
+            Standby?.Hide();
+            return;
+        }
+        if (Standby == null)
+        {
+            Standby = new StandbyWindow();
+            Standby.Home.Click += (_, _) => RestoreWindow();
+            Standby.Study.Click += (_, _) => OnShortcut(foreground);
+            Standby.Follow.Click += (_, _) => OnFollowShortcut(foreground());
+            Standby.Dismiss.Click += (_, _) => { standbyHidden = true; Standby.Hide(); };
+            Standby.Closed += (_, _) => { Standby = null; standbyHidden = true; };
+        }
+        Standby.Home.Content = StudyKey.Visibility == Visibility.Visible && FollowKey.Visibility == Visibility.Visible
+            ? "●  就绪" : "●  快捷键冲突";
+        Standby.Study.Content = StudyKey.Visibility == Visibility.Visible ? $"精读  {ShortcutLabel.Text}" : "精读";
+        Standby.Follow.Content = FollowKey.Visibility == Visibility.Visible ? $"跟看  {FollowHint.Text}" : "跟看";
+        Standby.Show();
+    }
+
     private NotebookEntry? Entry(bool pending)
     {
         if (studySession?.Card is not { Selected: { Meaning.Length: > 0 } selected } card) return null;
@@ -26,12 +50,16 @@ public partial class MainWindow
 
     private void PresentReading(VideoWindow target)
     {
+        var origin = Standby is { IsVisible: true } bar ? new Point(bar.Left, bar.Top) : (Point?)null;
+        Standby?.Hide();
         Topmost = false;
         if (IsVisible) WindowState = WindowState.Minimized;
         if (Reading == null)
         {
             var card = new ReadingWindow(target, FollowPanel);
             Reading = card;
+            if (origin is { } position)
+                card.SourceInitialized += (_, _) => { card.Left = position.X; card.Top = position.Y; };
             BindCard(card.Explanation);
             card.PreviewKeyDown += HandleKey;
             card.Full.Click += (_, _) => RestoreWindow();

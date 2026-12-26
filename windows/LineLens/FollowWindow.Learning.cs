@@ -44,12 +44,11 @@ public partial class FollowWindow
         bool partial = !session.Live && learning.DiscardedCount > 0 && reviewCount > 0;
         OptIn.IsChecked = learning.Enabled;
         OptIn.IsEnabled = !learning.Paused || learning.Enabled;
-        LearningSwitch.Visibility = session.Live ? Visibility.Visible : Visibility.Collapsed;
         Retry.Visibility = learning.Error != null && !learning.Paused ? Visibility.Visible : Visibility.Collapsed;
         Stop.Visibility = finalBatch ? Visibility.Collapsed : Visibility.Visible;
         CancelBatch.Visibility = finalBatch ? Visibility.Visible : Visibility.Collapsed;
-        LearningBar.Visibility = session.Live || learning.Enabled || partial ? Visibility.Visible : Visibility.Collapsed;
-        Actions.Margin = new Thickness(0, LearningBar.Visibility == Visibility.Visible ? 3 : 11, 0, 0);
+        LearningBar.Visibility = finalBatch || partial || learning.Error != null ? Visibility.Visible : Visibility.Collapsed;
+        Actions.Margin = new Thickness(0, session.Live || LearningBar.Visibility == Visibility.Visible ? 3 : 11, 0, 0);
         LearningHint.Text = learning.Paused ? "等待视频恢复" : learning.Error != null ? "提取已暂停"
             : learning.Busy ? "正在提取…" : "";
         OptIn.ToolTip = learning.Enabled ? "下划线为预标，彩色粗体为已确认的重点。" : null;

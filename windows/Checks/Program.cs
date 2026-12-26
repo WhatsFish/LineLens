@@ -12,6 +12,7 @@ internal static class Program
     {
         if (args is ["--source"])
             return new Application().Run(new SampleWindow { ShowActivated = true, Title = "LineLens · 本地测试视频" });
+        if (args is ["--home-ready"]) return ViewingCheck.Startup();
 
         CheckRules();
         FollowCheck.CheckCoreAsync().GetAwaiter().GetResult();
@@ -52,7 +53,7 @@ internal static class Program
         }
         if (args.Length == 0) return 0;
         if (args is not (["--live"] or ["--live", _] or ["--video"] or ["--browser", "chrome" or "edge"]
-            or ["--notebook-ui"] or ["--notebook-ui", _]
+            or ["--notebook-ui" or "--watch-ui"] or ["--notebook-ui" or "--watch-ui", _]
             or ["--study"] or ["--study", _] or ["--image" or "--image-prefix", _, _] or ["--magpie"] or ["--discover"]
             or ["--words" or "--follow" or "--learning-ui" or "--density" or "--cards-ui"]
             or ["--magpie" or "--words" or "--follow" or "--learning-ui" or "--density" or "--cards-ui", _] or ["--tray" or "--tray-local"]))
@@ -75,6 +76,7 @@ internal static class Program
                 "--words" => WordCheck.RunAsync(args.ElementAtOrDefault(1)),
                 "--cards-ui" => CardUiCheck.RunAsync(args.ElementAtOrDefault(1)),
                 "--notebook-ui" => NotebookUiCheck.RunAsync(args.ElementAtOrDefault(1)),
+                "--watch-ui" => ViewingCheck.RunAsync(args.ElementAtOrDefault(1)),
                 "--follow" => FollowCheck.RunAsync(args.ElementAtOrDefault(1)),
                 "--tray" => TrayCheck.RunAsync(),
                 "--tray-local" => TrayCheck.RunAsync(registerShortcut: false),
