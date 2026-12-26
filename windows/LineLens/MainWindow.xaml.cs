@@ -35,6 +35,7 @@ public partial class MainWindow : Window
 
     private static readonly string UserFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LineLens");
     internal Notebook Book { get; }
+    internal MaiMemoSync Memo { get; }
     private NotebookWindow? notebookWindow;
 
     public MainWindow() : this(SettingsStore.ForUser(), VideoWindow.Foreground, ModelSettings.MagpieAddress,
@@ -80,6 +81,8 @@ public partial class MainWindow : Window
         Action<string>? writeNotes = null, Func<IReadOnlyList<VideoWindow>>? availableWindows = null, string? dataFolder = null)
     {
         Book = new Notebook(dataFolder == null ? null : Path.Combine(dataFolder, "Notebook.sqlite"));
+        Memo = new MaiMemoSync(Book, dataFolder);
+        Closed += (_, _) => Memo.Dispose();
         Loaded += async (_, _) =>
         {
             try { await Book.InitializeAsync(); }
@@ -130,7 +133,7 @@ public partial class MainWindow : Window
     {
         if (notebookWindow == null)
         {
-            notebookWindow = new NotebookWindow(Book) { Owner = this };
+            notebookWindow = new NotebookWindow(Book, Memo) { Owner = this };
             notebookWindow.Closed += (_, _) => notebookWindow = null;
         }
         notebookWindow.Show();

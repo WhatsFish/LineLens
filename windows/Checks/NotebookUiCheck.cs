@@ -62,6 +62,12 @@ internal static class NotebookUiCheck
             var window = main.OwnedWindows.OfType<NotebookWindow>().Single();
             window.Items.SelectedIndex = 1;
             await Shot(window, "Notebook");
+            var connection = new MaiMemoWindow(main.Memo) { Owner = window };
+            connection.Show();
+            Require(!main.Memo.Connected && connection.Automatic.IsChecked == false &&
+                connection.Login.IsVisible && !connection.Commands.IsVisible, "Implicit sync connection");
+            await Shot(connection, "Connection");
+            connection.Close();
             window.Query.Text = "法规";
             window.Kind.SelectedItem = "短语";
             Require(window.Items.Items.Count == 1, "Filter mismatch");

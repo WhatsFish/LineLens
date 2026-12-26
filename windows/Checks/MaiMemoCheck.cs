@@ -1,0 +1,103 @@
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using LineLens;
+using static StudyCheck;
+
+internal sealed class MaiMemoCheck : HttpMessageHandler
+{
+    private readonly Queue<(string Path, int Status, string Text)> replies = new();
+    private readonly List<string> calls = [];
+    private const string Records = "study/query_study_records";
+    private const string Query = "vocabulary/query";
+    private const string Add = "study/add_words";
+    private const string Verify = """{"success":true,"data":{"count":3}}""";
+    private const string Vocabulary = """
+        {"voc":[{"id":"1","spelling":"audit"},{"id":"2","spelling":"coffee"},{"id":"3","spelling":"trial"},
+                {"id":"3","spelling":"trial"},{"id":"4","spelling":"other"}]}
+        """;
+    private readonly string token = Guid.NewGuid().ToString("N");
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        var (path, status, text) = replies.Dequeue();
+        Require(request.Method == HttpMethod.Post && request.RequestUri!.AbsoluteUri ==
+            "https://open.maimemo.com/open/api/v1/memo/" + path && request.Headers.Authorization?.ToString() == "Bearer " + token,
+            "Unexpected API request");
+        var json = await request.Content!.ReadAsStringAsync(ct);
+        calls.Add(path);
+        using var doc = JsonDocument.Parse(json);
+        var body = doc.RootElement;
+        Require(!json.Contains("Private") && !json.Contains("pattern") && !json.Contains("note"), "Private fields sent");
+        if (path == Query)
+        {
+            var terms = body.GetProperty("spellings").EnumerateArray().Select(v => v.GetString()).ToArray();
+            Require(body.EnumerateObject().Count() == 1 && terms.Length == terms.Distinct().Count() &&
+                terms.All(t => t is "audit" or "coffee" or "trial" or "unknown term") && terms.Length <= 500, "Duplicate or unknown term");
+        }
+        else if (path == Add)
+        {
+            var words = body.GetProperty("words").EnumerateArray().ToArray();
+            Require(body.EnumerateObject().Count() == 2 && !body.GetProperty("advance").GetBoolean() &&
+                words.All(w => w.EnumerateObject().Count() == 1) && words.Select(w => w.GetProperty("id").GetString()).SequenceEqual(["2", "3"]),
+                "Unexpected write or advance");
+        }
+        else if (body.TryGetProperty("as_count", out var count)) Require(count.GetBoolean(), "Verification must use count");
+        else Require(body.GetProperty("limit").GetInt32() == 1000 && body.GetProperty("voc_ids").GetArrayLength() <= 3, "Unexpected lookup");
+        return new HttpResponseMessage((HttpStatusCode)status) { Content = new StringContent(text, Encoding.UTF8, "application/json") };
+    }
+
+    public static async Task RunAsync()
+    {
+        var temp = Directory.CreateTempSubdirectory("LineLens-Memo-");
+        try
+        {
+            var book = new Notebook(Path.Combine(temp.FullName, "test.sqlite"));
+            var api = new MaiMemoCheck();
+            using var sync = new MaiMemoSync(book, temp.FullName, api);
+            foreach (var term in new[] { "audit", "Audit", "coffee", "trial", "unknown term", "pattern" })
+                await book.SaveAsync(NotebookEntry.Create(new(term == "pattern" ? "句式" : "词汇", term, "Private"),
+                    $"Private {term}.") with { Note = "Private note." });
+            Require(api.calls.Count == 0 && !sync.Automatic, "Default sync");
+            api.replies.Enqueue((Records, 401, "{}"));
+            await sync.ConnectAsync(api.token, true);
+            Require(!sync.Connected && sync.Message.Contains("失效") && !File.Exists(Path.Combine(temp.FullName, "maimemo.dat")), "Invalid token stored");
+            api.replies.Enqueue((Records, 200, Verify));
+            api.replies.Enqueue((Query, 200, Vocabulary));
+            api.replies.Enqueue((Records, 200, """{"records":[{"voc_id":"1"},{"voc_id":"1"}]}"""));
+            api.replies.Enqueue((Add, 200, """{"data":{"added_count":1}}"""));
+            api.replies.Enqueue((Records, 200, """{"records":[{"voc_id":"2"}]}"""));
+            await sync.ConnectAsync(api.token, true);
+            await sync.Completion.WaitAsync(TimeSpan.FromSeconds(6));
+            Require(sync.Connected && sync.Automatic && book.Imported.SetEquals(["audit", "coffee"]) &&
+                sync.Status(book.Entries.Single(e => e.Term == "unknown term")).Contains("未匹配") &&
+                sync.Status(book.Entries.Single(e => e.Kind == "句式")) == "" && api.replies.Count == 0, "Partial reconciliation");
+            var tokenPath = Path.Combine(temp.FullName, "maimemo.dat");
+            Require(!Encoding.UTF8.GetString(File.ReadAllBytes(tokenPath)).Contains(api.token) &&
+                !NotebookExchange.Backup(book.Entries).Contains(api.token), "Token not isolated");
+            await sync.SetAutomaticAsync(false);
+            var secondApi = new MaiMemoCheck();
+            using var resumed = new MaiMemoSync(book, temp.FullName, secondApi);
+            Require(resumed.Connected && !resumed.Automatic && secondApi.calls.Count == 0, "Restored token triggered sync");
+            api.replies.Enqueue((Query, 200, Vocabulary));
+            api.replies.Enqueue((Records, 200, """{"records":[{"voc_id":"1"}]}"""));
+            await sync.SyncAsync(true);
+            Require(book.Imported.SetEquals(["audit"]) && api.calls.Count(p => p == Add) == 1, "Check-only wrote remote words");
+            api.replies.Enqueue((Query, 401, "{}"));
+            await sync.SyncAsync(false);
+            Require(!sync.Connected && !sync.Automatic && !File.Exists(tokenPath), "Expired token retained");
+            await book.SaveAsync(NotebookEntry.Create(new("句式", "What if", "假如"), "What if it rains?"));
+            api.replies.Enqueue((Records, 200, Verify));
+            await sync.ConnectAsync(api.token, false);
+            Require(sync.Connected && book.Imported.Count == 0, "Reconnect retained old account state");
+            int count = api.calls.Count;
+            await book.RemoveAsync(book.Entries.Select(e => e.Id).Take(2).ToHashSet());
+            await sync.DisconnectAsync();
+            Require(!sync.Connected && api.calls.Count == count && book.Entries.Count == 5 && !File.Exists(tokenPath), "Disconnect or delete mutated remote");
+            Console.WriteLine("PASS mock-only MaiMemo: DPAPI, explicit activation, distinct terms, no private payload, partial confirmation, check-only, expiry and reconnect");
+        }
+        finally { temp.Delete(true); }
+    }
+}

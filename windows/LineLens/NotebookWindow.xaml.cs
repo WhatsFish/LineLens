@@ -9,19 +9,22 @@ namespace LineLens;
 public partial class NotebookWindow : Window
 {
     private readonly Notebook book;
+    private readonly MaiMemoSync sync;
     private NotebookEntry? editing;
 
-    internal NotebookWindow(Notebook book)
+    internal NotebookWindow(Notebook book, MaiMemoSync sync)
     {
         InitializeComponent();
         this.book = book;
+        this.sync = sync;
         Kind.ItemsSource = new[] { "全部", "词汇", "短语", "搭配", "句式", "语境" };
         Kind.SelectedIndex = 0;
         Kind.SelectionChanged += (_, _) => RefreshItems();
         Query.TextChanged += (_, _) => RefreshItems();
         Items.SelectionChanged += (_, _) => ShowDetail();
         book.Changed += RefreshItems;
-        Closed += (_, _) => book.Changed -= RefreshItems;
+        sync.Changed += RefreshSync;
+        Closed += (_, _) => { book.Changed -= RefreshItems; sync.Changed -= RefreshSync; };
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key != Key.Escape) return;
@@ -30,6 +33,31 @@ public partial class NotebookWindow : Window
             e.Handled = true;
         };
         RefreshItems();
+        RefreshSync();
+    }
+
+    private void ShowMemo(object sender, RoutedEventArgs e) => new MaiMemoWindow(sync) { Owner = this }.ShowDialog();
+
+    private void RefreshSync()
+    {
+        Memo.Content = sync.Connected ? "墨墨背单词" : "连接墨墨";
+        Feedback.Text = sync.Busy ? "正在同步墨墨…" : sync.Message;
+        Items.Items.Refresh();
+        if (Items.SelectedItem is NotebookEntry item) ShowMeta(item);
+    }
+
+    private void RowLoaded(object sender, RoutedEventArgs e) => SetRowStatus((TextBlock)sender);
+    private void RowChanged(object sender, DependencyPropertyChangedEventArgs e) => SetRowStatus((TextBlock)sender);
+    private void SetRowStatus(TextBlock label)
+    {
+        label.Text = label.DataContext is NotebookEntry item ? sync.Status(item) : "";
+        label.Visibility = label.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void ShowMeta(NotebookEntry item)
+    {
+        var status = sync.Status(item);
+        Meta.Text = $"{item.Kind} · {item.Created.LocalDateTime:d}" + (status == "" ? "" : $"\n{status}");
     }
 
     private void RefreshItems()
@@ -54,7 +82,7 @@ public partial class NotebookWindow : Window
         Delete.Content = Items.SelectedItems.Count > 1 ? $"删除所选 ({Items.SelectedItems.Count})" : "删除所选";
         Detail.Visibility = Items.SelectedItem == null ? Visibility.Collapsed : Visibility.Visible;
         if (Items.SelectedItem is not NotebookEntry item) return;
-        Meta.Text = $"{item.Kind} · {item.Created.LocalDateTime:d}";
+        ShowMeta(item);
         Preview.Children.Clear();
         void Add(string text, double size = 15, bool bold = false)
         {

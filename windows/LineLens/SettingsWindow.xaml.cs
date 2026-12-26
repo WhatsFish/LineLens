@@ -57,10 +57,16 @@ public partial class SettingsWindow : Window
             Report.MaxHeight = Math.Max(0, Configuration.ActualHeight - SettingsScroll.ScrollableHeight);
             Report.ScrollToTop();
         }
+
         Configuration.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
         Report.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         SectionTitle.Text = show ? "性能诊断" : "模型服务";
         Diagnostics.Content = show ? "返回设置" : "性能诊断";
+    }
+
+    private void ShowMemo(object sender, RoutedEventArgs e)
+    {
+        if (Owner is MainWindow main) new MaiMemoWindow(main.Memo) { Owner = this }.ShowDialog();
     }
 
     private void ResetModels()
