@@ -56,7 +56,7 @@
         <TextBlock Text="API Key（Magpie 和兼容服务可留空）"/>
         <PasswordBox x:Name="Secret" AutomationProperties.Name="API Key" Padding="8,6" Margin="0,5,0,10"/>
         <TextBlock TextWrapping="Wrap" Foreground="#456460" FontSize="13" LineHeight="21"
-                   Text="密钥由当前 Windows 用户加密保护。切换服务或修改地址会清空密钥。保存设置会关闭 AI 学习提取。"/>
+                   Text="密钥由当前 Windows 用户加密保护。切换服务或修改地址会清空密钥。保存设置会关闭 AI 提取。"/>
         <Expander x:Name="Shortcuts" Header="视频快捷键" Expanded="LoadShortcuts" Margin="0,12,0,0">
             <StackPanel x:Name="ShortcutRows"/>
         </Expander>

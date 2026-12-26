@@ -58,7 +58,7 @@ internal static class Program
             or ["--words" or "--follow" or "--learning-ui" or "--density" or "--cards-ui"]
             or ["--magpie" or "--words" or "--follow" or "--learning-ui" or "--density" or "--cards-ui", _] or ["--tray" or "--tray-local"]))
         {
-            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --image-prefix file.png prefix | --magpie [screenshot directory] | --discover | --words [screenshot directory] | --follow [screenshot directory] | --tray | --tray-local | --learning | --learning-ui [screenshot directory] | --density [screenshot directory] | --cards | --cards-ui [screenshot directory]]");
+            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --image-prefix file.png prefix | --magpie [screenshot directory] | --discover | --words [screenshot directory] | --follow [screenshot directory] | --tray | --tray-local | --learning | --learning-ui [screenshot directory] | --density [screenshot directory] | --cards | --cards-ui [screenshot directory] | --notebook | --notebook-ui [screenshot directory] | --maimemo | --watch-ui [screenshot directory] | --home-ready | --study-replay existing.jsonl | --study-eval new.jsonl (live model)]");
             return 2;
         }
 

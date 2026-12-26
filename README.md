@@ -7,7 +7,7 @@
 | 平台 | 当前进展 | 运行环境 |
 | --- | --- | --- |
 | **macOS** | 已发布 [DMG 预览包](https://github.com/WhatsFish/LineLens/releases)，主分支包含后续改进 | Apple 芯片 · macOS 14+ |
-| **Windows** | 支持结构化精读与本地跟看，暂未发布安装包。可[从源码运行](windows/README.md) | Windows 11 22H2+ · x64 · .NET 10 SDK |
+| **Windows** | 支持结构化精读、跟看和[本地单词本](windows/README.md#单词本与墨墨)，暂未发布安装包。可[从源码运行](windows/README.md) | Windows 11 22H2+ · x64 · .NET 10 SDK |
 
 ## 每个词都认识，整句却没看懂？
 
@@ -58,9 +58,9 @@
 | 回看错过的台词 | 点跟看历史中的一句 | 展开「历史」，点选一句 |
 | 返回视频 | `Esc` | `Esc`，选词菜单打开时先收起菜单 |
 
-Windows 若遇到精读快捷键冲突，会尝试 `Ctrl+Shift+Alt+L`。以窗口上方显示的快捷键为准，也可以手动选窗。
+Windows 若遇到默认精读快捷键冲突，会尝试 `Ctrl+Shift+Alt+L`。可在「设置 → 视频快捷键」改键，最小化后也可从就绪条操作。
 
-两端都能在本地持续识别字幕，点历史中的一句可结合前文精读。开启「AI 学习提取」后可回顾词汇、短语和句式。参见 [Windows 跟看与学习小结](windows/README.md#ai-学习提取与学习小结)。
+两端都能在本地持续识别字幕，点历史中的一句可结合前文精读。开启 AI 提取后可回顾词汇、短语和句式。Windows 每轮跟看默认关闭提取。可在精读、查词或小结中点 ☆ 收藏，离线整理、导出，也可主动连接墨墨。参见 [Windows 指南](windows/README.md#单词本与墨墨)。
 
 ### 切换精读重点（macOS 0.6.0 和 Windows 开发版）
 

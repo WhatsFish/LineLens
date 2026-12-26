@@ -31,11 +31,13 @@ macOS 和 Windows 的开发者及 AI 会话都可以维护本文。打开任务�
 | He consults on logistics. / I’m not long on logistics. | 区分可复用表达和领域名词。展示 consult on 或 not long on，保留原句词形以便定位，logistics 可单独学习。 |
 | I am asking you to take a few ounces of lukewarm coffee. | 兼顾 lukewarm、a few ounces of 和请求句式。切换时保留整句译文，避免无依据地把 take 推断成喝。 |
 | My assistant needs to make a copy. | 固定动宾搭配保持完整。模型把详细解释写进重复的搭配行时，仍应能切换到 assistant 并分区阅读。 |
-| We started digging into regulations. | macOS · 模型只返回译文和「短语｜digging into｜深入研究」时，保留译文和短语，提供 regulations 查词。首项缺少讲解时自动补问一次，仍缺失时让用户重试。用离线测试验证补问次数、重试和切回首项的缓存。 |
+| We started digging into regulations. | 两端 · 模型只返回译文和「短语｜digging into｜深入研究」时，保留译文和短语，提供 regulations 查词。首项缺少讲解时自动补问一次，仍缺失时让用户重试。用离线测试验证补问次数、重试和切回首项的缓存。 |
 
 **响应速度** 首次请求优先返回译文、候选和首项详解。其他重点点开再加载，已完成的结果在当前句内复用。切换、重试、取消和编辑后验证迟到的回答不会覆盖新选择。记录首译、首项完成、首次换卡、缓存返回，区分是否包含系统取帧、OCR 和渲染。比较同一批输入和模型，多次测量，明显退化时先评估简化或回退。
 
-**跨端参考** [macOS 结构化精读 PR #11](https://github.com/WhatsFish/LineLens/pull/11) 提供完整验收案例。Windows 可逐项验证，保留平台特有的取句、托盘和快捷键行为。复制笔记的范围要明确，后续若引入持久化，先约定如何关联原句、表达、类型和语境释义。
+**跨端参考** [macOS 结构化精读 PR #11](https://github.com/WhatsFish/LineLens/pull/11) 与 [0.7.0 build 43](https://github.com/WhatsFish/LineLens/pull/15) 提供验收案例。Windows 用 `--study-replay` 分开核对原始候选、可见选项与首项所属，不用严格词界命中代替释义评审。
+
+**Windows · 单词本** 精读、查词和小结复用已有内容，按类型、忽略大小写的表达和原句去重。用 `--notebook` 核对同句不同笔记的旧词形碰撞与 NotebookData v1 合并，用 `--maimemo` 模拟令牌失效及部分写入。跨端交换只用 JSON，不带同步状态，实机双向导入仍需两端验证。
 
 ## 反复出现的问题
 
