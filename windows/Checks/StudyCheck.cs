@@ -330,8 +330,14 @@ internal static class StudyCheck
     internal static string Answer(MainWindow main)
     {
         var view = main.Answer;
-        var lines = new[] { view.Translation.Text, view.Term.Text, view.Gloss.Text.Trim(), view.Form.Text }
-            .Concat(view.Sections.Children.Cast<UIElement>().Select(c => c is TextBlock t ? t.Text : ((TextBox)c).Text));
+        var gloss = new System.Windows.Documents.TextRange(view.Gloss.ContentStart, view.Gloss.ContentEnd).Text;
+        var lines = new[] { view.Translation.Text, view.Term.Text, gloss.Trim(), view.Form.Text }
+            .Concat(view.Sections.Children.Cast<UIElement>().Select(c => c switch
+            {
+                TextBlock t => t.Text, TextBox b => b.Text,
+                RichTextBox r => new System.Windows.Documents.TextRange(r.Document.ContentStart, r.Document.ContentEnd).Text,
+                _ => throw new InvalidOperationException("Unexpected section")
+            }));
         return string.Join("\n", lines.Where(line => line.Length > 0));
     }
 

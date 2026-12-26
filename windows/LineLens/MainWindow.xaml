@@ -72,9 +72,10 @@
         <Border BorderThickness="0,0,0,1" BorderBrush="{StaticResource Divider}" Padding="20,11">
             <DockPanel>
                 <Image Source="/LineLens;component/Icon.png" Height="42" Width="42" Margin="0,0,7,0"/>
-                <TextBlock Text="LineLens" FontWeight="Bold" FontSize="22" VerticalAlignment="Center"/>
+                <TextBlock Text="LineLens" FontWeight="Bold" FontSize="21" VerticalAlignment="Center"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <Button x:Name="History" Click="ShowHistory" Margin="0,0,8,0" Visibility="Collapsed"/>
+                    <Button x:Name="OpenBook" Click="ShowNotebook" Content="单词本" Padding="8,5" Margin="0,0,6,0"/>
+                    <Button x:Name="History" Click="ShowHistory" Padding="7,5" Margin="0,0,6,0" Visibility="Collapsed"/>
                     <Button x:Name="FollowToggle" Click="ToggleFollow" Content="跟看视频"/>
                     <Button x:Name="Settings" Click="Configure" Margin="8,0,0,0" AutomationProperties.Name="设置">
                         <StackPanel Orientation="Horizontal">

@@ -94,7 +94,7 @@ public partial class MainWindow
     {
         if (FollowPanel == null)
         {
-            FollowPanel = new FollowWindow(Follow, StudyCaption, () => settings, writeNotes);
+            FollowPanel = new FollowWindow(Follow, StudyCaption, () => settings, writeNotes, Book);
             FollowPanel.Closed += (_, _) => FollowPanel = null;
         }
         FollowPanel.ShowHistory(review);

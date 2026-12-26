@@ -141,7 +141,7 @@ internal static class LearningUiCheck
         Caption? selected = null;
         string copy = "";
         ModelSettings? configured = null;
-        var panel = new FollowWindow(session, line => selected = line, () => configured, text => copy = text)
+        var panel = new FollowWindow(session, line => selected = line, () => configured, text => copy = text, owner.Book)
             { ShowActivated = false, Topmost = false, Opacity = 0 };
         var learning = session.Learning;
         async Task Frame(string text, string? expected = null)
@@ -392,6 +392,14 @@ internal static class LearningUiCheck
             panel.Width = 408;
             panel.Height = 660;
             await Inspect(panel, directory, "Summary", panel.Expand, panel.CopyReview, panel.ReviewButton);
+            var star = Descendants(panel.ReviewList).OfType<BookmarkButton>().First();
+            Require(star.IsVisible && star.IsEnabled && star.DataContext is ReviewItem, "Inactive review bookmark");
+            Click(star);
+            await Until(() => owner.Book.Entries.Count > 0, "review bookmark");
+            Require(owner.Book.Entries.Single() is { Pending: true, Expression: "call it a day" } && mock.Batches.Count == sent + 2,
+                "Review star lost context or created a new request");
+            await owner.Book.CompleteAsync(owner.Book.Entries.Single() with { Meaning = "收工", Sections = [new("本句用法", ["结束工作"])] });
+            Require(Equals(star.Content, "★") && !owner.Book.Entries.Single().Pending, "Review detail did not complete");
             Click(panel.CopyReview);
             Require(panel.CopyFeedback.IsVisible && copy.Contains("【短语】call it a day") && copy.Contains("【词汇】reluctant") &&
                 copy.Contains("【句式】If only we could") && copy.Contains(lines[2]) && !copy.Contains("studio lights"),

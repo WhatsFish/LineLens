@@ -77,6 +77,14 @@ public partial class FollowWindow
             study(item.Caption);
     }
 
+    private void LoadReviewStar(object sender, RoutedEventArgs e) => UpdateReviewStar((BookmarkButton)sender);
+    private void BindReviewStar(object sender, DependencyPropertyChangedEventArgs e) => UpdateReviewStar((BookmarkButton)sender);
+    private void UpdateReviewStar(BookmarkButton star)
+    {
+        star.Bind(book, star.DataContext is ReviewItem item
+            ? NotebookEntry.Create(new(item.Point.Kind, item.Point.Quote, item.Point.Meaning), item.Source) : null);
+    }
+
     private void CopySummary(object sender, RoutedEventArgs e)
     {
         var review = session.Learning.Review;

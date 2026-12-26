@@ -12,6 +12,18 @@ public partial class MainWindow
     private string selectedPage = "";
     private Caption? historySelection;
 
+    private NotebookEntry? Entry(bool pending)
+    {
+        if (studySession?.Card is not { Selected: { Meaning.Length: > 0 } selected } card) return null;
+        return NotebookEntry.Create(selected, Result.Text.Trim(), card.Translation, card.Sections, pending);
+    }
+
+    private async void CompleteBookmark(NotebookEntry detail)
+    {
+        try { await Book.CompleteAsync(detail); }
+        catch (StudyException ex) { ShowError(ex.Message); }
+    }
+
     private void PresentReading(VideoWindow target)
     {
         Topmost = false;
@@ -119,6 +131,9 @@ public partial class MainWindow
         var card = studySession?.Card;
         bool opening = card != null && Answer.Visibility != Visibility.Visible;
         Answer.Display(card, selectedPage);
+        var entry = Entry(operation != null || studySession?.Retry == true);
+        Answer.Star.Bind(Book, entry);
+        Reading?.Explanation.Star.Bind(Book, entry);
         if (opening) Page.ScrollToTop();
         Reading?.Explanation.Display(card, selectedPage);
         Reading?.ShowAnswer(card != null);

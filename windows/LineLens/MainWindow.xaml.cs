@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -32,7 +33,12 @@ public partial class MainWindow : Window
     [STAThread]
     public static void Main() => new Application { ShutdownMode = ShutdownMode.OnMainWindowClose }.Run(new MainWindow());
 
-    public MainWindow() : this(SettingsStore.ForUser(), VideoWindow.Foreground, ModelSettings.MagpieAddress)
+    private static readonly string UserFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LineLens");
+    internal Notebook Book { get; }
+    private NotebookWindow? notebookWindow;
+
+    public MainWindow() : this(SettingsStore.ForUser(), VideoWindow.Foreground, ModelSettings.MagpieAddress,
+        dataFolder: UserFolder)
     {
         EnableTray();
     }
@@ -71,8 +77,14 @@ public partial class MainWindow : Window
     }
 
     internal MainWindow(SettingsStore store, Func<VideoWindow?>? foreground, string? magpieAddress = null,
-        Action<string>? writeNotes = null, Func<IReadOnlyList<VideoWindow>>? availableWindows = null)
+        Action<string>? writeNotes = null, Func<IReadOnlyList<VideoWindow>>? availableWindows = null, string? dataFolder = null)
     {
+        Book = new Notebook(dataFolder == null ? null : Path.Combine(dataFolder, "Notebook.sqlite"));
+        Loaded += async (_, _) =>
+        {
+            try { await Book.InitializeAsync(); }
+            catch (StudyException ex) { ShowError(ex.Message); }
+        };
         this.store = store;
         this.foreground = foreground;
         this.availableWindows = availableWindows ?? VideoWindow.Available;
@@ -112,6 +124,18 @@ public partial class MainWindow : Window
             RegisterFollowShortcut();
         };
         Closed += (_, _) => sample?.Close();
+    }
+
+    private void ShowNotebook(object sender, RoutedEventArgs e)
+    {
+        if (notebookWindow == null)
+        {
+            notebookWindow = new NotebookWindow(Book) { Owner = this };
+            notebookWindow.Closed += (_, _) => notebookWindow = null;
+        }
+        notebookWindow.Show();
+        notebookWindow.WindowState = WindowState.Normal;
+        notebookWindow.Activate();
     }
 
     private async Task DiscoverAsync(string address)
@@ -171,6 +195,7 @@ public partial class MainWindow : Window
         base.OnClosing(e);
         if (e.Cancel) return;
         CloseReading();
+        notebookWindow?.Close();
         Follow.Learning.Disable();
         FollowPanel?.Close();
         Follow.Stop();
@@ -581,6 +606,7 @@ public partial class MainWindow : Window
             });
             token.ThrowIfCancellationRequested();
             Timings.Finish(reused ? "缓存复用" : "完成", reused);
+            if (Entry(pending: false) is { } detail) CompleteBookmark(detail);
             Notice(reused ? "已复用本句讲解" : $"{stage}完成", showOnHome: false);
         }
         catch (Exception ex) when (ex is OperationCanceledException or COMException or Win32Exception

@@ -1,0 +1,86 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Media;
+using System.Windows.Threading;
+using LineLens;
+using static StudyCheck;
+
+internal static class NotebookUiCheck
+{
+    public static async Task RunAsync(string? directory)
+    {
+        var folder = Directory.CreateTempSubdirectory("LineLens-book-ui-");
+        await using var mock = new MockTutor();
+        await mock.StartAsync();
+        const string source = "We started digging into regulations.";
+        const string brief = "我们开始研究法规。\n短语｜digging into｜深入研究\n";
+        const string complete = brief + "本句用法｜**digging into** 表示仔细查阅法规。\n关键结构｜`dig into` + 话题\n例句｜Let's dig into this. 我们深入看看。";
+        var release = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        mock.StudyChunks = [brief];
+        mock.StudyReply = (_, _) => release.Task;
+        var main = new MainWindow(new SettingsStore(Path.Combine(folder.FullName, "test.dat")), null,
+            mock.Address, _ => throw new InvalidOperationException("Unexpected copy"), () => [], folder.FullName);
+        async Task Shot(Window window, string name)
+        {
+            await window.Dispatcher.InvokeAsync(window.UpdateLayout, DispatcherPriority.ApplicationIdle);
+            if (directory != null) await Program.ScreenshotAsync(window, Path.Combine(directory, name + ".png"));
+        }
+        try
+        {
+            main.Show();
+            await Until(() => main.ModelName.Text == ModelSettings.DefaultModel, "mock ready");
+            main.Result.Text = source;
+            Click(main.Study);
+            await Until(() => main.Answer.Star.IsVisible, "draft");
+            var watch = Stopwatch.StartNew();
+            Click(main.Answer.Star);
+            await Until(() => main.Book.Entries.Count == 1, "draft saved");
+            Require(main.Book.Entries.Single() is { Pending: true, Expression: "dig into" }, "Wrong pending draft");
+            Console.WriteLine($"Star dispatch through first observed persisted UI state {watch.Elapsed.TotalMilliseconds:F1} ms");
+            release.SetResult(complete);
+            await Until(() => main.CopyNotes.IsEnabled && !main.Book.Entries.Single().Pending, "complete draft");
+            Require(main.Book.Entries.Single().Sections.Count == 3 && mock.Requests.Count == 1 &&
+                main.Answer.Sections.Children.OfType<RichTextBox>().Any(), "Unnecessary request or missing Markdown");
+            var mixed = StudyMarkup.Text("中文**’ve put**词形  *second*\n`**literal**`");
+            Require(new TextRange(mixed.Document.ContentStart, mixed.Document.ContentEnd).Text.ReplaceLineEndings("\n").TrimEnd()
+                == "中文’ve put词形  second\n**literal**" && mixed.Document.Blocks.OfType<Paragraph>().Single().Inlines.OfType<Run>()
+                    .Any(r => r.FontWeight == FontWeights.Bold && r.Text == "’ve put"), "Inline Markdown");
+            await Shot(main, "Starred");
+            mock.StudyChunks = [];
+            mock.StudyReply = (_, _) => Task.FromResult("""{"meaning":"法规","usage":"指适用的规定。"}""");
+            WordCheck.Choose(main, "regulations");
+            await Until(() => main.CopyNotes.IsEnabled, "word");
+            Click(main.Answer.Star);
+            await Until(() => main.Book.Entries.Count == 2, "word saved");
+            Click(main.Back);
+            Click((Button)main.Answer.Choices.Children[1]);
+            Require(Equals(main.Answer.Star.Content, "★") && mock.Requests.Count == 2, "Supplement lost dictionary star");
+            Click(main.OpenBook);
+            var window = main.OwnedWindows.OfType<NotebookWindow>().Single();
+            window.Items.SelectedIndex = 1;
+            await Shot(window, "Notebook");
+            window.Query.Text = "法规";
+            window.Kind.SelectedItem = "短语";
+            Require(window.Items.Items.Count == 1, "Filter mismatch");
+            Click(window.Edit);
+            window.Note.Text = "也可以用来表示仔细调查。";
+            Click(window.Edit);
+            await Until(() => main.Book.Entries.Any(e => e.Note.Length > 0), "note saved");
+            window.Close();
+            Require(mock.Requests.Count == 2, "Offline actions submitted a request");
+            var reopened = new Notebook(Path.Combine(folder.FullName, "Notebook.sqlite"));
+            await reopened.InitializeAsync();
+            Require(reopened.Entries.Count == 2 && reopened.Entries.Any(e => e.Note.Length > 0), "Offline note lost");
+            Console.WriteLine("PASS streaming bookmark, markup, dictionary and topic reuse, search, filtering, edit and reopen");
+        }
+        finally
+        {
+            release.TrySetResult(complete);
+            main.Close();
+            folder.Delete(true);
+        }
+    }
+}

@@ -204,6 +204,9 @@
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
                                                 <Border BorderBrush="{StaticResource Rule}" BorderThickness="0,0,0,1" Margin="0,0,6,0">
+                                                    <DockPanel>
+                                                    <local:BookmarkButton DockPanel.Dock="Right" VerticalAlignment="Top"
+                                                        Margin="0,7,0,0" Loaded="LoadReviewStar" DataContextChanged="BindReviewStar"/>
                                                     <Button Click="StudyPointSource" Style="{StaticResource CaptionRow}" Padding="6,10">
                                                         <StackPanel>
                                                             <TextBlock Text="{Binding Point.Quote}" FontWeight="SemiBold"
@@ -213,6 +216,7 @@
                                                                                LineHeight="19" TextWrapping="Wrap"/>
                                                         </StackPanel>
                                                     </Button>
+                                                    </DockPanel>
                                                 </Border>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>

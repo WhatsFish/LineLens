@@ -105,7 +105,18 @@ public partial class StudyView : UserControl
         Visibility = card == null ? Visibility.Collapsed : Visibility.Visible;
         if (reset || card == null) DetailScroll?.ScrollToTop();
         Translation.Text = card?.Translation ?? "";
-        Translation.Visibility = Translation.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        bool formatted = StudyMarkup.HasMarkup(Translation.Text);
+        Translation.Visibility = Translation.Text.Length == 0 || formatted ? Visibility.Collapsed : Visibility.Visible;
+        FormattedTranslation.Visibility = formatted ? Visibility.Visible : Visibility.Collapsed;
+        if (formatted)
+        {
+            var block = StudyMarkup.Text(Translation.Text, 17);
+            block.Foreground = Foreground;
+            block.FontWeight = FontWeights.SemiBold;
+            if (Dark) block.MaxHeight = 75;
+            FormattedTranslation.Content = block;
+        }
+        else FormattedTranslation.Content = null;
         var topics = card?.Topics is { Count: > 1 } choices ? choices : [];
         if (!Choices.Children.Cast<Button>().Select(b => b.Tag).SequenceEqual(topics))
         {
@@ -118,7 +129,7 @@ public partial class StudyView : UserControl
         var current = card?.Selected;
         Heading.Visibility = current == null ? Visibility.Collapsed : Visibility.Visible;
         Term.Text = current?.Label ?? "";
-        Gloss.Text = current?.Meaning is { Length: > 0 } meaning ? "  " + meaning : "";
+        StudyMarkup.Fill(Gloss.Inlines, current?.Meaning is { Length: > 0 } meaning ? "  " + meaning : "");
         Form.Text = string.Join("  ", card?.Sections.FirstOrDefault(s => s.Title == "音标与词性")?.Rows ?? []);
         Form.Visibility = Form.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         var sections = card?.Sections.Where(s => s.Title != "音标与词性").ToArray() ?? [];
@@ -150,6 +161,13 @@ public partial class StudyView : UserControl
 
     private void AddRow(string text)
     {
+        if (StudyMarkup.HasMarkup(text))
+        {
+            var formatted = StudyMarkup.Text(text);
+            formatted.Foreground = Foreground;
+            Sections.Children.Add(formatted);
+            return;
+        }
         var line = new TextBox
         {
             Text = text, Style = (Style)FindResource("Selectable"), TextWrapping = TextWrapping.Wrap,

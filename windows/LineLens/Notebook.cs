@@ -119,7 +119,8 @@ internal sealed class Notebook(string? path)
 
     public Task RemoveAsync(IReadOnlySet<Guid> ids) => Change((entries, _) => entries.RemoveAll(e => ids.Contains(e.Id)));
 
-    public Task CompleteAsync(NotebookEntry detail) => Change((entries, _) =>
+    public Task CompleteAsync(NotebookEntry detail) =>
+        loaded && gate.CurrentCount == 1 && !Entries.Any(e => e.Pending && e.Key == detail.Key) ? Task.CompletedTask : Change((entries, _) =>
     {
         int index = entries.FindIndex(e => e.Pending && e.Key == detail.Key);
         if (index < 0) return;

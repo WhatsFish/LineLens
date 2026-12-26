@@ -13,6 +13,7 @@ public partial class FollowWindow : Window
     private readonly Action<Caption> study;
     private readonly Func<ModelSettings?> settings;
     private readonly Action<string> writeNotes;
+    private readonly Notebook? book;
     private readonly ObservableCollection<Caption> past = [];
     private Caption? displayed;
     private bool readingHistory;
@@ -20,8 +21,10 @@ public partial class FollowWindow : Window
     private bool wasLive;
     internal bool AllowMotion { get; set; } = true;
 
-    internal FollowWindow(FollowSession session, Action<Caption> study, Func<ModelSettings?> settings, Action<string> writeNotes)
+    internal FollowWindow(FollowSession session, Action<Caption> study, Func<ModelSettings?> settings, Action<string> writeNotes,
+        Notebook? book = null)
     {
+        this.book = book;
         this.session = session;
         this.study = study;
         this.settings = settings;
