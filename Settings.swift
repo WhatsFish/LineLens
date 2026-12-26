@@ -74,7 +74,7 @@ struct SettingsView: View {
                     get: { !standardReasoning }, set: { standardReasoning = !$0 }
                 )).toggleStyle(.switch).controlSize(.small)
             }
-            Text("测试会发送一条简短请求，可能消耗 API 额度。精读时，截图留在本机，识别出的台词和前文交给所选服务处理。").font(.caption).foregroundStyle(.secondary)
+            Text("测试连接和精读可能消耗 API 额度。精读时，截图留在本机，台词和前文交给所选服务处理。若首个重点缺少讲解，会自动补问一次。").font(.caption).foregroundStyle(.secondary)
             Divider()
             Toggle("在菜单栏显示字幕气泡图标", isOn: $state.menuVisible).toggleStyle(.switch)
             Text("可从 Dock 或 ⌘ Tab 返回。跟看视频时，菜单栏会临时显示 ON。").font(.caption).foregroundStyle(.secondary)

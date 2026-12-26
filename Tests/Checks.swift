@@ -1,7 +1,7 @@
 import Foundation
 
 @main enum Checks {
-    @MainActor static func main() throws {
+    @MainActor static func main() async throws {
         let words = LookupWords.candidates(in: "She's reluctant, but he isn't. Reluctant?")
         precondition(words == ["reluctant"])
         precondition(Reader.englishRow("感觉就像是从瓶底爬出来") == nil)
@@ -189,6 +189,8 @@ import Foundation
         precondition(intact?.topics.last?.meaning == "后勤")
         print("PASS paragraph recovery, phrase boundaries and independent topic selection")
 
+        await checkMissingDetail()
+
         let audit = "One thing I know about Germans is they love a good audit."
         precondition(LearningCard.objectHint(in: audit) == "audit")
         precondition(LearningCard.objectHint(in: "They enjoy a good debate.") == "debate")
@@ -209,5 +211,58 @@ import Foundation
         api.provider = .magpie
         precondition((try? api.url()) == nil)
         print("PASS API address rules")
+    }
+
+    @MainActor private static func checkMissingDetail() async {
+        let state = Controller()
+        state.line = "We started digging into regulations."
+        let brief = "我们开始仔细研究法规。\n短语｜digging into｜深入研究"
+        let detail = "本句用法｜digging into regulations 指仔细查阅法规。\n关键结构｜dig into + 话题\n例句｜Let's dig into the data. 我们来深入分析数据。"
+        var requests: [String] = []
+        var sentenceReply = brief
+        var detailReply = detail
+        state.explain = { _, _, _, focus, topic, event in
+            if !focus.isEmpty {
+                requests.append(focus)
+                return "regulations\n法规\n本句用法\n指要查阅的各项规定。"
+            }
+            requests.append(topic?.expression ?? "sentence")
+            if topic != nil { return detailReply }
+            event("", brief + "\n")
+            return sentenceReply
+        }
+        func checkRequests(_ expected: [String]) async {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while state.busy && ContinuousClock.now < deadline { await Task.yield() }
+            precondition(!state.busy && requests == expected)
+            requests.removeAll()
+        }
+        state.submit()
+        await checkRequests(["sentence", "digging into"])
+        guard let card = state.card, let first = card.topics.first else { preconditionFailure("Missing sentence") }
+        precondition(!state.needsRetry && card.translation == "我们开始仔细研究法规。")
+        precondition(card.topics.map(\.expression) == ["digging into", "regulations"])
+        precondition(card.sections.map(\.title) == ["本句用法", "关键结构", "例句"])
+        state.choose(card.topics[1])
+        await checkRequests(["regulations"])
+        precondition(state.displayedTopic?.meaning == "法规")
+        state.choose(first)
+        await checkRequests([])
+        precondition(state.card?.sections.count == 3)
+
+        detailReply = "本句用法｜深入研究。"
+        state.submit()
+        await checkRequests(["sentence", "digging into"])
+        precondition(state.needsRetry && state.displayedTopic == first)
+        detailReply = detail
+        state.retryStudy()
+        await checkRequests(["digging into"])
+        precondition(!state.needsRetry && state.card?.sections.count == 3)
+
+        sentenceReply = brief + "\n" + detail
+        state.submit()
+        await checkRequests(["sentence"])
+        precondition(!state.needsRetry)
+        print("PASS missing detail recovery, bounded retries and completed answer reuse")
     }
 }
