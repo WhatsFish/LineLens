@@ -44,7 +44,10 @@ internal static class NotebookExchange
     };
 
     public static string Backup(IEnumerable<NotebookEntry> entries) =>
-        JsonSerializer.Serialize(new NotebookData(1, entries.ToArray(), []), Json);
+        JsonSerializer.Serialize(new NotebookData(1, entries.Select(e => e with
+        {
+            Created = DateTimeOffset.FromUnixTimeSeconds(e.Created.ToUnixTimeSeconds())
+        }).ToArray(), []), Json);
 
     public static NotebookEntry[] Read(string json)
     {
@@ -94,7 +97,10 @@ internal sealed class Notebook(string? path)
     public IReadOnlyList<NotebookEntry> Entries { get; private set; } = [];
     public IReadOnlySet<string> Imported { get; private set; } = new HashSet<string>();
     public event Action? Changed;
-    public NotebookEntry? Find(NotebookEntry entry) => Entries.FirstOrDefault(e => e.Key == entry.Key);
+    public NotebookEntry? Find(NotebookEntry entry) => Entries.FirstOrDefault(e => SamePoint(e, entry));
+    private static bool SamePoint(NotebookEntry saved, NotebookEntry detail) => saved.Key == detail.Key ||
+        saved.Kind == "词汇" && detail.Kind == saved.Kind && saved.Sentence == detail.Sentence &&
+        saved.OriginalWord != null && string.Equals(saved.OriginalWord, detail.OriginalWord, StringComparison.OrdinalIgnoreCase);
     public IEnumerable<string> Terms => Entries.Where(e => e.Eligible).Select(e => e.Term).Distinct();
 
     public Task InitializeAsync() => Change(null);
@@ -120,12 +126,13 @@ internal sealed class Notebook(string? path)
     public Task RemoveAsync(IReadOnlySet<Guid> ids) => Change((entries, _) => entries.RemoveAll(e => ids.Contains(e.Id)));
 
     public Task CompleteAsync(NotebookEntry detail) =>
-        loaded && gate.CurrentCount == 1 && !Entries.Any(e => e.Pending && e.Key == detail.Key) ? Task.CompletedTask : Change((entries, _) =>
+        loaded && gate.CurrentCount == 1 && !Entries.Any(e => e.Pending && SamePoint(e, detail)) ? Task.CompletedTask : Change((entries, _) =>
     {
-        int index = entries.FindIndex(e => e.Pending && e.Key == detail.Key);
+        int index = entries.FindIndex(e => e.Pending && SamePoint(e, detail));
         if (index < 0) return;
         var old = entries[index];
         entries[index] = old with { Pending = false, Sections = detail.Sections, Meaning = detail.Meaning,
+            Expression = old.Key != detail.Key && !entries.Any(e => e.Key == detail.Key) ? detail.Expression : old.Expression,
             Translation = detail.Translation.Length == 0 ? old.Translation : detail.Translation };
     });
 
@@ -179,9 +186,13 @@ internal sealed class Notebook(string? path)
                 Changed?.Invoke();
             }
             if (update == null) return;
-            var next = Entries.ToList();
-            var imported = Imported.ToHashSet();
-            update(next, imported);
+            var (next, imported) = await Task.Run(() =>
+            {
+                var items = Entries.ToList();
+                var terms = Imported.ToHashSet();
+                update(items, terms);
+                return (items, terms);
+            });
             if (next.SequenceEqual(Entries) && imported.SetEquals(Imported)) return;
             if (path != null)
             {

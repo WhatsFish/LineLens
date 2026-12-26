@@ -95,10 +95,6 @@ internal sealed record StudyTopic(string Kind, string Expression, string Meaning
         if (core.Success) return new("搭配", core.Groups[1].Value, "最大利益");
         var person = Regex.Match(expression, @"^([a-z]+ " + Preposition + ") " + Person + "$", IgnoreCase);
         if (person.Success) return new("短语", person.Groups[1].Value, meaning);
-        var amount = Regex.Match(expression, Quantity, IgnoreCase);
-        if (amount.Success && amount.Value != expression &&
-            Regex.IsMatch(expression[..amount.Index], @"^(?:take|bring|add|get|pour|use|measure|give) $", IgnoreCase))
-            return new("搭配", amount.Value, "数量 + 单位 + of，表示某物的量");
         if (kind is "短语" or "搭配")
         {
             if (!expression.Any(char.IsWhiteSpace)) kind = "词汇";
@@ -167,7 +163,10 @@ internal sealed record StudyTopic(string Kind, string Expression, string Meaning
             if (subject.Success) Word(subject.Groups[1].Value);
         }
         var quantity = Regex.Match(source, Quantity, IgnoreCase);
-        if (quantity.Success) Offer(new("搭配", quantity.Value, "数量 + 单位 + of，表示某物的量"));
+        bool measuredObject = quantity.Success && primary.Expression != quantity.Value &&
+            StudyPoint.Match(primary.Expression, quantity.Value).Success;
+        if (quantity.Success)
+            Add(topics.FirstOrDefault(t => t.Expression == quantity.Value) ?? new("搭配", quantity.Value, "数量 + 单位 + of，表示某物的量"));
         var request = Regex.Match(source,
             @"\b(?:I(?:['’]m| am)?\s+)?(ask(?:s|ed|ing)?|want(?:s|ed)?)\s+(?:you|him|her|us|them|me)\s+to\b(?=\s+[a-z])", IgnoreCase);
         if (request.Success) Offer(new("句式", request.Value,
@@ -186,7 +185,7 @@ internal sealed record StudyTopic(string Kind, string Expression, string Meaning
             if (Regex.IsMatch(text, @"^the (?:two|three|four|five) of (?:us|them|you)$", IgnoreCase)) return false;
             if (topics.Any(t => t.Expression.Length < text.Length && Key(t.Expression) == Key(text))) return false;
             if (topic.Kind == "词汇" && topics.Any(t =>
-                t.Kind == "短语" && StudyPoint.Match(t.Expression, text).Success ||
+                t.Kind == "短语" && !(measuredObject && t == primary) && StudyPoint.Match(t.Expression, text).Success ||
                 t.Kind == "搭配" && Regex.IsMatch(t.Expression, "^" + Regex.Escape(text) + " (?:a|an|the|some) ", IgnoreCase)))
                 return false;
             if (quantity.Success && StudyPoint.Match(text, quantity.Groups[1].Value).Success) return false;

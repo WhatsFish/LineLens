@@ -100,7 +100,7 @@ public partial class MainWindow
         History.Content = Follow.Learning.Used ? "学习小结" : "历史";
         GuideText.Text = Follow.Live ? "点「跟看中」返回浮窗，可点读字幕或停止跟看。"
             : History.Visibility == Visibility.Visible ? "点「跟看视频」选择窗口。选定后会开始新一轮，清空上次历史和小结。"
-            : "点「跟看视频」选择窗口，点字幕即可精读。开启「AI 学习提取」后，停止跟看即可回顾本次重点。";
+            : "点「跟看视频」选择窗口，点字幕即可精读。开启「AI 提取」后，停止跟看即可回顾本次重点。";
     }
 
     private void StudyCaption(Caption caption) => StudyCaption(caption, inEditor: false);

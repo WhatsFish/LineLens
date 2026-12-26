@@ -58,6 +58,16 @@ internal static class NotebookUiCheck
             Click(main.Back);
             Click((Button)main.Answer.Choices.Children[1]);
             Require(Equals(main.Answer.Star.Content, "★") && mock.Requests.Count == 2, "Supplement lost dictionary star");
+            var cacheTimes = new List<double>();
+            for (int i = 0; i < 20; i++)
+            {
+                watch.Restart();
+                Click((Button)main.Answer.Choices.Children[i % 2]);
+                main.UpdateLayout();
+                cacheTimes.Add(watch.Elapsed.TotalMilliseconds);
+            }
+            cacheTimes.Sort();
+            Console.WriteLine($"20 cached WPF switches through layout: median={(cacheTimes[9] + cacheTimes[10]) / 2:F2} ms p90={cacheTimes[17]:F2} ms");
             Click(main.OpenBook);
             var window = main.OwnedWindows.OfType<NotebookWindow>().Single();
             window.Items.SelectedIndex = 1;

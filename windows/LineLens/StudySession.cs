@@ -31,7 +31,8 @@ internal sealed class StudySession(string source, string previous, ModelSettings
     }
 
     private StudyCard? Pending() => Request.Word.Length == 0 && sentence != null
-        ? sentence with { Selected = Request.Topic ?? sentence.Selected, Sections = [] }
+        ? sentence with { Selected = Request.Topic ?? sentence.Selected,
+            Sections = !sentenceComplete && sentence.Selected == Request.Topic ? sentence.Sections : [] }
         : sentence?.Translation.Length > 0 ? new(sentence.Translation, [], null, []) : null;
 
     public void Interrupt()
@@ -86,6 +87,7 @@ internal sealed class StudySession(string source, string previous, ModelSettings
         var answer = await Tutor.ExplainAsync(service, source, token, partial =>
         {
             if (token.IsCancellationRequested || Parse(partial, true) is not { } preview) return;
+            if (request.Topic != null && preview.Sections.Count == 0) return;
             Card = Combine(preview);
             changed(Card);
         }, focus, previous, target);
@@ -95,7 +97,11 @@ internal sealed class StudySession(string source, string previous, ModelSettings
         if (parsed == null)
         {
             if (!request.IsSentence || StudyCard.HasTopicLine(answer))
+            {
+                if (request.IsSentence && answer.IndexOf('\n') is int end && end > 0 && !StudyCard.HasTopicLine(answer[..end]))
+                    Card = sentence = new(answer[..end].Trim(), [], null, []);
                 throw new StudyException("讲解未匹配所选重点，请重试。");
+            }
             parsed = new("", [], null, [], answer);
         }
         if (parsed.Selected is { } selected && !parsed.HasExplanation())

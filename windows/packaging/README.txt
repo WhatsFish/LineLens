@@ -1,4 +1,4 @@
-LineLens 0.6.0 for Windows x64 - unsigned trial
+LineLens 0.7.0 for Windows x64 - unsigned trial
 
 On Windows 11 22H2 or newer, use Extract All, then double-click LineLens.cmd.
 Keep the entire folder together. You can also open app\LineLens.exe directly.
@@ -16,6 +16,10 @@ The app can reuse saved settings or discover Magpie on this computer.
 Try a sentence and press Ctrl+Enter to study it. Select a topic to load its
 details, or press Ctrl+D to look up a word. Ctrl+Shift+C copies the original
 line, available translation and all sections of the selected card.
+Star a point to save it locally. Open the notebook to edit notes or export a
+JSON backup before moving to a new computer. MaiMemo sync is optional and
+requires an explicit connection. Only eligible terms are sent to MaiMemo.
+Minimize to the standby bar. The two shortcuts can be changed in Settings.
 
 Study uses the selected model and up to eight prior captions from the same
 video. Follow starts with local recognition only. Turn on AI extraction to

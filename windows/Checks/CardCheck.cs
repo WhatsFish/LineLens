@@ -135,8 +135,10 @@ internal static class CardCheck
             本句用法｜这里要求带几杯茶。
             关键结构｜a few cups of + 饮品
             例句｜Add a few cups of water. 加几杯水。
-            """, "a few cups of", "I want him to", "chilled");
+            """, "bring a few cups of chilled tea", "a few cups of", "I want him to", "chilled");
         Require(meta.HasExplanation() && !meta.Notes("原句").Contains("详解第一项"), "Lost details after separator");
+        Require(meta.Selected?.Expression == "bring a few cups of chilled tea" &&
+            meta.Notes("原句").Contains("带几杯茶"), "The quantity stole a longer expression's detail");
         Require(StudyTopic.Ground("She turned it down.", "短语", "turn down", "拒绝") == null &&
             StudyTopic.Ground("I looked up and he looks up.", "短语", "look up", "仰望") == null, "Ambiguous reconstruction");
         Console.WriteLine("PASS grounded topics, idioms, reusable frames, inline headings, detail ownership and word sections");
