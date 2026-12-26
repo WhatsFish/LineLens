@@ -21,6 +21,42 @@ struct StudyTiming: Identifiable {
     }
 }
 
+enum VideoAction: Int, CaseIterable {
+    case read = 1, follow
+    var title: String { self == .read ? "暂停精读" : "开始或停止跟看" }
+    var preference: String { "videoShortcut.\(rawValue)" }
+    var standard: VideoShortcut { VideoShortcut(modifiers: optionKey, key: self == .read ? "1" : "2") }
+}
+
+struct VideoShortcut: Equatable {
+    static let modifiersList = [optionKey, controlKey, controlKey | shiftKey, optionKey | shiftKey,
+                                optionKey | cmdKey, controlKey | optionKey, controlKey | cmdKey]
+    static let keys = Array("1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ").map(String.init)
+    private static let codes = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5,
+        kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9, kVK_ANSI_0, kVK_ANSI_A, kVK_ANSI_B,
+        kVK_ANSI_C, kVK_ANSI_D, kVK_ANSI_E, kVK_ANSI_F, kVK_ANSI_G, kVK_ANSI_H, kVK_ANSI_I,
+        kVK_ANSI_J, kVK_ANSI_K, kVK_ANSI_L, kVK_ANSI_M, kVK_ANSI_N, kVK_ANSI_O, kVK_ANSI_P,
+        kVK_ANSI_Q, kVK_ANSI_R, kVK_ANSI_S, kVK_ANSI_T, kVK_ANSI_U, kVK_ANSI_V, kVK_ANSI_W,
+        kVK_ANSI_X, kVK_ANSI_Y, kVK_ANSI_Z]
+    var modifiers: Int
+    var key: String
+    var code: Int? { Self.keys.firstIndex(of: key).map { Self.codes[$0] } }
+    static func symbols(_ flags: Int) -> String {
+        [(controlKey, "⌃"), (optionKey, "⌥"), (shiftKey, "⇧"), (cmdKey, "⌘")]
+            .compactMap { flags & $0.0 == 0 ? nil : $0.1 }.joined()
+    }
+    var label: String { Self.symbols(modifiers) + key }
+}
+
+private final class StandbyHost: NSHostingView<StandbyView> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+private final class MainPanel: NSPanel {
+    var onMinimize: (() -> Void)?
+    override func miniaturize(_ sender: Any?) { onMinimize?() }
+}
+
 private final class ReadingPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override func cancelOperation(_ sender: Any?) { (NSApp.delegate as? Controller)?.dismiss() }
@@ -37,6 +73,21 @@ private final class ReadingPanel: NSPanel {
         }
     }
     let follow = FollowSession()
+    lazy var notebook = Notebook()
+    lazy var maiMemo = MaiMemoSync(book: notebook)
+    @Published var showingNotebook = false
+    private var lastBookmark: (topic: String, sentence: String, expression: String)?
+    var currentEntry: NotebookEntry? {
+        guard let card, let topic = displayedTopic, !topic.meaning.isEmpty else { return nil }
+        // Streaming updates redraw the star for every chunk of explanation.
+        if lastBookmark?.topic != topic.id || lastBookmark?.sentence != line {
+            lastBookmark = (topic.id, line, topic.bookmarkExpression(in: line))
+        }
+        return NotebookEntry(kind: topic.kind, expression: lastBookmark?.expression ?? topic.label, meaning: topic.meaning,
+                             sentence: line, translation: wordMode ? sentenceCard?.translation ?? "" : card.translation,
+                             sections: card.sections, pending: busy || needsRetry,
+                             originalWord: topic.kind == "词汇" ? topic.expression : nil)
+    }
     @Published private(set) var selected: Caption?
     @Published var sources: [VideoSource] = []
     @Published var picking = false
@@ -54,7 +105,50 @@ private final class ReadingPanel: NSPanel {
     @Published private(set) var checkingAccess = false
     var tracking: Bool { follow.live }
     @Published var accessDenied = false
-    @Published var shortcutError = ""
+    @Published private var shortcuts: [VideoAction: VideoShortcut] = [:]
+    private var registered: [VideoAction: EventHotKeyRef] = [:]
+    @Published private var unavailable: Set<VideoAction> = []
+    var shortcutError: String {
+        unavailable.map { "快捷键 \(shortcut($0).label) 不可用，请在设置中更换。" }.joined(separator: "\n")
+    }
+    func shortcut(_ action: VideoAction) -> VideoShortcut { shortcuts[action] ?? action.standard }
+
+    func bind(_ action: VideoAction, to candidate: VideoShortcut, defaults: UserDefaults = .standard) throws {
+        if registered[action] != nil && candidate == shortcut(action) { return }
+        guard !VideoAction.allCases.contains(where: { $0 != action && shortcut($0) == candidate }) else {
+            throw Issue("两个动作需要不同的快捷键。")
+        }
+        guard let code = candidate.code, VideoShortcut.modifiersList.contains(candidate.modifiers) else {
+            throw Issue("请选择有效的组合键。")
+        }
+        var ref: EventHotKeyRef?
+        let id = EventHotKeyID(signature: 0x4C4E4C53, id: UInt32(action.rawValue))
+        guard RegisterEventHotKey(UInt32(code), UInt32(candidate.modifiers), id, GetApplicationEventTarget(), 0, &ref) == noErr, let ref else {
+            throw Issue("\(candidate.label) 无法注册，可能已被占用。")
+        }
+        if let old = registered[action], UnregisterEventHotKey(old) != noErr {
+            UnregisterEventHotKey(ref)
+            throw Issue("无法释放原快捷键。")
+        }
+        registered[action] = ref
+        shortcuts[action] = candidate
+        unavailable.remove(action)
+        defaults.set(["modifiers": candidate.modifiers, "key": candidate.key], forKey: action.preference)
+        if item != nil { updateIcon() }
+    }
+
+    func registerShortcuts(defaults: UserDefaults = .standard) {
+        for action in VideoAction.allCases {
+            if let stored = defaults.dictionary(forKey: action.preference),
+               let modifiers = stored["modifiers"] as? Int, let key = stored["key"] as? String {
+                shortcuts[action] = VideoShortcut(modifiers: modifiers, key: key)
+            }
+        }
+        for action in VideoAction.allCases {
+            do { try bind(action, to: shortcut(action), defaults: defaults) }
+            catch { unavailable.insert(action) }
+        }
+    }
     @Published var service = Service.active {
         didSet {
             if service != oldValue {
@@ -72,7 +166,9 @@ private final class ReadingPanel: NSPanel {
             UserDefaults.standard.set(menuVisible, forKey: "showMenu")
         }
     }
-    private var panel: NSPanel!
+    private var panel: MainPanel!
+    private var standby: NSPanel?
+    private var standbyClosed = false
     private var reading: ReadingPanel!
     @Published private(set) var card: LearningCard?
     var explain = Tutor.explain
@@ -166,7 +262,9 @@ private final class ReadingPanel: NSPanel {
         else { display(sentenceAnswer, streaming: false) }
     }
     private var item: NSStatusItem!
-    private var registered: [EventHotKeyRef] = []
+    deinit {
+        for ref in registered.values { UnregisterEventHotKey(ref) }
+    }
     private var previousApp: NSRunningApplication?
     private var operation: Task<Void, Never>?
 
@@ -179,25 +277,9 @@ private final class ReadingPanel: NSPanel {
     @objc func checkUpdates() { updates.checkForUpdates(nil) }
     #endif
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        onboarding = UserDefaults.standard.string(forKey: "provider") == nil && UserDefaults.standard.dictionary(forKey: "modelCache") == nil && UserDefaults.standard.string(forKey: "model") == nil
-        settings = onboarding
-        #if !LINELENS_TOOLS
-        _ = updates
-        #endif
-        installMenu()
-        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        let menu = NSMenu()
-        menu.addItem(withTitle: "打开 LineLens", action: #selector(openStudy), keyEquivalent: "")
-        #if !LINELENS_TOOLS
-        menu.addItem(withTitle: "检查更新…", action: #selector(checkUpdates), keyEquivalent: "").target = self
-        #endif
-        menu.addItem(withTitle: "设置…", action: #selector(openSettings), keyEquivalent: "")
-        menu.addItem(.separator())
-        menu.addItem(withTitle: "退出 LineLens", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
-        item.menu = menu
-        updateIcon()
-        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 520, height: 680), styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
+    func setupPanels() {
+        panel = MainPanel(contentRect: NSRect(x: 0, y: 0, width: 520, height: 680), styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
+        panel.onMinimize = { [weak self] in self?.minimizeStudy() }
         panel.title = "LineLens · 台词精读"
         panel.titlebarAppearsTransparent = true
         panel.titleVisibility = .hidden
@@ -221,36 +303,52 @@ private final class ReadingPanel: NSPanel {
         reading.hasShadow = true
         reading.level = .floating
         reading.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        let host = NSHostingView(rootView: StudyView(state: self, compact: true))
+        let host = NSHostingView(rootView: StudyView(state: self, compact: true).playbackPanelStyle())
         host.sizingOptions = []
+        host.wantsLayer = true
         reading.contentView = host
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        onboarding = UserDefaults.standard.string(forKey: "provider") == nil && UserDefaults.standard.dictionary(forKey: "modelCache") == nil && UserDefaults.standard.string(forKey: "model") == nil
+        settings = onboarding
+        #if !LINELENS_TOOLS
+        _ = updates
+        #endif
+        if CommandLine.arguments.contains("--check-maimemo") { showingNotebook = true }
+        _ = maiMemo
+        installMenu()
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        let menu = NSMenu()
+        menu.addItem(withTitle: "打开 LineLens", action: #selector(openStudy), keyEquivalent: "")
+        #if !LINELENS_TOOLS
+        menu.addItem(withTitle: "检查更新…", action: #selector(checkUpdates), keyEquivalent: "").target = self
+        #endif
+        menu.addItem(withTitle: "设置…", action: #selector(openSettings), keyEquivalent: "")
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "退出 LineLens", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        item.menu = menu
+        updateIcon()
+        setupPanels()
         var event = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
             var key = EventHotKeyID()
             guard GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &key) == noErr else { return OSStatus(eventNotHandledErr) }
+            guard key.signature == 0x4C4E4C53 else { return OSStatus(eventNotHandledErr) }
             let id = key.id
             Task { @MainActor in
                 guard let controller = NSApp.delegate as? Controller else { return }
-                switch id {
-                case 1: controller.readLine()
-                case 2: controller.toggleTracking()
+                switch VideoAction(rawValue: Int(id)) {
+                case .read: controller.readLine()
+                case .follow: controller.toggleTracking()
                 default: break
                 }
             }
             return noErr
         }, 1, &event, nil, nil)
-        let shortcuts = [(kVK_ANSI_L, optionKey | cmdKey, "⌥⌘L"),
-                         (kVK_ANSI_K, optionKey | cmdKey, "⌥⌘K")]
-        for (index, shortcut) in shortcuts.enumerated() {
-            let (key, modifiers, label) = shortcut
-            var ref: EventHotKeyRef?
-            let id = EventHotKeyID(signature: 0x4C4E4C53, id: UInt32(index + 1))
-            if RegisterEventHotKey(UInt32(key), UInt32(modifiers), id, GetApplicationEventTarget(), 0, &ref) == noErr, let ref {
-                registered.append(ref)
-            } else { shortcutError += "快捷键 \(label) 已被占用。" }
-        }
+        registerShortcuts()
         show()
-        if !onboarding {
+        if !onboarding && !CommandLine.arguments.contains("--check-maimemo") {
             let active = service
             Task { _ = try? await active.models(key: Secrets.read(active.account)) }
         }
@@ -267,6 +365,7 @@ private final class ReadingPanel: NSPanel {
         #endif
         menu.addItem(withTitle: "设置…", action: #selector(openSettings), keyEquivalent: ",")
         menu.addItem(.separator())
+        menu.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         menu.addItem(withTitle: "隐藏 LineLens", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         menu.addItem(withTitle: "退出 LineLens", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         application.submenu = menu
@@ -277,19 +376,67 @@ private final class ReadingPanel: NSPanel {
         main.addItem(withTitle: "编辑", action: nil, keyEquivalent: "").submenu = edit
         NSApp.mainMenu = main
     }
-    @objc func openStudy() { settings = false; show() }
-    @objc func openSettings() { settings = true; show() }
+    @objc func openStudy() { showingNotebook = false; settings = false; show() }
+    @objc func openSettings() { showingNotebook = false; settings = true; show() }
     func updateIcon() {
         item.isVisible = menuVisible || tracking
         NSApp.dockTile.badgeLabel = tracking ? "ON" : nil
         item.button?.image = NSImage(systemSymbolName: tracking ? "captions.bubble.fill" : "captions.bubble", accessibilityDescription: "LineLens")
         item.button?.title = tracking ? " ON" : ""
-        item.button?.toolTip = tracking ? "正在跟看字幕 · ⌥⌘K 停止" : "LineLens · ⌥⌘L 精读"
+        item.button?.toolTip = tracking ? "正在跟看字幕 · \(shortcut(.follow).label) 停止" : "LineLens · \(shortcut(.read).label) 精读"
     }
+    private func minimizeStudy() {
+        let screen = panel.screen ?? NSScreen.main
+        panel.orderOut(nil)
+        standbyClosed = false
+        updateStandby(on: screen)
+        returnToVideo()
+    }
+
+    func updateStandby(on screen: NSScreen?) {
+        guard !standbyClosed, !follow.isPresented, !reading.isVisible, !panel.isVisible else {
+            standby?.orderOut(nil)
+            return
+        }
+        if standby == nil {
+            let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 266, height: 44),
+                                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            window.title = "LineLens · 快捷操作"
+            window.isReleasedWhenClosed = false
+            window.hidesOnDeactivate = false
+            window.isMovableByWindowBackground = true
+            window.level = .floating
+            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            window.hasShadow = true
+            window.contentView = StandbyHost(rootView: StandbyView(state: self))
+            if let bounds = screen?.visibleFrame {
+                window.setFrameTopLeftPoint(NSPoint(x: bounds.maxX - window.frame.width - 20, y: bounds.maxY - 24))
+            }
+            standby = window
+        }
+        guard let standby else { return }
+        standby.canHide = false
+        standby.orderFrontRegardless()
+    }
+
+    func hideStandby() {
+        standbyClosed = true
+        standby?.orderOut(nil)
+    }
+
     private func presentReading() {
         if let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() { previousApp = app }
         panel.orderOut(nil)
-        if !reading.isVisible {
+        let origin = standby?.isVisible == true ? standby?.frame : nil
+        let originScreen = standby?.screen
+        standby?.orderOut(nil)
+        if let origin, let screen = originScreen {
+            let bounds = screen.visibleFrame.insetBy(dx: 10, dy: 10)
+            let left = min(bounds.maxX - reading.frame.width, max(bounds.minX, origin.midX - reading.frame.width / 2))
+            reading.setFrameTopLeftPoint(NSPoint(x: left, y: min(bounds.maxY, origin.maxY)))
+        } else if !reading.isVisible {
             let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
             if let bounds = screen?.visibleFrame {
                 reading.setFrameTopLeftPoint(NSPoint(x: bounds.maxX - 396, y: bounds.maxY - 24))
@@ -299,6 +446,19 @@ private final class ReadingPanel: NSPanel {
         NSApp.activate(ignoringOtherApps: true)
         reading.makeKeyAndOrderFront(nil)
         follow.avoidOverlap(with: reading)
+        if let origin, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+           let layer = reading.contentView?.layer {
+            // Animate the presentation layer only. Content measurement uses the final size.
+            let frame = reading.frame
+            let dy = (origin.midY - frame.midY) * (layer.isGeometryFlipped ? -1 : 1)
+            let offset = CATransform3DMakeTranslation(origin.midX - frame.midX, dy, 0)
+            let expand = CABasicAnimation(keyPath: "transform")
+            expand.fromValue = CATransform3DScale(offset, origin.width / frame.width, origin.height / frame.height, 1)
+            expand.toValue = CATransform3DIdentity
+            expand.duration = 0.18
+            expand.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            layer.add(expand, forKey: "expandReading")
+        }
     }
     static func readingHeight(required: CGFloat, available: CGFloat) -> CGFloat {
         min(ceil(max(260, required)), floor(available * 0.78), 760)
@@ -316,6 +476,7 @@ private final class ReadingPanel: NSPanel {
         follow.avoidOverlap(with: reading)
     }
     @objc func show() {
+        standby?.orderOut(nil)
         reading.orderOut(nil)
         if let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() { previousApp = app }
         NSApp.activate(ignoringOtherApps: true)
@@ -323,13 +484,18 @@ private final class ReadingPanel: NSPanel {
         panel.makeKeyAndOrderFront(nil)
         follow.avoidOverlap(with: panel)
     }
+    private func returnToVideo() {
+        if previousApp?.activate(options: []) != true { NSApp.deactivate() }
+    }
     func dismiss() {
+        let screen = reading.isVisible ? reading.screen : panel.screen
         if reading.isVisible {
             cancel()
             reading.orderOut(nil)
         }
         panel.orderOut(nil)
-        previousApp?.activate(options: [])
+        updateStandby(on: screen ?? NSScreen.main)
+        returnToVideo()
     }
     func frontPID() -> pid_t? {
         guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier, pid != getpid() else {
@@ -337,11 +503,31 @@ private final class ReadingPanel: NSPanel {
         }
         return pid
     }
+    func applicationDidBecomeActive(_ notification: Notification) {
+        panel?.level = .floating
+    }
+
+    func openScreenPermissions() {
+        // Let System Settings cover the normally floating main window.
+        panel.level = .normal
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"),
+              NSWorkspace.shared.open(url) else {
+            panel.level = .floating
+            notice = "请打开系统设置 → 隐私与安全性 → 屏幕与系统音频录制，开启 LineLens 后退出并重新打开。"
+            return
+        }
+    }
+
+    func revealApplication() {
+        panel.level = .normal
+        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+    }
+
     private func captureMessage(_ error: Error) -> String {
         let code = error as NSError
         accessDenied = code.domain == SCStreamErrorDomain && code.code == SCStreamError.Code.userDeclined.rawValue
         if accessDenied {
-            return "系统拒绝了当前版本的屏幕访问。若开关已打开，请在系统设置中选中 LineLens，点减号移除，再用加号添加当前应用，然后退出并重新打开。"
+            return "请在系统设置的「屏幕与系统音频录制」中开启 LineLens，然后退出并重新打开。"
         }
         return error.localizedDescription
     }
@@ -353,7 +539,7 @@ private final class ReadingPanel: NSPanel {
         do {
             _ = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
             accessDenied = false
-            notice = "屏幕录制权限已开启，请回到视频窗口按 ⌥⌘L。"
+            notice = "屏幕录制权限已开启，请回到视频窗口按 \(shortcut(.read).label)。"
         } catch {
             notice = captureMessage(error)
         }
@@ -402,6 +588,7 @@ private final class ReadingPanel: NSPanel {
         }
     }
     func study(_ caption: Caption) {
+        showingNotebook = false
         settings = false
         line = caption.text
         selected = caption
@@ -441,6 +628,7 @@ private final class ReadingPanel: NSPanel {
     func readLine() {
         guard let pid = frontPID() else { return }
         cancel()
+        showingNotebook = false
         settings = false
         beginTiming("截图精读")
         activity = "正在识别英文字幕…"
@@ -541,6 +729,10 @@ private final class ReadingPanel: NSPanel {
                     sentenceAnswer = result
                     needsRetry = card == nil
                 }
+            }
+            if !needsRetry, var entry = currentEntry {
+                entry.pending = false
+                notebook.complete(entry)
             }
             progress("结果就绪", nil)
         } catch {

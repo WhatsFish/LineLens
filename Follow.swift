@@ -55,6 +55,13 @@ struct ReviewItem: Identifiable {
     let point: StudyPoint
     let caption: Caption
     var id: String { point.key }
+
+    var entry: NotebookEntry {
+        let topic = LearningCard.Topic(kind: point.kind.rawValue, expression: point.quote, meaning: point.meaning)
+        return NotebookEntry(kind: topic.kind, expression: topic.bookmarkExpression(in: caption.text),
+                             meaning: point.meaning, sentence: caption.text, translation: "", sections: [],
+                             pending: true, originalWord: point.kind == .word ? point.quote : nil)
+    }
 }
 
 
@@ -195,6 +202,7 @@ enum FollowError: Error { case closed, changed, hidden }
     @Published private(set) var current: UUID?
     @Published private(set) var status = ""
     @Published var expanded = true
+    static let extractionKey = "followAIExtraction"
     @Published private(set) var extracting = false
     @Published private(set) var usedExtraction = false
     @Published private(set) var extractionError = ""
@@ -207,10 +215,12 @@ enum FollowError: Error { case closed, changed, hidden }
     var live: Bool { source != nil }
     var latest: Caption? { current == nil ? nil : lines.last }
 
+    var isPresented: Bool { overlay?.isVisible == true }
+
     func present(controller: Controller) {
         self.controller = controller
         if overlay == nil {
-            let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 204),
+            let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 170),
                                  styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             window.title = "LineLens · 字幕跟看"
             window.isReleasedWhenClosed = false
@@ -222,18 +232,21 @@ enum FollowError: Error { case closed, changed, hidden }
             window.isOpaque = false
             window.backgroundColor = .clear
             window.hasShadow = true
-            window.contentView = NSHostingView(rootView: FollowView(session: self))
+            window.contentView = NSHostingView(rootView: FollowView(session: self, book: controller.notebook).playbackPanelStyle())
             let frame = NSScreen.main?.visibleFrame ?? .zero
             window.setFrameTopLeftPoint(NSPoint(x: frame.maxX - 380, y: frame.maxY - 24))
             overlay = window
         }
         resize()
         overlay?.orderFrontRegardless()
+        controller.updateStandby(on: overlay?.screen)
     }
     func resize() {
         guard let window = overlay, let screen = window.screen ?? NSScreen.main else { return }
         let bounds = screen.visibleFrame.insetBy(dx: 8, dy: 8)
-        let height = min(bounds.height, expanded ? (live ? 412 : 480) : (live ? 204 : 108))
+        let showsMessage = !extractionError.isEmpty || (!live && extracting)
+        let compactHeight: CGFloat = (live ? 170 : 108) + (showsMessage ? 30 : 0)
+        let height = min(bounds.height, expanded ? (live ? 412 : 480) : compactHeight)
         let top = min(bounds.maxY, max(bounds.minY + height, window.frame.maxY))
         let left = min(bounds.maxX - 360, max(bounds.minX, window.frame.minX))
         window.setFrame(NSRect(x: left, y: top - height, width: 360, height: height), display: true)
@@ -249,13 +262,17 @@ enum FollowError: Error { case closed, changed, hidden }
         let detailX = right ? x - detail.frame.width - 12 : window.frame.maxX + 12
         detail.setFrameOrigin(NSPoint(x: detailX, y: detail.frame.minY))
     }
-    func hide() { overlay?.orderOut(nil) }
+    func hide() {
+        let screen = overlay?.screen
+        overlay?.orderOut(nil)
+        controller?.updateStandby(on: screen ?? NSScreen.main)
+    }
     func start(_ target: VideoSource, controller: Controller) {
         monitor?.cancel()
-        setExtraction(false)
         current = nil; usedExtraction = false; showReview = false
         stream = CaptionStream()
         lines = []; expanded = true; source = target
+        setExtraction(UserDefaults.standard.object(forKey: Self.extractionKey) as? Bool ?? true)
         status = "正在识别字幕…"
         present(controller: controller)
         controller.updateIcon()
@@ -322,6 +339,10 @@ enum FollowError: Error { case closed, changed, hidden }
         if !update.sentences.isEmpty { processPending() }
     }
     func explain(_ caption: Caption) { controller?.study(caption) }
+    func chooseExtraction(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: Self.extractionKey)
+        setExtraction(enabled)
+    }
     func setExtraction(_ enabled: Bool) {
         worker?.cancel(); worker = nil
         extracting = enabled && live
@@ -410,8 +431,33 @@ enum FollowError: Error { case closed, changed, hidden }
     }
 }
 
+private struct CaptionCursor: NSViewRepresentable {
+    final class CursorView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func resetCursorRects() {
+            addCursorRect(visibleRect, cursor: .pointingHand)
+        }
+    }
+    func makeNSView(context: Context) -> CursorView { CursorView() }
+    func updateNSView(_ view: CursorView, context: Context) {}
+}
+
+private struct CaptionStyle: ButtonStyle {
+    @State private var hovering = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Color.white.opacity(configuration.isPressed ? 0.14 : hovering ? 0.08 : 0),
+                        in: RoundedRectangle(cornerRadius: 6))
+            .overlay(CaptionCursor().allowsHitTesting(false))
+            .onHover { hovering = $0 }
+            .accessibilityHint("点击精读这句字幕")
+    }
+}
+
 struct FollowView: View {
     @ObservedObject var session: FollowSession
+    let book: Notebook
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private func highlighted(_ caption: Caption) -> Text {
         var text = AttributedString(caption.text)
@@ -438,11 +484,17 @@ struct FollowView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 7) {
                 Circle().fill(session.live ? (session.latest == nil ? Color.orange : Color.mint) : .secondary).frame(width: 8, height: 8)
-                Text(session.status).font(.headline).lineLimit(1)
+                Text(session.status).font(.headline).lineLimit(1).layoutPriority(1)
                 if let source = session.source { Text(source.name).foregroundStyle(.secondary).lineLimit(1).help(source.label) }
                 Spacer()
                 if session.live {
-                    Button("停止") { session.stop() }.buttonStyle(.bordered)
+                    Toggle(isOn: Binding(get: { session.extracting }, set: session.chooseExtraction)) {
+                        Label("AI 提取", systemImage: "sparkles").font(.caption.weight(.medium))
+                    }
+                    .toggleStyle(.button).controlSize(.small).fixedSize()
+                    .foregroundStyle(session.extracting ? Color.mint : .secondary)
+                    .help("自动将字幕发送给所选模型，提取学习重点，会消耗模型额度。")
+                    Button("停止") { session.stop() }.buttonStyle(.bordered).fixedSize()
                 } else {
                     Button("收起") { session.hide() }
                 }
@@ -452,25 +504,17 @@ struct FollowView: View {
                     if let caption = session.latest {
                         Button { session.explain(caption) } label: {
                             highlighted(caption).font(.system(size: 16, weight: .medium)).lineLimit(3).truncationMode(.head)
-                                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                        }.help(caption.text).id(caption.id)
+                                .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading).contentShape(Rectangle())
+                        }.buttonStyle(CaptionStyle()).help(caption.text).id(caption.id)
                         .transition(.asymmetric(insertion: .offset(y: 18).combined(with: .opacity),
                                                 removal: .offset(y: -24).combined(with: .opacity)))
                     } else { Text("等待画面中的英文字幕").foregroundStyle(.secondary) }
                 }
                 .frame(height: 64).clipped()
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.32), value: session.current)
-                HStack {
-                    Toggle("AI 学习提取", isOn: Binding(get: { session.extracting }, set: session.setExtraction)).toggleStyle(.switch)
-                    Spacer()
-                    Text(session.extracting ? "下划线为预标，彩色粗体为已确认" : "开启后调用模型，消耗额度").foregroundStyle(.secondary)
-                }.font(.caption).controlSize(.small)
             }
             HStack {
-                if session.live {
-                    Button("精读当前句") { if let line = session.latest { session.explain(line) } }
-                        .buttonStyle(.borderedProminent).disabled(session.latest == nil)
-                } else if !items.isEmpty {
+                if !session.live && !items.isEmpty {
                     Button("复制小结") { session.copyReview() }.buttonStyle(.bordered)
                 }
                 Spacer()
@@ -508,14 +552,17 @@ struct FollowView: View {
                                 if !group.isEmpty {
                                     Text("\(kind.rawValue) · \(group.count)").font(.headline).foregroundStyle(kind.color).padding(.top, 10)
                                     ForEach(group) { item in
-                                        Button { session.explain(item.caption) } label: {
-                                            VStack(alignment: .leading, spacing: 5) {
-                                                Text(item.point.quote).font(.system(size: 15, weight: .semibold))
-                                                Text(item.point.meaning)
-                                                highlighted(item.caption).font(.caption).foregroundStyle(.secondary)
-                                            }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                                                .padding(.vertical, 10).contentShape(Rectangle())
-                                        }
+                                        HStack(alignment: .top, spacing: 6) {
+                                            Button { session.explain(item.caption) } label: {
+                                                VStack(alignment: .leading, spacing: 5) {
+                                                    Text(item.point.quote).font(.system(size: 15, weight: .semibold))
+                                                    Text(LearningCard.formatted(item.point.meaning))
+                                                    highlighted(item.caption).font(.caption).foregroundStyle(.secondary)
+                                                }.fixedSize(horizontal: false, vertical: true)
+                                                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                                            }.buttonStyle(CaptionStyle())
+                                            BookmarkButton(book: book, entry: item.entry, original: item.point.quote)
+                                        }.padding(.vertical, 10)
                                         Divider()
                                     }
                                 }
@@ -531,7 +578,7 @@ struct FollowView: View {
                                         highlighted(caption).fixedSize(horizontal: false, vertical: true)
                                         Spacer()
                                     }.padding(.vertical, 9).contentShape(Rectangle())
-                                }
+                                }.buttonStyle(CaptionStyle())
                                 Divider()
                             }
                         }
@@ -539,8 +586,8 @@ struct FollowView: View {
                 }.id(session.showReview).frame(maxHeight: .infinity)
             }
         }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .buttonStyle(.plain).tint(.teal).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(.white.opacity(0.15)))
-        .environment(\.colorScheme, .dark)
+        .buttonStyle(.plain)
+        .onChange(of: session.extractionError) { session.resize() }
+        .onChange(of: session.extracting) { session.resize() }
     }
 }

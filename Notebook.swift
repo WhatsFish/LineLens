@@ -1,0 +1,290 @@
+import SwiftUI
+import SQLite3
+import NaturalLanguage
+
+extension LearningCard.Topic {
+    var bookmarkExpression: String { bookmarkExpression(in: expression) }
+
+    func bookmarkExpression(in sentence: String) -> String {
+        if kind == "词汇" { return Self.headword(label, in: sentence) }
+        guard kind == "短语" || kind == "搭配" else { return label }
+        let words = label.lowercased().split(separator: " ")
+        guard words.count >= 2, words[0].allSatisfy(\.isLetter) else { return label }
+        let particles = "up down in out on off over through into to at with for away back after around across along from about of".split(separator: " ")
+        let hasObject = words.count >= 3 && ["a", "an", "the"].contains(words[1])
+        guard particles.contains(words[1]) || hasObject || words.last == "of" else { return label }
+        // Some participles and fixed expressions change meaning when lemmatized.
+        let fixed = "used interested fed based supposed related known born tired according".split(separator: " ")
+        guard !fixed.contains(words[0]) else { return label }
+
+        let prefix = "They "
+        let text = prefix + words.joined(separator: " ") + " something."
+        let tagger = NLTagger(tagSchemes: [.lexicalClass, .lemma])
+        tagger.string = text
+        tagger.setLanguage(.english, range: text.startIndex..<text.endIndex)
+        let start = text.index(text.startIndex, offsetBy: prefix.count)
+        guard tagger.tag(at: start, unit: .word, scheme: .lexicalClass).0 == .verb,
+              let verb = tagger.tag(at: start, unit: .word, scheme: .lemma).0?.rawValue,
+              !verb.isEmpty, verb.allSatisfy(\.isLetter), verb != words[0] else { return label }
+        return verb + label.dropFirst(words[0].count)
+    }
+
+    // Tag the original sentence so “lives” can be either live or life.
+    private static func headword(_ word: String, in sentence: String) -> String {
+        guard word.wholeMatch(of: #/[a-zA-Z]+/#) != nil,
+              word != word.uppercased(),
+              !["news", "logistics", "physics", "politics", "economics", "series", "species", "goods", "clothes", "scissors", "trousers"].contains(word.lowercased()),
+              let range = sentence.range(of: "\\b" + word + "\\b", options: [.regularExpression, .caseInsensitive]) else { return word }
+        let tagger = NLTagger(tagSchemes: [.lexicalClass, .lemma, .nameType])
+        tagger.string = sentence
+        tagger.setLanguage(.english, range: sentence.startIndex..<sentence.endIndex)
+        let start = range.lowerBound
+        let (role, token) = tagger.tag(at: start, unit: .word, scheme: .lexicalClass)
+        guard token == range, role == .noun || role == .verb else { return word }
+        if sentence[start].isUppercase {
+            let name = tagger.tag(at: start, unit: .word, scheme: .nameType).0
+            if name == .personalName || name == .placeName || name == .organizationName { return word }
+        }
+        guard let lemma = tagger.tag(at: start, unit: .word, scheme: .lemma).0?.rawValue,
+              !lemma.isEmpty, lemma.allSatisfy(\.isLetter) else { return word }
+        return lemma.lowercased()
+    }
+}
+
+struct NotebookEntry: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var created = Date()
+    var kind: String
+    var expression: String
+    var meaning: String
+    var sentence: String
+    var translation: String
+    var sections: [LearningCard.Section]
+    var note = ""
+    var pending = false
+    var originalWord: String?
+
+    var term: String { expression.lowercased() }
+    var key: [String] { [kind, term, sentence] }
+    var eligible: Bool { ["词汇", "短语", "搭配"].contains(kind) }
+    var details: String { sections.flatMap { [$0.title] + $0.rows }.joined(separator: "\n") }
+    func matches(_ query: String) -> Bool {
+        query.isEmpty || [expression, meaning, sentence, translation, note].contains { $0.localizedCaseInsensitiveContains(query) }
+    }
+    func validate() throws {
+        guard !expression.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !expression.contains(where: { $0.isNewline || $0 == "\t" }), !expression.hasPrefix("#") else {
+            throw Issue("请填写单行表达和原句，表达不能以 # 开头。")
+        }
+    }
+}
+
+struct NotebookData: Codable, Equatable {
+    var version = 1
+    var entries: [NotebookEntry] = []
+    var imported: Set<String> = []
+
+    // Leave confirmed spellings and explicit edits alone. Keep both notes
+    // if a legacy pair would acquire the same key after normalization.
+    mutating func resolveLegacyWords(confirmed: Set<String>) {
+        var keys = Set(entries.map(\.key))
+        for index in entries.indices {
+            var item = entries[index]
+            guard item.kind == "词汇", item.originalWord == nil, !confirmed.contains(item.term) else { continue }
+            let topic = LearningCard.Topic(kind: item.kind, expression: item.expression, meaning: item.meaning)
+            item.originalWord = item.expression
+            item.expression = topic.bookmarkExpression(in: item.sentence)
+            if item.key == entries[index].key || keys.insert(item.key).inserted { entries[index] = item }
+        }
+    }
+
+    func terms(_ items: [NotebookEntry], newOnly: Bool) -> [String] {
+        var seen = newOnly ? imported : []
+        return items.compactMap { item in
+            guard item.eligible, seen.insert(item.term).inserted else { return nil }
+            return item.expression
+        }
+    }
+}
+
+// Keep individual entries and the confirmed MaiMemo vocabulary in separate tables.
+@MainActor final class Notebook: ObservableObject {
+    @Published private(set) var data = NotebookData()
+    @Published var error: String?
+    var entries: [NotebookEntry] { data.entries }
+    private var db: OpaquePointer?
+    private let encoder = JSONEncoder()
+    private let decoder = JSONDecoder()
+    private var revision: Int32 = 0
+
+    init(url: URL = URL.applicationSupportDirectory.appending(path: "LineLens/Notebook.sqlite")) {
+        encoder.dateEncodingStrategy = .iso8601
+        decoder.dateDecodingStrategy = .iso8601
+        do {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            guard sqlite3_open(url.path, &db) == SQLITE_OK else { throw databaseError }
+            sqlite3_busy_timeout(db, 500)
+            try execute("CREATE TABLE IF NOT EXISTS entries_v1 (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+            try execute("CREATE TABLE IF NOT EXISTS maimemo (term TEXT PRIMARY KEY)")
+            try reload()
+        } catch {
+            self.error = error.localizedDescription
+            sqlite3_close(db)
+            db = nil
+        }
+    }
+    deinit { sqlite3_close(db) }
+
+    private var databaseError: Issue { Issue("单词本读写失败，" + String(cString: sqlite3_errmsg(db))) }
+    private func execute(_ sql: String, _ values: [String] = [], row: ((String) throws -> Void)? = nil) throws {
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { throw databaseError }
+        defer { sqlite3_finalize(statement) }
+        for (index, value) in values.enumerated() {
+            let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+            guard sqlite3_bind_text(statement, Int32(index + 1), value, -1, transient) == SQLITE_OK else { throw databaseError }
+        }
+        while true {
+            let status = sqlite3_step(statement)
+            if status == SQLITE_DONE { return }
+            guard status == SQLITE_ROW, let text = sqlite3_column_text(statement, 0) else { throw databaseError }
+            try row?(String(cString: text))
+        }
+    }
+    private func reload() throws {
+        var snapshot = NotebookData()
+        try execute("PRAGMA data_version") { self.revision = Int32($0) ?? 0 }
+        try execute("SELECT payload FROM entries_v1 ORDER BY rowid DESC") { value in
+            snapshot.entries.append(try self.decoder.decode(NotebookEntry.self, from: Data(value.utf8)))
+        }
+        snapshot.entries.sort { $0.created > $1.created }
+        try execute("SELECT term FROM maimemo") { snapshot.imported.insert($0) }
+        snapshot.resolveLegacyWords(confirmed: snapshot.imported)
+        data = snapshot
+    }
+    @discardableResult func perform(_ operation: () throws -> Void) -> Bool {
+        do {
+            try operation()
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+    private func change(_ edit: (inout NotebookData) throws -> Void) throws {
+        guard db != nil else { throw Issue("无法打开单词本，请检查本地存储后重启。") }
+        var next = data
+        try edit(&next)
+        try execute("BEGIN IMMEDIATE")
+        do {
+            var current: Int32 = 0
+            try execute("PRAGMA data_version") { current = Int32($0) ?? 0 }
+            if current != revision {
+                try reload()
+                throw Issue("单词本已在其他窗口更新，已重新载入，请重试。")
+            }
+            let old = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
+            for id in Set(old.keys).subtracting(next.entries.map(\.id)) {
+                try execute("DELETE FROM entries_v1 WHERE id=?", [id.uuidString])
+            }
+            for entry in next.entries where old[entry.id] != entry {
+                try entry.validate()
+                let value = String(decoding: try encoder.encode(entry), as: UTF8.self)
+                try execute("INSERT OR REPLACE INTO entries_v1 VALUES (?,?)", [entry.id.uuidString, value])
+            }
+            for term in next.imported.subtracting(data.imported) {
+                try execute("INSERT INTO maimemo VALUES (?)", [term])
+            }
+            for term in data.imported.subtracting(next.imported) {
+                try execute("DELETE FROM maimemo WHERE term=?", [term])
+            }
+            try execute("COMMIT")
+            data = next
+        } catch {
+            try? execute("ROLLBACK")
+            throw error
+        }
+    }
+    func save(_ item: NotebookEntry) throws {
+        var item = item
+        if item.kind == "词汇", let old = entries.first(where: { $0.id == item.id }), old.expression != item.expression {
+            item.originalWord = old.originalWord ?? old.expression
+        }
+        guard !entries.contains(where: { $0.key == item.key && $0.id != item.id }) else { throw Issue("这个原句中已经收藏过该表达。") }
+        try change { snapshot in
+            if let index = snapshot.entries.firstIndex(where: { $0.id == item.id }) {
+                snapshot.entries[index] = item
+            } else {
+                snapshot.entries.insert(item, at: 0)
+            }
+        }
+    }
+    func remove(_ ids: Set<UUID>) throws {
+        try change { $0.entries.removeAll { ids.contains($0.id) } }
+    }
+    func clearSyncState() throws {
+        try change { $0.imported.removeAll() }
+    }
+    func reconcile(_ terms: [String], confirmed: [String]) throws {
+        try change {
+            $0.imported.subtract(terms)
+            $0.imported.formUnion(confirmed.map { $0.lowercased() })
+        }
+    }
+    func markSynced(_ terms: [String]) throws {
+        try change { $0.imported.formUnion(terms.map { $0.lowercased() }) }
+    }
+    func complete(_ item: NotebookEntry) {
+        guard var saved = entries.first(where: { $0.pending && $0.key == item.key }) else { return }
+        saved.sections = item.sections
+        saved.meaning = item.meaning
+        saved.translation = item.translation
+        saved.pending = false
+        perform { try save(saved) }
+    }
+    func backup() throws -> Data {
+        try encoder.encode(NotebookData(entries: entries))
+    }
+    func restore(_ bytes: Data) throws -> Int {
+        var backup = try decoder.decode(NotebookData.self, from: bytes)
+        guard backup.version == 1 else { throw Issue("无法识别这个备份版本。") }
+        var ids = Set(entries.map(\.id))
+        var keys = Set(entries.map(\.key))
+        backup.resolveLegacyWords(confirmed: data.imported)
+        let additions = backup.entries.filter { ids.insert($0.id).inserted && keys.insert($0.key).inserted }
+        try change {
+            $0.entries.append(contentsOf: additions)
+            $0.entries.sort { $0.created > $1.created }
+        }
+        return additions.count
+    }
+}
+
+enum NotebookExport {
+    static func anki(_ entries: [NotebookEntry]) -> String {
+        func html(_ text: String) -> String {
+            text.replacingOccurrences(of: "&", with: "&amp;")
+                .replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;")
+                .replacingOccurrences(of: "\"", with: "&quot;")
+                .replacingOccurrences(of: "\t", with: " ")
+                .components(separatedBy: .newlines).joined(separator: "<br>")
+        }
+        let header = "#separator:Tab\n#html:true\n#tags column:3\n#columns:Front\tBack\tTags\n"
+        return header + entries.map { item in
+            let front = "<b>" + html(item.expression) + "</b><br><br>" + html(item.sentence)
+            let back = [item.meaning, item.translation, item.note, item.details].filter { !$0.isEmpty }.map(html).joined(separator: "<br><br>")
+            return [front, back, "LineLens " + html(item.kind)].joined(separator: "\t")
+        }.joined(separator: "\n") + "\n"
+    }
+    static func csv(_ entries: [NotebookEntry]) -> String {
+        func field(_ value: String) -> String {
+            "\"" + value.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+        }
+        return "\u{feff}类型,表达,释义,台词,翻译,笔记,详解\r\n" + entries.map { item in
+            [item.kind, item.expression, item.meaning, item.sentence, item.translation, item.note, item.details]
+                .map(field).joined(separator: ",")
+        }.joined(separator: "\r\n")
+    }
+}

@@ -9,5 +9,5 @@ case "${1:-test}" in
     *) echo 'Use test or screenshots'; exit 2 ;;
 esac
 swiftc -swift-version 5 -D LINELENS_TOOLS -module-cache-path "${TMPDIR:-/tmp}/LineLensSwiftCache" \
-    App.swift Engine.swift Service.swift Follow.swift Study.swift Settings.swift "$source" -o "$folder/tool"
+    App.swift Engine.swift Service.swift Follow.swift Study.swift Notebook.swift NotebookView.swift MaiMemo.swift Settings.swift "$source" -o "$folder/tool"
 "$folder/tool"
