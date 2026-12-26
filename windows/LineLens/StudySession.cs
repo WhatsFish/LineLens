@@ -52,7 +52,8 @@ internal sealed class StudySession(string source, string previous, ModelSettings
         return new(sentence.Translation, choices, selected, answer.Sections);
     }
 
-    public async Task<bool> LoadAsync(StudyRequest request, CancellationToken token, Action<StudyCard?> changed)
+    public async Task<bool> LoadAsync(StudyRequest request, CancellationToken token, Action<StudyCard?> changed,
+        Action<string>? observeReply = null)
     {
         token.ThrowIfCancellationRequested();
         if (request.Topic != null && sentence?.Topics.Any(t =>
@@ -89,6 +90,7 @@ internal sealed class StudySession(string source, string previous, ModelSettings
             changed(Card);
         }, focus, previous, target);
         token.ThrowIfCancellationRequested();
+        observeReply?.Invoke(answer);
         var parsed = Parse(answer, false);
         if (parsed == null)
         {
