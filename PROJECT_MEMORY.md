@@ -47,6 +47,10 @@ macOS 和 Windows 的开发者及 AI 会话都可以维护本文。打开任务�
 - **macOS · 授权** 临时签名构建替换后，系统开关即使打开，当前程序也可能无法取帧。核对实际运行路径、构建号和签名，再在应用内检测。检查首次安装与升级，分别记录签名、公证和自动更新结果。
 - **Windows · 分发** 从源码运行成功后，还要验证安装环境中的包身份、系统 OCR 语言、捕获和热键。参见 [Windows 打包说明](windows/packaging/README.md)。
 
+## 墨墨账户授权
+
+macOS 和 Windows 共用[官网回调页](docs/oauth/maimemo/index.html)，注册路径为 https://whatsfish.github.io/LineLens/oauth/maimemo/ （含末尾斜杠）。页面清理地址栏后，由用户点击返回 studio.linelens:/oauth/maimemo，传递 state 和 code 或错误。客户端须校验待处理的一次性 state、用 PKCE S256 兑换授权码。申请 offline_access 时按墨墨后台提示加 prompt=consent。分别验证取消、重复回调、重启和跨有效期刷新。0.7.0 仍走个人令牌，网页登录需客户端另行接入。
+
 ## 从哪里继续读代码
 
 | 领域 | macOS | Windows |
