@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LineLens · 看英文视频，读懂每句台词</title>
+  <meta name="description" content="用 LineLens 在视频旁精读英文字幕，回看错过的对白，把喜欢的表达和原句收藏到本地单词本。">
+  <link rel="icon" href="../assets/icon.png">
+  <link rel="stylesheet" href="motion.css">
+  <script>
+    if (new URLSearchParams(location.search).get('layout') === 'studio') {
+      document.documentElement.classList.add('studio');
+    }
+  </script>
+  <script defer src="motion.js"></script>
+</head>
+<body>
+  <header class="wrap">
+    <a class="brand" href="#home"><img src="../assets/icon.png" width="43" height="43" alt="">LineLens</a>
+    <nav aria-label="主导航">
+      <a href="#demo">功能演示</a>
+      <a href="#try">台词试读</a>
+      <a href="#guide">使用指南</a>
+    </nav>
+    <a class="repo" href="https://github.com/WhatsFish/LineLens">GitHub <span aria-hidden="true">↗</span></a>
+  </header>
+  <main>
+    <section id="home" aria-label="LineLens 介绍">
+      <div class="pitch wrap">
+        <h1>看英文视频，<br>读懂<em>每句台词</em>。</h1>
+        <p>跟着视频看英文字幕，点一句就能精读。<br>把喜欢的表达和原句一起收进单词本。</p>
+        <div class="actions">
+          <a class="primary" href="#guide"><span class="download" aria-hidden="true">↓</span>下载 LineLens</a>
+          <a class="tour" href="#demo"><span aria-hidden="true">↓</span>下滑看演示</a>
+        </div>
+      </div>
+      <div class="film" role="group" aria-label="暂停精读动画示例">
+        <img class="shot" src="mist.webp" alt="穿黄雨衣的徒步者停在山间的薄雾中" fetchpriority="high">
+        <div class="subtitles">
+          <div class="question" lang="en" hidden>Should we head back?</div>
+          <div class="reply" lang="en">We’ve come too far to <mark>turn back<span class="gloss" lang="zh-CN">
+            <span><img src="../assets/icon.png" alt="" width="23" height="23">LineLens · 短语</span>
+            <strong lang="en">turn back</strong> 往回走
+            <small>在这里，也有「半途放弃」的意思。</small>
+          </span></mark> now.</div>
+          <p>都走到这儿了，哪能现在回头。</p>
+        </div>
+        <div class="controls">
+          <button class="play" aria-label="播放演示"><span class="triangle"></span></button>
+          <output aria-live="off">0:00</output>
+          <input type="range" min="0" max="10" step="0.1" value="0" aria-label="演示进度（秒）">
+          <span>0:10</span>
+          <button class="cc" aria-pressed="true" aria-label="中文字幕"><span>CC</span></button>
+          <a class="switch" href="?layout=studio" aria-label="切换到留白版"><span></span>留白版</a>
+          <button class="expand" aria-label="放大演示" aria-pressed="false"><span></span></button>
+        </div>
+      </div>
+    </section>
+
+    <section id="demo" aria-label="功能演示">
+      <div class="story wrap">
+        <div class="steps">
+          <h2>从台词到单词本</h2>
+          <button aria-pressed="true" aria-controls="follow">
+            <strong>跟看历史</strong>
+            <span>在 Mac 上按 <kbd>⌥2</kbd> 直接跟看前台视频窗口。点一句历史字幕，回到刚才的对白。</span>
+          </button>
+          <button aria-pressed="false" aria-controls="read">
+            <strong>精读台词</strong>
+            <span>结合前文，看看这句话里的表达是什么意思。暂停视频时，也可以按 <kbd>⌥1</kbd> 直接精读当前句。</span>
+          </button>
+          <button aria-pressed="false" aria-controls="saved">
+            <strong>星标收藏</strong>
+            <span>点一下 ☆，把这个表达连同英文原句、译文和讲解一起收藏。</span>
+          </button>
+          <button aria-pressed="false" aria-controls="notebook">
+            <strong>单词本</strong>
+            <span>看完视频，打开本地单词本。复习一个短语时，还能看到当时说这句话的语境。</span>
+          </button>
+        </div>
+        <div class="stage" data-mode="follow">
+          <img class="mountain" src="summit.webp" loading="lazy" alt="徒步者站在山顶俯瞰湖泊">
+          <img class="valley" src="mist.webp" alt="">
+          <div class="window">
+            <div class="titlebar"><span></span>LineLens</div>
+            <article id="follow">
+              <div class="row">
+                <small>正在跟看</small>
+                <button id="extract" role="switch" aria-checked="true" aria-describedby="extraction">AI 提取</button>
+              </div>
+              <h4 lang="en">We made it!</h4>
+              <h3>历史</h3>
+              <ol lang="en">
+                <li><button>Just a little further.</button></li>
+                <li><button aria-current="true">We’ve come too far to turn back now.</button></li>
+                <li><button>Should we head back?</button></li>
+              </ol>
+            </article>
+            <article id="read" hidden>
+              <p class="quote" lang="en"></p>
+              <h3 class="translation"></h3>
+              <div class="row">
+                <h4 lang="en"></h4>
+                <button data-step="saved" class="star" aria-label="收藏到单词本">☆</button>
+              </div>
+              <p class="meaning"></p>
+              <button class="back" data-step="follow">← 返回历史</button>
+            </article>
+            <article id="saved" hidden>
+              <small role="status">已收藏到本地单词本</small>
+              <div class="row">
+                <h4 lang="en"></h4>
+                <button class="star" aria-label="取消收藏" data-step="read">★</button>
+              </div>
+              <p class="meaning"></p>
+              <p class="quote" lang="en"></p>
+              <button class="book" data-step="notebook">打开单词本 →</button>
+            </article>
+            <article id="notebook" hidden>
+              <small>单词本 · 短语</small>
+              <h4 lang="en"></h4>
+              <p class="meaning"></p>
+              <p class="quote" lang="en"></p>
+              <p class="translation"></p>
+              <button class="back" data-step="follow">← 再选一句</button>
+            </article>
+          </div>
+          <div class="dialogue" lang="en">We made it!</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="try">
+      <div class="wrap">
+        <h2>点一下，读懂这句台词</h2>
+        <div class="sentence" lang="en">We’ve <button aria-pressed="false" aria-controls="come">come</button> <button aria-pressed="false" aria-controls="too">too far to</button> <button aria-pressed="true" aria-controls="turn">turn back</button> now.</div>
+        <p>都走到这儿了，哪能现在回头。</p>
+        <div class="answers" aria-live="polite">
+          <article id="come" hidden>
+            <h3>come <small>动词</small></h3>
+            <p>这里指「一路走来」。We’ve come 是 We have come 的缩写，强调到现在已经走过的路。</p>
+            <blockquote lang="en">Look how far we’ve come.</blockquote>
+            <p>看看我们都走了多远。</p>
+          </article>
+          <article id="too" hidden>
+            <h3>too … to … <small>句式</small></h3>
+            <p>太……以至于不能……。说话人觉得已经走得太远，再回头就太可惜了。</p>
+            <blockquote lang="en">It’s too dark to see the trail.</blockquote>
+            <p>天太黑，看不清山路了。</p>
+          </article>
+          <article id="turn">
+            <h3>turn back <small>短语</small></h3>
+            <p>指掉头往回走。两人还在犹豫要不要继续，这里的「回头」也有半途放弃的意思。</p>
+            <blockquote lang="en">We had to turn back because of the fog.</blockquote>
+            <p>雾太大，我们只好原路返回。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="guide" class="wrap">
+      <div>
+        <h2>LineLens 0.7.0</h2>
+        <a class="primary" href="https://github.com/WhatsFish/LineLens/releases/download/v0.7.0/LineLens-0.7.0-arm64.dmg"><span class="download" aria-hidden="true">↓</span>下载 Mac 预览版</a>
+        <p>Apple 芯片 · macOS 14+ · DMG · <a href="https://github.com/WhatsFish/LineLens/releases/tag/v0.7.0">发布说明 ↗</a></p>
+        <a class="primary" href="https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.0/LineLens-0.7.0-trial-win-x64.zip"><span class="download" aria-hidden="true">↓</span>下载 Windows x64 预览版</a>
+        <p>Windows 11 22H2+ · ZIP · <a href="https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.7.0">发布说明 ↗</a></p>
+      </div>
+      <div>
+        <details open><summary>如何开始跟看或精读？</summary><p>打开英文字幕，把视频窗口放到前台。Mac 按 <kbd>⌥2</kbd> 直接跟看，暂停后按 <kbd>⌥1</kbd> 精读。Windows 默认用 <kbd>Alt+2</kbd> 跟看、<kbd>Alt+1</kbd> 精读。</p><p id="extraction">「AI 提取」默认开启。连接模型后，跟看会分批发送字幕以提取重点，可能产生费用。可在选窗或跟看时关闭，应用会记住选择。</p></details>
+        <details><summary>如何在 Windows 上安装？</summary><p>对 ZIP 选择「全部解压」，保留整个文件夹，双击 LineLens.cmd。预览包自带 .NET，未签名。识别字幕需要英语（美国）OCR，如系统识别不可用，也可以粘贴台词。<a href="https://github.com/WhatsFish/LineLens/blob/main/windows/README.md">查看 Windows 指南 ↗</a></p></details>
+        <details><summary>如何在 Mac 上安装？</summary><p>下载 DMG 后，把 LineLens 拖到「应用程序」。预览版尚未通过 Apple 公证，macOS 可能阻止打开。请在系统设置中允许 LineLens 录制屏幕，以便读取视频字幕。</p></details>
+        <details><summary>怎么连接 AI？</summary><p>打开设置，选择 OpenAI、DeepSeek、本机 Magpie 或自定义兼容接口。按需填写自己的 API Key，选择模型，测试后保存。模型服务可能按使用量收费。</p></details>
+        <details><summary>哪些内容会发给模型？</summary><p>截图与文字识别在本机完成。关闭「AI 提取」后，跟看只在本地识别字幕。主动精读或查词时，原句、所选单词和最多八句前文会发给所选模型。</p></details>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="#home"><img src="../assets/icon.png" alt="" width="32" height="32">LineLens</a>
+    <a href="https://github.com/WhatsFish/LineLens/blob/main/CHANGELOG.md">更新记录</a>
+    <a href="https://github.com/WhatsFish/LineLens/issues/new/choose">反馈问题</a>
+    <span>摄影 <a href="https://unsplash.com/photos/woman-in-yellow-hoodie-standing-in-the-middle-of-a-field-during-daytime-xWhDS-SNpG4">austin kim</a> · <a href="https://unsplash.com/photos/a-person-standing-on-top-of-a-mountain-with-a-lake-in-the-background-p8HrifrAaTQ">Дмитрий Лебедев</a> / Unsplash</span>
+  </footer>
+</body>
+</html>
