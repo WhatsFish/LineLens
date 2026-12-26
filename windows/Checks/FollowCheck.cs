@@ -868,7 +868,7 @@ internal static class FollowCheck
         mock.StudyReply = (input, _) => Task.FromResult(input switch
         {
             { Focus: "train" } => """{"meaning":"列车","usage":"这里指交通工具。"}""",
-            { Expression: "Take the train" } => "本句用法｜乘火车。\n关键结构｜take + 交通工具",
+            { Expression: "Take the train" } => "本句用法｜这里指搭乘火车出行。\n关键结构｜take + 交通工具\n例句｜Take the bus. 坐公交车。",
             _ => "乘火车去九号站台。\n词汇｜platform｜站台\n搭配｜Take the train｜乘火车\n本句用法｜这里指车站的站台。"
         });
         try

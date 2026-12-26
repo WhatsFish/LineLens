@@ -19,6 +19,11 @@ internal static class Program
         CardCheck.CheckRules();
         LearningCheck.CheckRules();
         StudyCheck.CheckAddresses();
+        if (args is ["--study-replay", var input])
+        {
+            StudyEvaluation.Replay(input);
+            return 0;
+        }
         if (args is ["--study-eval", var output])
         {
             StudyEvaluation.RunAsync(output).GetAwaiter().GetResult();

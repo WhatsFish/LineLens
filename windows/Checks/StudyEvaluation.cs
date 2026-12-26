@@ -27,7 +27,42 @@ internal static class StudyEvaluation
         new("She made partner.", ["made partner"], "She has been arguing cases at the law firm for years.")
     ];
 
-    private static readonly Regex Topic = new(@"^(?:词汇|短语|搭配|句式|语境)\s*[|｜]\s*([^|｜]+)[|｜]", RegexOptions.Multiline);
+    private static readonly Regex Topic = new(@"^(?:[-*] )?(?:词汇|短语|搭配|句式|语境)[ \t]*[|｜]([^|｜\r\n]+)[|｜]", RegexOptions.Multiline);
+
+    public static void Replay(string path)
+    {
+        int count = 0, complete = 0, needed = 0;
+        var scores = new Dictionary<string, (int First, int Hit, int Extra, int Grounded, int Total)>();
+        foreach (var line in File.ReadLines(path))
+        {
+            using var row = JsonDocument.Parse(line);
+            var item = row.RootElement;
+            var test = Cases[count++];
+            if (item.GetProperty("Line").GetString() != test.Line) throw new InvalidDataException("Wrong input order");
+            var text = item.GetProperty("replies")[0].GetString()!;
+            var raw = Topic.Matches(text).Select(m => m.Groups[1].Value.Trim()).Distinct().ToArray();
+            var visible = item.GetProperty("visible").EnumerateArray().Select(s => s.GetString()!).ToArray();
+            var parsed = StudyCard.Parse(text, test.Line);
+            var replay = parsed?.Topics.Select(t => t.Expression).ToArray() ?? [];
+            needed += test.Expected.Length;
+            foreach (var (name, choices) in new[] { ("raw", raw), ("displayed", visible), ("replay", replay) })
+            {
+                bool Match(string a, string e) => e.Split('|').Contains(a.Trim(' ', '.', '!', '?'), StringComparer.OrdinalIgnoreCase);
+                var stats = scores.GetValueOrDefault(name);
+                stats.Total += choices.Length;
+                stats.Grounded += choices.Count(a => StudyPoint.Match(test.Line, a).Success);
+                stats.Hit += test.Expected.Count(e => choices.Any(a => Match(a, e)));
+                stats.Extra += choices.Count(a => !test.Expected.Any(e => Match(a, e)));
+                if (choices.Length > 0 && Match(choices[0], test.Expected[0])) stats.First++;
+                scores[name] = stats;
+            }
+            if (parsed?.HasExplanation() == true) complete++;
+            Console.WriteLine($"{count}: {string.Join("; ", raw)} -> {string.Join("; ", replay)} | complete={parsed?.HasExplanation()}");
+        }
+        if (count != Cases.Length) throw new InvalidDataException("Incomplete evaluation");
+        Console.WriteLine($"N={count} required={needed} complete on replay before repair={complete}");
+        foreach (var (name, result) in scores) Console.WriteLine($"{name}: first/hit/extra/grounded/total={result}");
+    }
 
     public static async Task RunAsync(string path)
     {

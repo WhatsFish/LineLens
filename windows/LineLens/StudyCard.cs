@@ -21,15 +21,39 @@ internal sealed record StudyCard(string Translation, IReadOnlyList<StudyTopic> T
         ["词形"] = "词形变化", ["分词"] = "词形变化", ["同根词"] = "派生词", ["构词与词源"] = "词源",
         ["近义与反义"] = "近义词辨析", ["近反义辨析"] = "近义词辨析", ["记忆提示"] = "一句话记住",
         ["一句话"] = "一句话记住", ["核心感觉"] = "核心含义", ["例如"] = "例句",
-        ["本句常用结构"] = "关键结构", ["常见口语变体"] = "常见变体"
+        ["本句常用结构"] = "关键结构", ["常见口语变体"] = "常见变体", ["常用结构"] = "关键结构",
+        ["常见结构"] = "关键结构", ["结构补充"] = "关键结构", ["双语例句"] = "例句", ["易混辨析"] = "相似表达"
     };
     private static readonly Regex Heading = new(
         $@"({string.Join('|', Aliases.Keys)}|{Titles})\s*(?:[：:｜|]|为|有|$)");
     private static readonly Regex TopicLine = new(
         @"^(词汇|短语|搭配|句式|语境)(?:\s*[｜|]\s*([^｜|]*)[｜|]|\s+(.+?)\s{2,})(.*)$");
 
-    public static bool HasTopicLine(string answer) =>
-        answer.Split('\n').Any(line => TopicLine.IsMatch(line.Trim(' ', '*', '#', '\t', '\r')));
+    private static string Clean(string line)
+    {
+        var text = Regex.Replace(line.Trim(), @"^(?:#+\s*|[*-]\s+)", "");
+        return Regex.Replace(text, @"^(?:\*\*|__|`)([^*`_|｜]+?)(?:\*\*|__|`)(?=\s*[|｜：:])|^\*\*([^*]*[|｜][^*]*)\*\*$", "$1$2");
+    }
+
+    public static bool HasTopicLine(string answer) => answer.Split('\n').Any(line => TopicLine.IsMatch(Clean(line)));
+
+    public bool HasExplanation()
+    {
+        if (Selected == null) return false;
+        static string Trim(string text) => Regex.Replace(text, @"^[\s\p{P}]+|[\s\p{P}]+$", "");
+        var gloss = Trim(Selected.Meaning);
+        bool Useful(string row)
+        {
+            string value = Trim(row);
+            if (value.StartsWith(Selected.Expression, StringComparison.OrdinalIgnoreCase))
+                value = Trim(value[Selected.Expression.Length..]);
+            return value.Length > 0 && value != gloss;
+        }
+        var titles = Sections.Where(s => s.Title != "音标与词性" && s.Rows.Any(Useful)).Select(s => s.Title).ToHashSet();
+        return Selected.Kind is "搭配" or "短语"
+            ? titles.Contains("本句用法") && titles.Contains("关键结构") && (titles.Contains("例句") || titles.Contains("搭配与例句"))
+            : titles.Count > 0;
+    }
 
     public string Notes(string source)
     {
@@ -50,7 +74,7 @@ internal sealed record StudyCard(string Translation, IReadOnlyList<StudyTopic> T
         string word = "", StudyTopic? target = null)
     {
         if (streaming && word.Length == 0) answer = answer[..(answer.LastIndexOf('\n') + 1)];
-        var lines = answer.Split('\n').Select(s => s.Trim(' ', '*', '#', '\t', '\r')).Where(s => s.Length > 0).ToArray();
+        var lines = answer.Split('\n').Select(Clean).Where(s => s.Length > 0).ToArray();
         if (lines.Length == 0) return null;
         var topics = new List<StudyTopic>();
         var sections = new List<StudySection>();
@@ -82,14 +106,24 @@ internal sealed record StudyCard(string Translation, IReadOnlyList<StudyTopic> T
             else if (!section.Rows.Contains(value)) section.Rows.Add(value);
         }
 
-        foreach (string line in lines.Skip(start))
+        var body = lines.Skip(start).ToList();
+        if (topics.Count == 0 && body.Count >= 2 && body[0].StartsWith("本句用法") && TopicLine.IsMatch(body[1]))
+        {
+            var early = body[0];
+            body.RemoveAt(0);
+            body.Insert(body.TakeWhile(s => TopicLine.IsMatch(s)).Count(), early);
+        }
+        foreach (string line in body)
         {
             string text = line;
+            if (Regex.IsMatch(text, @"^[-—=_*]{2,}$|^详解(?:第[一1]项)?[：:]")) continue;
+            if (text.StartsWith("本句用法") && sections.Any(s => s.Title == "例句") &&
+                sections.Any(s => s.Title == "本句用法")) break;
             var row = TopicLine.Match(text);
             if (row.Success)
             {
                 if (sections.Count > 0) break;
-                var expression = (row.Groups[2].Value + row.Groups[3].Value).Trim();
+                var expression = (row.Groups[2].Value + row.Groups[3].Value).Trim(' ', '*', '_', '`');
                 string meaning = row.Groups[4].Value.Trim();
                 var topic = StudyTopic.Ground(source, row.Groups[1].Value, expression, meaning);
                 if (topic == null || meaning.Length == 0)
@@ -140,7 +174,11 @@ internal sealed record StudyCard(string Translation, IReadOnlyList<StudyTopic> T
                     int index = topics.FindIndex(t => t.Expression.Equals(owner, StringComparison.OrdinalIgnoreCase) || t.Label == owner);
                     if (index > 0 && sections.Count > 0) return null;
                     if (index < 0 && Regex.IsMatch(owner, @"^[A-Za-z'’ -]+$") &&
-                        !StudyPoint.Match(owner, topics[0].Expression).Success) return null;
+                        !StudyPoint.Match(owner, topics[0].Expression).Success)
+                    {
+                        if (StudyTopic.Ground(source, topics[0].Kind, owner, "")?.Expression != topics[0].Expression) return null;
+                        index = 0;
+                    }
                     if (index >= 0)
                     {
                         (topics[0], topics[index]) = (topics[index], topics[0]);
@@ -154,7 +192,7 @@ internal sealed record StudyCard(string Translation, IReadOnlyList<StudyTopic> T
         if (form != null && form.Rows.Any(s => s.Contains("形容词") || s.Contains("adj.")) &&
             !form.Rows.Any(s => s.Contains("名词") || s.Contains(" n.")))
             sections.RemoveAll(s => s.Title == "词形变化" && s.Rows.Any(r => r.Contains("可数") || r.Contains("复数")));
-        if (!streaming && (topics.Count == 0 || sections.Count == 0)) return null;
+        if (!streaming && (topics.Count == 0 || sections.Count == 0 && (word.Length != 0 || target != null))) return null;
         var choices = word.Length == 0 && target == null ? StudyTopic.Select(source, topics) : topics;
         return new(translation, choices, choices.FirstOrDefault(), sections);
     }

@@ -98,7 +98,23 @@ internal sealed class StudySession(string source, string previous, ModelSettings
                 throw new StudyException("讲解未匹配所选重点，请重试。");
             parsed = new("", [], null, [], answer);
         }
-        if (parsed.Selected is { } selected) details[(selected.Kind, selected.Expression)] = parsed;
+        if (parsed.Selected is { } selected && !parsed.HasExplanation())
+        {
+            if (!request.IsSentence)
+                throw new StudyException($"模型未给出「{selected.Label}」的完整用法，请重试。");
+
+            // Only the initial answer can trigger repair. Reuse the normal detail
+            // path, so a second incomplete answer waits for an explicit retry.
+            sentence = Card = parsed;
+            changed(Card);
+            token.ThrowIfCancellationRequested();
+            await LoadAsync(new(Topic: selected), token, changed, observeReply);
+            token.ThrowIfCancellationRequested();
+            sentence = Card;
+            sentenceComplete = true;
+            return false;
+        }
+        if (parsed.Selected is { } owner) details[(owner.Kind, owner.Expression)] = parsed;
         Card = Combine(parsed);
         if (request.IsSentence)
         {

@@ -16,6 +16,10 @@ internal sealed record StudyTopic(string Kind, string Expression, string Meaning
     ];
 
     public string Label { get; init; } = Expression;
+    private const string Mind = @"(?:have|has|had|having)\s+(?:[\w’'-]+\s+){1,10}in\s+mind";
+    private const string Preposition = @"(?:into|on|in|about|for|to|upon|with|at|over)";
+    private const string Person = @"(?:you|me|him|her|us|them|someone|somebody)";
+    private const string Quantity = @"\b(?:a few|a couple of|several|one|two|three|\d+)\s+(ounces?|pounds?|cups?|grams?|liters?|litres?|pieces?|slices?|drops?|spoonfuls?)\s+of\b";
 
     public static string? ObjectHint(string source)
     {
@@ -33,6 +37,46 @@ internal sealed record StudyTopic(string Kind, string Expression, string Meaning
         }
     }
 
+    // Only recover a dictionary form if every token maps to one contiguous,
+    // unambiguous span. Never accept a guessed substring or an arbitrary gap.
+    private static string? Recover(string source, string expression)
+    {
+        if (Regex.IsMatch(expression, @"^(?:have|has|had|having)\b.*\bin mind$", IgnoreCase))
+        {
+            var frames = Regex.Matches(source, @"\b" + Mind + @"\b", IgnoreCase);
+            var pieces = expression.Replace("...", "…").Split('…', StringSplitOptions.TrimEntries);
+            if (frames.Count == 1 && pieces is [var prefix, "in mind"] &&
+                frames[0].Value.StartsWith(prefix + " ", StringComparison.OrdinalIgnoreCase))
+                return frames[0].Value;
+        }
+        var tokens = expression.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (tokens.Length < 2 || tokens.Any(t => !Regex.IsMatch(t, @"^[a-zA-Z'’-]+$"))) return null;
+        var matches = Regex.Matches(source, @"[a-zA-Z]+(?:['’-][a-zA-Z]+)*");
+        string? found = null;
+        for (int i = 0; i <= matches.Count - tokens.Length; i++)
+        {
+            var first = matches[i];
+            if (!first.Value.Equals(tokens[0], StringComparison.OrdinalIgnoreCase) &&
+                EnglishForms.Verb(first.Value) != tokens[0].ToLowerInvariant()) continue;
+            int j = 1;
+            for (; j < tokens.Length; j++)
+            {
+                var part = matches[i + j];
+                if (part.Index != matches[i + j - 1].Index + matches[i + j - 1].Length + 1 || source[part.Index - 1] != ' ') break;
+                if (tokens[j].Equals(part.Value, StringComparison.OrdinalIgnoreCase)) continue;
+                if (tokens[j] is "someone" or "somebody" or "sb" && Regex.IsMatch(part.Value, "^" + Person + "$", IgnoreCase)) continue;
+                break;
+            }
+            if (j != tokens.Length) continue;
+            var last = matches[i + j - 1];
+            var span = source[first.Index..(last.Index + last.Length)];
+            if (!StudyPoint.Match(source, span).Success) continue;
+            if (found != null) return null;
+            found = span;
+        }
+        return found;
+    }
+
     public static StudyTopic? Ground(string source, string kind, string expression, string meaning)
     {
         if (expression.Length is 0 or > 120 || !expression.Any(char.IsAsciiLetter)) return null;
@@ -40,9 +84,21 @@ internal sealed record StudyTopic(string Kind, string Expression, string Meaning
         if (!match.Success)
         {
             var frame = Phrases(source).FirstOrDefault(p => p.Label.Equals(expression, StringComparison.OrdinalIgnoreCase));
-            return frame == null ? null : frame with { Meaning = meaning };
+            if (frame != null) return frame with { Meaning = meaning };
+            if (kind == "词汇" || Recover(source, expression) is not { } span) return null;
+            expression = span;
         }
-        expression = match.Value;
+        else expression = match.Value;
+        if (Regex.IsMatch(expression, "^" + Mind + "$", IgnoreCase))
+            return new("句式", expression, "心里考虑着……") { Label = "have … in mind" };
+        var core = Regex.Match(expression, @"^(?:the )?(best interests)(?: of(?: [\w’'-]+)*)?$", IgnoreCase);
+        if (core.Success) return new("搭配", core.Groups[1].Value, "最大利益");
+        var person = Regex.Match(expression, @"^([a-z]+ " + Preposition + ") " + Person + "$", IgnoreCase);
+        if (person.Success) return new("短语", person.Groups[1].Value, meaning);
+        var amount = Regex.Match(expression, Quantity, IgnoreCase);
+        if (amount.Success && amount.Value != expression &&
+            Regex.IsMatch(expression[..amount.Index], @"^(?:take|bring|add|get|pour|use|measure|give) $", IgnoreCase))
+            return new("搭配", amount.Value, "数量 + 单位 + of，表示某物的量");
         if (kind is "短语" or "搭配")
         {
             if (!expression.Any(char.IsWhiteSpace)) kind = "词汇";
@@ -84,6 +140,21 @@ internal sealed record StudyTopic(string Kind, string Expression, string Meaning
 
         var hint = ObjectHint(source);
         if (hint != null) Word(hint);
+        var mind = Regex.Match(source, @"\b" + Mind + @"\b", IgnoreCase);
+        if (mind.Success && StudyPoint.Match(mind.Value, "best interests") is { Success: true } interest)
+        {
+            Add(topics.FirstOrDefault(t => t.Expression == mind.Value) ??
+                new("句式", mind.Value, "心里考虑着……") { Label = "have … in mind" });
+            Add(topics.FirstOrDefault(t => t.Expression == interest.Value) ?? new("搭配", interest.Value, "最大利益"));
+        }
+        var pair = Regex.Match(source, @"\b((?:dig|digs|dug|digging|look(?:s|ing|ed)?|inquir(?:e|es|ing|ed)) into)\s+([a-z]{6,})[.!?,;]?$", IgnoreCase);
+        if (pair.Success && primary.Expression == pair.Groups[2].Value)
+            Offer(new("短语", pair.Groups[1].Value, "深入了解……"));
+        if (primary.Kind is "短语" or "搭配" && Regex.IsMatch(primary.Expression, " " + Preposition + "$", IgnoreCase))
+        {
+            var tail = Regex.Match(source, @"\b" + Regex.Escape(primary.Expression) + @"\s+([a-z]{6,})\s*[.!?,;]?$", IgnoreCase);
+            if (tail.Success) Word(tail.Groups[1].Value);
+        }
         foreach (var frame in Phrases(source))
         {
             Offer(frame);
@@ -95,8 +166,7 @@ internal sealed record StudyTopic(string Kind, string Expression, string Meaning
             var subject = Regex.Match(source, @"\b(?:my|your|his|her|our|their)\s+([a-z]{6,})\s+(?:needs|wants|has|is)\b", IgnoreCase);
             if (subject.Success) Word(subject.Groups[1].Value);
         }
-        var quantity = Regex.Match(source,
-            @"\b(?:a few|a couple of|several|one|two|three|\d+)\s+(ounces?|pounds?|cups?|grams?|liters?|litres?|pieces?|slices?|drops?|spoonfuls?)\s+of\b", IgnoreCase);
+        var quantity = Regex.Match(source, Quantity, IgnoreCase);
         if (quantity.Success) Offer(new("搭配", quantity.Value, "数量 + 单位 + of，表示某物的量"));
         var request = Regex.Match(source,
             @"\b(?:I(?:['’]m| am)?\s+)?(ask(?:s|ed|ing)?|want(?:s|ed)?)\s+(?:you|him|her|us|them|me)\s+to\b(?=\s+[a-z])", IgnoreCase);
@@ -109,6 +179,7 @@ internal sealed record StudyTopic(string Kind, string Expression, string Meaning
         bool Useful(StudyTopic topic)
         {
             string text = topic.Expression;
+            if (mind.Success && text.Equals("in mind", StringComparison.OrdinalIgnoreCase)) return false;
             if (topic.Kind == "语境" || text == source.TrimEnd('.', ',', '!', '?', ';', ':')) return false;
             if (hint == primary.Expression && (ObjectHint(text) != null ||
                 Regex.IsMatch(Key(text), @"^(?:good|nice|great|little|big) " + Regex.Escape(hint) + "$", IgnoreCase))) return false;

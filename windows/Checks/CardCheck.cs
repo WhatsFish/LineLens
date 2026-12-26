@@ -56,7 +56,7 @@ internal static class CardCheck
         Require(StudyCard.Parse("译文\n词汇｜amicable｜友", settlement, true)?.Topics.Count == 0 &&
             StudyCard.Parse("普通文字", settlement) == null &&
             StudyCard.Parse("翻译\n词汇｜able｜能\n词汇｜amicable｜友好\n本句用法｜错误匹配", settlement) == null &&
-            StudyCard.Parse("翻译\n词汇｜amicable｜友好", settlement) == null, "Invalid first topic or missing details");
+            StudyCard.Parse("翻译\n词汇｜amicable｜友好", settlement) is { Sections.Count: 0 }, "Invalid first topic or missing details");
         Require(StudyCard.Parse("词汇｜settlement｜和解\n本句用法｜错挂", settlement, target: card.Selected) == null &&
             StudyCard.Parse("本句用法｜settlement｜错挂", settlement, target: card.Selected) == null &&
             StudyCard.Parse("本句用法｜invented｜错挂", settlement, target: card.Selected) == null &&
@@ -118,6 +118,27 @@ internal static class CardCheck
         Require(StudyTopic.ObjectHint("They enjoy a good debate.") == "debate" &&
             StudyTopic.ObjectHint("I love a good cup of coffee.") == null, "Literal object hint");
         Check("They love a good audit.", "他们喜欢查账。\n词汇｜audit｜查账\n搭配｜love a good audit｜喜欢查账\n搭配｜a good audit｜一次审计\n语境｜They love｜他们喜欢\n本句用法｜查账。", "audit");
+        Check("She has the best interests of the team in mind.", "她为团队着想。\n搭配｜the best interests of the team｜团队的最大利益\n句式｜has the best interests of the team in mind｜为团队着想",
+            "best interests", "have … in mind");
+        Check("You had the best interests of the firm in mind.", "你为律所着想。\n搭配｜had the best interests of the firm in mind｜为律所着想\n词汇｜firm｜律所\n本句用法｜这里指为律所着想。",
+            "have … in mind", "best interests", "firm");
+        Check("We started digging into regulations.", "译文\n短语｜dig into｜深入研究", "digging into", "regulations");
+        Check("They threw her under the bus.", "译文\n短语｜throw someone under the bus｜出卖某人", "threw her under the bus");
+        Check("They called off rehearsals.", "译文\n短语｜call off｜取消\n词汇｜rehearsals｜排练", "called off", "rehearsals");
+        var meta = Check("I want him to bring a few cups of chilled tea.", """
+            译文
+            短语｜bring a few cups of chilled tea｜带几杯茶
+            词汇｜chilled｜冰镇的
+            ——
+            详解第一项：
+            短语｜bring a few cups of chilled tea｜带几杯茶
+            本句用法｜这里要求带几杯茶。
+            关键结构｜a few cups of + 饮品
+            例句｜Add a few cups of water. 加几杯水。
+            """, "a few cups of", "I want him to", "chilled");
+        Require(meta.HasExplanation() && !meta.Notes("原句").Contains("详解第一项"), "Lost details after separator");
+        Require(StudyTopic.Ground("She turned it down.", "短语", "turn down", "拒绝") == null &&
+            StudyTopic.Ground("I looked up and he looks up.", "短语", "look up", "仰望") == null, "Ambiguous reconstruction");
         Console.WriteLine("PASS grounded topics, idioms, reusable frames, inline headings, detail ownership and word sections");
     }
 
@@ -195,7 +216,7 @@ internal static class CardCheck
             Require(mock.Requests.Last() is { Hint: "audit", Previous: "" }, "Missing object hint / leaked previous");
             var supplemental = new StudySession("He consults on logistics.", "", model);
             mock.StudyReply = (input, _) => Task.FromResult(input.Focus.Length == 0 ?
-                "译文\n短语｜consults on｜提供咨询\n本句用法｜提供咨询。" : """{"meaning":"后勤","usage":"领域名词"}""");
+                "译文\n短语｜consults on｜提供咨询\n本句用法｜就物流提供建议。\n关键结构｜consult on + 领域\n例句｜He consults on finance. 他提供财务咨询。" : """{"meaning":"后勤","usage":"领域名词"}""");
             await supplemental.LoadAsync(new(), default, _ => { });
             var extra = new StudyRequest(Topic: supplemental.Card!.Topics[1]);
             await supplemental.LoadAsync(extra, default, _ => { });
@@ -203,6 +224,45 @@ internal static class CardCheck
                 && await supplemental.LoadAsync(new("logistics"), default, _ => { }) && mock.Requests.Count == 9,
                 "Unresolved word not shared with lookup");
             Console.WriteLine($"PASS loopback {(model.Chat ? "Chat" : "Responses")}: 9 requests, switch, retry, cache, lookup, context, copy, cancellation");
+            await CheckRecovery(mock, model);
         }
+    }
+
+    private static async Task CheckRecovery(MockTutor mock, ModelSettings model)
+    {
+        const string source = "We started digging into regulations.";
+        const string brief = "我们开始研究法规。\n短语｜digging into｜深入研究";
+        const string detail = "本句用法｜仔细查阅法规。\n常用结构｜dig into + 话题\n双语例句｜Let's dig into this. 我们深入看看。";
+        mock.Requests.Clear();
+        var session = new StudySession(source, "Context.", model);
+        var repair = "本句用法｜深入研究。";
+        mock.StudyReply = (item, _) => Task.FromResult(item.Expression == "" ? brief : repair);
+        try { await session.LoadAsync(new(), default, _ => { }); throw new InvalidOperationException("Cached a gloss"); }
+        catch (StudyException) { session.Interrupt(); }
+        Require(session.Retry && session.Request.Topic?.Expression == "digging into" && session.Card?.Topics.Count == 2 &&
+            session.Card.Translation == "我们开始研究法规。" && mock.Requests.Select(r => r.Expression).SequenceEqual(["", "digging into"]),
+            "Lost overview or unbounded repair");
+        repair = detail;
+        await session.LoadAsync(session.Request, default, _ => { });
+        Require(await session.LoadAsync(new(Topic: session.Card!.Selected), default, _ => { }) &&
+            mock.Requests.Count == 3 && mock.Requests.All(r => r.Previous == "Context."), "Repair not reused");
+        mock.Requests.Clear();
+        mock.StudyReply = (input, _) => Task.FromResult(input.Expression == "" ? brief + "\n本句用法｜仔细查阅法规。" : detail);
+        session = new(source, "", model);
+        await session.LoadAsync(new(), default, _ => { });
+        Require(mock.Requests.Count == 2 && session.Card?.HasExplanation() == true, "Missing structure and example not repaired");
+        using var cts = new CancellationTokenSource();
+        session = new(source, "", model);
+        try
+        {
+            await session.LoadAsync(new(), cts.Token, c => { if (c?.Selected != null) cts.Cancel(); });
+            throw new InvalidOperationException("Repair ignored cancellation");
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
+        Require(mock.Requests.Count == 3, "Submitted after cancellation");
+        mock.StudyReply = (_, _) => Task.FromResult(brief + "\n" + detail);
+        await new StudySession(source, "", model).LoadAsync(new(), default, _ => { });
+        Require(mock.Requests.Count == 4, "Complete detail resubmitted");
+        Console.WriteLine("PASS bounded first-topic repair, exact retry, switching, cancellation and complete single response");
     }
 }
