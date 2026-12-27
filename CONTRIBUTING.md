@@ -25,7 +25,7 @@ macOS 客户端位于仓库根目录，Windows 客户端位于 `windows/`。提�
 
 ## 更新素材
 
-官网首屏与 README 共用 `docs/assets/scene.jpg`。替换实拍图时同步更新 `docs/index.html` 的宽高、台词和说明，以及 README 中的例句。该图由用户提供，剧集画面归原权利人所有，独立于 MIT 源码许可。
+官网首页位于 docs/index.html，交互动效和照片位于 docs/motion/。发布时检查首页、留白版（?layout=studio）及两端下载链接。README 的实拍图为 docs/assets/scene.jpg。该图由用户提供，剧集画面归原权利人所有，独立于 MIT 源码许可。
 
 修改 `scripts/Screenshots.swift` 的示例可重新拍摄。`docs/assets/study.png` 是 README 的折叠示例，`docs/assets/icon.png` 是共用图标。替换图标时同步更新 `Icon.swift` 和 `Icon.png`。所有公开图片请使用可分享的数据。
 
@@ -41,7 +41,7 @@ git tag -a "v$version" -m "LineLens $version"
 git push origin "v$version"
 ```
 
-4. 从 Releases 下载 DMG 和同名 `.sha256`，在下载目录运行 `shasum -a 256 -c *.dmg.sha256`。核验安装、首次授权和已有配置升级。官网指向 Releases 列表，自动包含预览版。
+4. 从 Releases 下载 DMG 和同名 `.sha256`，在下载目录运行 `shasum -a 256 -c *.dmg.sha256`。核验安装、首次授权和已有配置升级。同步更新官网对应平台的安装包与发布说明链接。
 
 `docs/` 合入主分支后由 Website 工作流部署到 GitHub Pages。项目启用 Issues，提供缺陷与建议模板。Dependabot 每月检查工作流依赖。
 
