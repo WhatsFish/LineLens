@@ -234,7 +234,16 @@ private struct EntryDetail: View {
                         field("整句译文", $item.translation)
                         field("我的笔记", $item.note)
                     } else {
-                        Text(item.expression).font(.system(size: 25, weight: .semibold, design: .serif))
+                        HStack {
+                            Text(item.expression).font(.system(size: 25, weight: .semibold, design: .serif))
+                            if item.kind == "短语" || item.kind == "搭配" {
+                                PronunciationButton(text: item.expression)
+                            }
+                        }
+                        if item.kind == "词汇" {
+                            let form = item.sections.first { $0.title == "音标与词性" }
+                            PronunciationRow(text: item.expression, form: form?.rows.joined(separator: "  ") ?? "")
+                        }
                         Text(LearningCard.formatted(item.meaning)).font(.title3.bold())
                         VStack(alignment: .leading, spacing: 6) {
                             Text(item.sentence).font(.body.bold())
@@ -244,8 +253,11 @@ private struct EntryDetail: View {
                         if !item.note.isEmpty { Text(item.note) }
                         if item.pending { Text("已保存当时的内容，详解尚未完成。").foregroundStyle(.secondary) }
                         ForEach(item.sections.indices, id: \.self) { index in
-                            Text(item.sections[index].title).foregroundStyle(.tint).bold()
-                            Text(LearningCard.formatted(item.sections[index].rows.joined(separator: "\n"))).lineSpacing(4)
+                            let section = item.sections[index]
+                            if item.kind != "词汇" || section.title != "音标与词性" {
+                                Text(section.title).foregroundStyle(.tint).bold()
+                                Text(LearningCard.formatted(section.rows.joined(separator: "\n"))).lineSpacing(4)
+                            }
                         }
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)

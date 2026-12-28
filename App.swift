@@ -52,12 +52,23 @@ private final class StandbyHost: NSHostingView<StandbyView> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-private final class MainPanel: NSPanel {
+private class StudyPanel: NSPanel {
+    override func orderOut(_ sender: Any?) {
+        if isVisible { PronunciationPlayer.shared.stop() }
+        super.orderOut(sender)
+    }
+    override func close() {
+        PronunciationPlayer.shared.stop()
+        super.close()
+    }
+}
+
+private final class MainPanel: StudyPanel {
     var onMinimize: (() -> Void)?
     override func miniaturize(_ sender: Any?) { onMinimize?() }
 }
 
-private final class ReadingPanel: NSPanel {
+private final class ReadingPanel: StudyPanel {
     override var canBecomeKey: Bool { true }
     override func cancelOperation(_ sender: Any?) { (NSApp.delegate as? Controller)?.dismiss() }
 }
@@ -185,6 +196,7 @@ private final class ReadingPanel: NSPanel {
     }
 
     private func resetCards() {
+        PronunciationPlayer.shared.stop()
         card = nil
         sentenceCard = nil
         cachedAnswers = [:]
@@ -354,6 +366,7 @@ private final class ReadingPanel: NSPanel {
         }
         if CommandLine.arguments.contains("--check-access") { Task { await checkAccess() } }
     }
+    func applicationWillHide(_ notification: Notification) { PronunciationPlayer.shared.stop() }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { show(); return true }
     func installMenu() {
         let main = NSMenu()
@@ -618,6 +631,7 @@ private final class ReadingPanel: NSPanel {
         }
     }
     func cancel() {
+        PronunciationPlayer.shared.stop()
         if busy {
             progress("已停止", nil)
             needsRetry = true

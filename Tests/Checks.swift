@@ -2,6 +2,14 @@ import Foundation
 
 @main enum Checks {
     @MainActor static func main() async throws {
+        let form = PronunciationForm("**英** /ˌluːkˈwɔːm/ 美 /ˌluːkˈwɔːrm/ adj. 形容词")
+        precondition(form.parts.map(\.accent) == [.british, .american, nil])
+        precondition(form.parts.last?.text == "adj. 形容词" && form.missing.isEmpty)
+        precondition(PronunciationForm("US [red] UK [red]").parts.map(\.accent) == [.american, .british])
+        precondition(PronunciationForm("美式：/red/").missing == [.british])
+        precondition(PronunciationForm("英美 /red/").missing == Accent.allCases)
+        precondition(PronunciationForm("").missing == Accent.allCases)
+        print("PASS pronunciation labels, phonetics, missing accents and legacy forms")
         let markdown = """
         你把自己的需求放在首位。
         搭配｜**put your needs first**｜把你的需求放在首位
