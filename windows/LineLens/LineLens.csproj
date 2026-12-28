@@ -10,6 +10,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="..\..\Icon.png" Link="Icon.png" />
+    <EmbeddedResource Include="..\..\shared\models.json" LogicalName="LineLens.models.json" />
+    <None Include="..\..\shared\models.dev-LICENSE.txt" Link="models.dev-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="Checks" />
   </ItemGroup>
 </Project>

@@ -12,18 +12,22 @@ struct SettingsView: View {
     @State private var keyReady = false
     @State private var loadedAccount = ""
     @State private var originalKey = ""
+    @State private var manualModel = false
 
     init(state: Controller) {
         self.state = state
-        _draft = State(initialValue: state.onboarding ? Service.load(.openAI) : state.service)
+        _draft = State(initialValue: state.onboarding ? Service.load(Provider.presets.first ?? .magpie) : state.service)
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(state.onboarding ? "连接你的第一个模型" : "模型与连接").font(.title2.bold())
             Picker("服务", selection: Binding(get: { draft.provider }, set: { draft = Service.load($0) })) {
-                ForEach(Provider.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.segmented).labelsHidden()
-            if draft.provider.dashboard == nil {
+                ForEach(Provider.allCases, id: \.self) { Text($0.name).tag($0) }
+            }.pickerStyle(.menu)
+            if let hint = draft.provider.hint {
+                Text(hint).font(.caption).foregroundStyle(.secondary)
+            }
+            if draft.provider.editable {
                 TextField("API 基础地址，如 http://localhost:11434/v1", text: $draft.address)
                 Picker("接口协议", selection: $draft.chat) {
                     Text("Responses").tag(false)
@@ -36,7 +40,7 @@ struct SettingsView: View {
                     Spacer()
                     if let url = draft.provider.dashboard { Link("前往服务商创建密钥 ↗", destination: url) }
                 }
-                SecureField(draft.provider.dashboard == nil ? "按服务要求填写，可留空" : "粘贴服务商提供的 API Key", text: $key)
+                SecureField(!draft.provider.requiresKey ? "按服务要求填写，可留空" : "粘贴服务商提供的 API Key", text: $key)
                     .disabled(!keyReady || loadedAccount != draft.account)
                 Text("密钥保存在这台 Mac 的钥匙串。获取列表和测试时会使用当前输入的密钥。").font(.caption).foregroundStyle(.secondary)
                 if !originalKey.isEmpty {
@@ -51,11 +55,17 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("模型").font(.headline)
                 HStack {
-                    TextField("输入模型 ID", text: $draft.model)
+                    TextField("输入模型 ID", text: Binding(get: { draft.model }, set: {
+                        manualModel = true
+                        draft.model = $0
+                    }))
                     Menu("选择模型") {
-                        ForEach(models, id: \.self) { id in Button(id) { draft.model = id } }
+                        ForEach(models, id: \.self) { id in Button(id) { manualModel = true; draft.model = id } }
                     }.fixedSize().disabled(models.isEmpty)
                     Button("获取列表") { fetch() }.disabled(loading || !ready)
+                }
+                if let first = draft.provider.models.first, draft.model == first {
+                    Text("预设模型，可按需更换。实际权限以服务商为准。").font(.caption).foregroundStyle(.secondary)
                 }
                 if loading {
                     ProgressView(message).progressViewStyle(.circular).controlSize(.small)
@@ -64,17 +74,19 @@ struct SettingsView: View {
                 }
             }
             HStack {
-                Button("测试连接") { fetch(test: true) }.disabled(!valid || loading)
+                Button("测试精读") { fetch(test: true) }.disabled(!valid || loading)
                 Spacer()
-                Button(state.onboarding ? "保存并开始" : "保存设置") { save() }
-                    .buttonStyle(.borderedProminent).disabled(!valid)
+                Button(state.onboarding ? "验证并开始" : "保存设置") {
+                    if state.onboarding { fetch(test: true, start: true) } else { save() }
+                }
+                    .buttonStyle(.borderedProminent).disabled(!valid || loading)
             }
             if draft.supportsFastStudy {
                 Toggle("快速精读与查词（低推理强度）", isOn: Binding(
                     get: { !standardReasoning }, set: { standardReasoning = !$0 }
                 )).toggleStyle(.switch).controlSize(.small)
             }
-            Text("测试连接和精读可能消耗 API 额度。精读时，截图留在本机，台词和前文交给所选服务处理。若首个重点缺少讲解，会自动补问一次。").font(.caption).foregroundStyle(.secondary)
+            Text("测试和首次验证使用固定例句，可能消耗 API 额度。精读时，截图留在本机，台词和前文交给所选服务处理。若首个重点缺少讲解，会自动补问一次。").font(.caption).foregroundStyle(.secondary)
             Divider()
             VStack(alignment: .leading, spacing: 8) {
                 Text("视频快捷键").font(.headline)
@@ -114,7 +126,10 @@ struct SettingsView: View {
         }.textFieldStyle(.roundedBorder).controlSize(.large)
         .task(id: draft.account) {
             request?.cancel(); key = ""; originalKey = ""; keyReady = false; loading = false
-            models = draft.cached; message = ""
+            manualModel = false
+            let presets = draft.provider.models
+            models = presets + Service.textModels(draft.cached).filter { !presets.contains($0) }
+            message = ""
             guard (try? draft.url()) != nil else { message = "请填写完整地址，远程服务使用 HTTPS。"; return }
             do {
                 key = try Secrets.read(draft.account)
@@ -123,30 +138,65 @@ struct SettingsView: View {
             } catch { message = error.localizedDescription }
         }
         .onDisappear { request?.cancel() }
-        .onChange(of: draft.model) { _, _ in if !loading { message = "" } }
-        .onChange(of: key) { _, _ in if key != originalKey { request?.cancel(); loading = false; message = "" } }
+        .onChange(of: draft.model) { _, _ in if manualModel { message = "" } }
+        .onChange(of: draft.chat) { _, _ in message = "" }
+        .onChange(of: key) { _, _ in
+            if key != originalKey {
+                request?.cancel()
+                loading = false
+                models = draft.provider.models
+                message = ""
+            }
+        }
     }
     var cleanKey: String { key.trimmingCharacters(in: .whitespacesAndNewlines) }
-    var ready: Bool { keyReady && loadedAccount == draft.account && (draft.provider.dashboard == nil || !cleanKey.isEmpty) }
+    var ready: Bool { keyReady && loadedAccount == draft.account && (!draft.provider.requiresKey || !cleanKey.isEmpty) }
     var valid: Bool { ready && !draft.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    func fetch(test: Bool = false) {
+    func fetch(test: Bool = false, start: Bool = false) {
         request?.cancel()
         loading = true
         message = test ? "正在测试与 \(draft.model) 的连接…" : "正在获取模型列表…"
-        let config = draft
+        draft.model = draft.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        let initial = draft
         let token = cleanKey
         request = Task {
             defer { if !Task.isCancelled { loading = false } }
             do {
-                if test {
-                    _ = try await config.complete("Reply OK", key: token)
+                if !test {
+                    let ids = try await initial.models(key: token, cache: !state.onboarding)
                     try Task.checkCancellation()
-                    message = config == draft ? "连接成功 · 模型已响应" : "模型已更改，请重新测试。"
-                } else {
-                    let ids = try await config.models(key: token)
-                    try Task.checkCancellation()
-                    models = ids; message = "已获取 \(ids.count) 个模型"
+                    guard initial.account == draft.account, token == cleanKey else { return }
+                    models = ids
+                    if draft.model.isEmpty, let preferred = draft.provider.preferred(in: ids) {
+                        draft.model = preferred
+                    }
+                    message = "已获取 \(ids.count) 个模型"
+                    return
                 }
+                let autoSelect = start && !manualModel && initial.provider.requiresKey && initial.model == initial.provider.models.first
+                // A missing list endpoint must not block compatible chat services.
+                let available = autoSelect ? try? await initial.models(key: token, cache: false) : nil
+                try Task.checkCancellation()
+                guard initial == draft, token == cleanKey else { return }
+                if let available {
+                    models = available
+                    guard let match = initial.provider.preferred(in: available) else {
+                        message = "未找到推荐模型，请从列表选择可用的文本模型。"
+                        return
+                    }
+                    draft.model = match
+                }
+                let selected = draft
+                let sample = "I like lukewarm coffee."
+                let reply = try await Tutor.explainWithKey(sample, context: "", service: selected, key: token)
+                try Task.checkCancellation()
+                guard selected == draft, token == cleanKey else {
+                    message = "配置已更改，请重新测试。"
+                    return
+                }
+                let card = try Tutor.validatedSample(reply, source: sample)
+                message = "精读通过 · " + card.translation
+                if start { save() }
             } catch {
                 if !Task.isCancelled { message = error.localizedDescription + (test ? "" : " 也可以手动填写模型 ID。") }
             }

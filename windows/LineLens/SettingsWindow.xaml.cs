@@ -28,24 +28,30 @@ public partial class SettingsWindow : Window
             ResetModels();
         };
         Secret.PasswordChanged += (_, _) => ResetModels();
+        foreach (var preset in ModelPreset.All.Where(p => p.Id is not ("deepseek" or "openai")))
+            Service.Items.Add(new ComboBoxItem { Content = preset.Name, Tag = preset.Id });
         Service.SelectionChanged += (_, _) =>
         {
-            var provider = (Provider)Service.SelectedIndex;
+            var provider = SelectedProvider;
+            var preset = ModelPreset.Resolve(provider, SelectedId);
             Address.IsReadOnly = provider is not (Provider.Custom or Provider.Magpie);
-            Address.Text = ModelSettings.DefaultAddress(provider);
+            Address.Text = ModelSettings.DefaultAddress(provider, SelectedId);
             Protocol.IsEnabled = !Address.IsReadOnly;
-            Protocol.SelectedIndex = provider is Provider.OpenAI or Provider.Magpie ? 1 : 0;
-            Model.Text = "";
+            Protocol.SelectedIndex = provider == Provider.Magpie || preset?.Protocol == "responses" ? 1 : 0;
+            Model.Text = preset?.Models.FirstOrDefault() ?? "";
             Secret.Clear();
             ResetModels();
         };
-        Service.SelectedIndex = (int)(current?.Provider ?? Provider.Magpie);
+        if (current?.Provider == Provider.Catalog)
+            Service.SelectedItem = Service.Items.OfType<ComboBoxItem>().Single(i => i.Tag as string == current.PresetId);
+        else
+            Service.SelectedIndex = (int)(current?.Provider ?? Provider.Magpie);
         if (current != null)
         {
             Address.Text = current.Address;
             Protocol.SelectedIndex = current.Chat ? 0 : 1;
             Secret.Password = current.Key;
-            Model.ItemsSource = Models = models ?? [];
+            Model.ItemsSource = Models = models is { Length: > 0 } ? models : ModelPreset.Resolve(current.Provider, current.PresetId)?.Models ?? [];
             Model.Text = current.Model;
         }
     }
@@ -111,6 +117,9 @@ public partial class SettingsWindow : Window
         if (Owner is MainWindow main) new MaiMemoWindow(main.Memo) { Owner = this }.ShowDialog();
     }
 
+    private string? SelectedId => (Service.SelectedItem as ComboBoxItem)?.Tag as string;
+    private Provider SelectedProvider => SelectedId == null ? (Provider)Service.SelectedIndex : Provider.Catalog;
+
     private void ResetModels()
     {
         refresh?.Cancel();
@@ -118,7 +127,7 @@ public partial class SettingsWindow : Window
         Refresh.IsEnabled = true;
         Error.Text = "";
         string typed = Model.Text;
-        Model.ItemsSource = Models = [];
+        Model.ItemsSource = Models = ModelPreset.Resolve(SelectedProvider, SelectedId)?.Models ?? [];
         Model.Text = typed;
     }
 
@@ -155,7 +164,8 @@ public partial class SettingsWindow : Window
 
     private ModelSettings Draft() => new()
     {
-        Provider = (Provider)Service.SelectedIndex,
+        Provider = SelectedProvider,
+        PresetId = SelectedId,
         Address = Address.Text.Trim(),
         Chat = Protocol.SelectedIndex == 0,
         Model = Model.Text.Trim(),

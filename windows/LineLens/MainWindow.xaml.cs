@@ -315,7 +315,8 @@ public partial class MainWindow : Window
     private void UpdateModel()
     {
         ConnectionError.Visibility = Visibility.Collapsed;
-        string provider = settings?.Provider == Provider.Custom ? "兼容服务" : settings?.Provider.ToString() ?? "";
+        string? provider = settings == null ? null : ModelPreset.Resolve(settings.Provider, settings.PresetId)?.Name
+            ?? (settings.Provider == Provider.Custom ? "兼容服务" : settings.Provider.ToString());
         ModelName.Text = settings?.Model ?? "连接模型";
         ModelButton.ToolTip = settings == null ? "打开模型设置" : $"{provider} · {settings.Model}";
         FollowPanel?.RefreshLearning();

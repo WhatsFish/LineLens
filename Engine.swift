@@ -657,6 +657,20 @@ enum Tutor {
     static let base = "http://127.0.0.1:3425/v1"
     static let defaultModel = "copilot/gpt-4.1"
     static func explain(_ line: String, context: String, service: Service, focus: String = "", topic: LearningCard.Topic? = nil, event: @escaping StudyEvent = { _, _ in }) async throws -> String {
+        let key = try Secrets.read(service.account)
+        return try await explainWithKey(line, context: context, service: service, key: key, focus: focus, topic: topic, event: event)
+    }
+
+    static func validatedSample(_ reply: String, source: String) throws -> LearningCard {
+        guard let card = LearningCard.parse(reply, source: source, streaming: false),
+              let first = card.topics.first, !first.meaning.isEmpty,
+              !card.translation.isEmpty, card.hasExplanation(for: first) else {
+            throw Issue("模型已响应，但例句缺少精读内容。请重试或更换模型。")
+        }
+        return card
+    }
+
+    static func explainWithKey(_ line: String, context: String, service: Service, key: String, focus: String = "", topic: LearningCard.Topic? = nil, event: @escaping StudyEvent = { _, _ in }) async throws -> String {
         let expressionPrompt = """
         必须逐行写完下面三项，即使台词只有几个词。每项提供不同信息，标题后用｜分隔。
         本句用法｜摘录最短原文，解释说话人的意思和语气。残句不猜主语或剧情。
@@ -728,7 +742,6 @@ enum Tutor {
         if topic == nil && focus.isEmpty { inputFields["objectHint"] = LearningCard.objectHint(in: line) }
         let data = try JSONSerialization.data(withJSONObject: inputFields)
         let input = prompt + "\n" + String(decoding: data, as: UTF8.self)
-        let key = try Secrets.read(service.account)
         await event("准备提示词与凭据", nil)
         let reply = try await service.study(input, key: key, focus: focus, event: event)
         guard !focus.isEmpty else { return reply }

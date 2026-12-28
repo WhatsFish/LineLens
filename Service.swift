@@ -1,26 +1,45 @@
 import Foundation
 import Security
 
-enum Provider: String, CaseIterable {
-    case magpie = "Magpie"
-    case openAI = "OpenAI"
-    case deepSeek = "DeepSeek"
-    case custom = "自定义"
+struct Provider: Decodable, Hashable {
+    enum ProtocolKind: String, Decodable { case chat, responses }
+    let id: String
+    let name: String
+    let address: String
+    let `protocol`: ProtocolKind
+    let local: Bool
+    let models: [String]
+    var dashboard: URL?
+    var hint: String?
 
-    var address: String {
-        switch self {
-        case .magpie: return Tutor.base
-        case .openAI: return "https://api.openai.com/v1"
-        case .deepSeek: return "https://api.deepseek.com"
-        case .custom: return ""
+    // Keep pre-catalog defaults and Keychain names stable across label changes.
+    var storageID: String {
+        switch id {
+        case "deepseek": return "DeepSeek"
+        case "openai": return "OpenAI"
+        case "custom": return "自定义"
+        case "magpie": return "Magpie"
+        default: return id
         }
     }
-    var dashboard: URL? {
-        switch self {
-        case .openAI: return URL(string: "https://platform.openai.com/api-keys")
-        case .deepSeek: return URL(string: "https://platform.deepseek.com/api_keys")
-        default: return nil
-        }
+    static let magpie = Provider(id: "magpie", name: "Magpie", address: Tutor.base, protocol: .responses, local: true, models: [])
+    static let custom = Provider(id: "custom", name: "自定义", address: "", protocol: .chat, local: false, models: [])
+    static let presets: [Provider] = {
+        #if LINELENS_TOOLS
+        let url = URL(fileURLWithPath: "shared/models.json")
+        #else
+        guard let url = Bundle.main.url(forResource: "models", withExtension: "json") else { return [] }
+        #endif
+        guard let data = try? Data(contentsOf: url) else { return [] }
+        return (try? JSONDecoder().decode([Provider].self, from: data)) ?? []
+    }()
+    static var allCases: [Provider] { presets + [.magpie, .custom] }
+    var editable: Bool { self == .magpie || self == .custom }
+    var requiresKey: Bool { !local && self != .custom }
+
+    func preferred(in available: [String]) -> String? {
+        if let match = models.first(where: available.contains) { return match }
+        return local && !editable ? available.first : nil
     }
 }
 
@@ -36,51 +55,63 @@ struct Service: Equatable {
 
     static func load(_ provider: Provider) -> Service {
         let defaults = UserDefaults.standard
-        let saved = defaults.dictionary(forKey: "service." + provider.rawValue)
+        let saved = defaults.dictionary(forKey: "service." + provider.storageID)
         var address = provider.address
-        var model = ""
+        var model = provider.models.first ?? ""
         if provider == .magpie {
             address = defaults.string(forKey: "endpoint") ?? Tutor.base
             model = defaults.string(forKey: "model") ?? Tutor.defaultModel
         }
-        if provider.dashboard == nil { address = saved?["address"] as? String ?? address }
+        if provider.editable { address = saved?["address"] as? String ?? address }
+        let chat = provider.editable ? saved?["chat"] as? Bool : nil
         return Service(provider: provider, address: address, model: saved?["model"] as? String ?? model,
-                       chat: saved?["chat"] as? Bool ?? (provider == .deepSeek || provider == .custom))
+                       chat: chat ?? (provider.protocol == .chat))
     }
     static var active: Service {
         let name = UserDefaults.standard.string(forKey: "provider") ?? ""
-        return load(Provider(rawValue: name) ?? .magpie)
+        return load(Provider.allCases.first { $0.storageID == name } ?? .magpie)
     }
-    var account: String { provider.rawValue + "|" + address }
+    var account: String { provider.storageID + "|" + address }
     func save() {
         let defaults = UserDefaults.standard
-        defaults.set(["model": model, "address": address, "chat": chat], forKey: "service." + provider.rawValue)
-        defaults.set(provider.rawValue, forKey: "provider")
+        defaults.set(["model": model, "address": address, "chat": chat], forKey: "service." + provider.storageID)
+        defaults.set(provider.storageID, forKey: "provider")
     }
     func url() throws -> URL {
+        if !provider.editable && address != provider.address { throw Issue("服务地址与预设不符，请重新选择服务。") }
         guard let url = URL(string: address), let host = url.host, !host.isEmpty,
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else {
             throw Issue("请输入完整的 API 基础地址，密钥请填入单独的输入框。")
         }
         let local = ["localhost", "127.0.0.1", "[::1]"].contains(host.lowercased())
         guard url.scheme == "https" || (local && url.scheme == "http") else { throw Issue("远程服务请使用 HTTPS。") }
-        if provider == .magpie && !local { throw Issue("Magpie 请使用本机地址。远程服务请选择自定义。") }
+        if provider.local && !local { throw Issue("本机模型请使用回环地址。远程服务请选择自定义。") }
         return url
     }
     var cached: [String] {
         let cache = UserDefaults.standard.dictionary(forKey: "modelCache")
         return cache?["address"] as? String == address ? (cache?["ids"] as? [String] ?? []) : []
     }
-    func models(key: String) async throws -> [String] {
-        let result = try await call("models", key: key)
+    static func textModels(_ ids: [String]) -> [String] {
+        let excluded = #/(?:^|[-_./:])(embeddings?|rerank(?:er)?|whisper|tts|dall-e|image|moderation|transcribe|audio|realtime|ocr|video)(?:$|[-_./:])/#.ignoresCase()
+        let cleaned = ids.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return Set(cleaned.filter { !$0.isEmpty && !$0.contains(excluded) }).sorted()
+    }
+    func models(key: String, cache: Bool = true) async throws -> [String] {
+        let request = try makeRequest("models", key: key, body: nil)
+        let (data, response) = try await Self.session.data(for: request)
+        try validate(response)
+        guard let result = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw Issue("无法读取模型响应。") }
         guard let rows = result["data"] as? [[String: Any]] else { throw Issue("请手动输入模型 ID。") }
-        let ids = Set(rows.compactMap { $0["id"] as? String }.filter { !$0.isEmpty }).sorted()
+        let ids = Self.textModels(rows.compactMap { $0["id"] as? String })
         guard !ids.isEmpty else { throw Issue("列表为空，请手动输入模型 ID。") }
         try Task.checkCancellation()
-        UserDefaults.standard.set(["address":address, "ids":ids], forKey:"modelCache")
+        if cache { UserDefaults.standard.set(["address":address, "ids":ids], forKey:"modelCache") }
         return ids
     }
     private func makeRequest(_ path: String, key: String, body: [String: Any]?) throws -> URLRequest {
+        if key.contains(where: { $0.isWhitespace }) { throw Issue("API Key 中包含空格或换行。") }
+        if provider.requiresKey && key.isEmpty { throw Issue("请填写服务商的 API Key。") }
         var request = URLRequest(url: try url().appendingPathComponent(path), timeoutInterval: body == nil ? 12 : 75)
         if !key.isEmpty { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
         if let body {
@@ -95,16 +126,10 @@ struct Service: Equatable {
         switch code {
         case 200..<300: break
         case 401, 403: throw Issue("请检查 API Key 和模型访问权限。")
+        case 402: throw Issue("账户额度不足，请在服务商控制台检查余额。")
         case 429: throw Issue("请求受限，请检查额度或稍后重试。")
         default: throw Issue("HTTP \(code) · 请检查服务地址、协议和模型 ID。")
         }
-    }
-    func call(_ path: String, key: String, body: [String: Any]? = nil) async throws -> [String: Any] {
-        let request = try makeRequest(path, key: key, body: body)
-        let (data, response) = try await Self.session.data(for: request)
-        try validate(response)
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw Issue("无法读取模型响应。") }
-        return json
     }
     private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -113,15 +138,6 @@ struct Service: Equatable {
         }
     }
     private static let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
-
-    func complete(_ input: String, key: String) async throws -> String {
-        guard !model.isEmpty else { throw Issue("请先选择或输入模型。") }
-        var body: [String: Any] = ["model": model, "stream": false]
-        if chat { body["messages"] = [["role": "user", "content": input]] }
-        else { body["input"] = input }
-        let json = try await call(chat ? "chat/completions" : "responses", key: key, body: body)
-        return try outputText(json)
-    }
 
     // Only opt into SSE for the verified Magpie Responses route. Other providers
     // can keep returning a single JSON response.

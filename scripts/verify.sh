@@ -1,9 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+catalog="$PWD/shared/models.json"
 export LINELENS_OUT="$PWD/.build/dist"
 mkdir -p "$LINELENS_OUT"
 python3 scripts/release.py > .build/release.md
+python3 scripts/model_catalog.py
 bash scripts/tool.sh test
 bash build.sh
 bash package.sh
@@ -15,6 +17,7 @@ mount=$(mktemp -d)
 hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
 trap 'hdiutil detach "$mount"; rmdir "$mount"' EXIT
 codesign --verify --deep --strict "$mount/LineLens.app"
+cmp "$catalog" "$mount/LineLens.app/Contents/Resources/models.json"
 test -x "$mount/LineLens.app/Contents/Frameworks/Sparkle.framework/Sparkle"
 test "$(readlink "$mount/Applications")" = /Applications
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$mount/LineLens.app/Contents/Info.plist")" = "$version"

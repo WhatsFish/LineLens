@@ -38,6 +38,13 @@ internal static class StudyCheck
             catch (StudyException) { continue; }
             throw new InvalidOperationException("Accepted invalid address.");
         }
+        foreach (var preset in ModelPreset.All)
+        {
+            var settings = new ModelSettings { Provider = Provider.Catalog, PresetId = preset.Id,
+                Address = preset.Address, Key = preset.Local ? "" : key, Chat = preset.Protocol == "chat",
+                Model = preset.Local ? "fixture" : preset.Models.First() };
+            Require(settings.Endpoint().AbsoluteUri == preset.Address + (settings.Chat ? "/chat/completions" : "/responses"), preset.Id);
+        }
         Console.WriteLine("PASS offline: model routes and address policy");
     }
 

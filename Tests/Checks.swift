@@ -243,6 +243,26 @@ import Foundation
         precondition(ranked?.topics.map(\.label) == ["audit"])
         print("PASS vocabulary over transparent preference constructions")
 
+        let presets = Provider.presets
+        let ids = Set(presets.map(\.id))
+        precondition(ids.count == presets.count && ids.isSuperset(of: ["openai", "deepseek", "xiaomi", "alibaba-cn", "moonshotai-cn", "ollama", "lm-studio"]))
+        for provider in presets {
+            var preset = Service.load(provider)
+            precondition((try? preset.url()) != nil)
+            if provider.requiresKey {
+                precondition(!provider.models.isEmpty && provider.dashboard?.scheme == "https")
+                precondition(provider.preferred(in: provider.models.reversed()) == provider.models.first)
+                precondition(provider.preferred(in: ["unlisted"]) == nil)
+            }
+            preset.address = "https://example.com/v1"
+            precondition((try? preset.url()) == nil)
+        }
+        precondition(Service.textModels(["text-embedding-3", "image-only", "tts-1", "model-a", "model-a", "qwen-vl-ocr"]) == ["model-a"])
+        let sample = "I like lukewarm coffee."
+        precondition((try? Tutor.validatedSample("OK", source: sample)) == nil)
+        let valid = try Tutor.validatedSample("我喜欢温咖啡。\n词汇｜lukewarm｜微温的\n本句用法｜咖啡略带温度。", source: sample)
+        precondition(valid.topics.first?.label == "lukewarm")
+        print("PASS shared presets, text filtering, preference order and actual study validation")
         var api = Service(provider: .custom, address: "http://localhost:11434/v1", model: "sample", chat: true)
         precondition((try? api.url()) != nil)
         for address in ["http://example.com", "https://example.com/?key=test", "https://user@example.com"] {

@@ -27,6 +27,7 @@ sdk=$(bash scripts/sparkle.sh)
 framework="$app/Contents/Frameworks/Sparkle.framework"
 mkdir -p "$app/Contents/Frameworks"
 ditto "$sdk/Sparkle.framework" "$framework"
+cp shared/models.json shared/models.dev-LICENSE.txt "$app/Contents/Resources/"
 cp "$sdk/LICENSE" "$app/Contents/Resources/Sparkle-LICENSE.txt"
 swiftc -F "$sdk" -Xlinker -rpath -Xlinker '@executable_path/../Frameworks' -swift-version 5 -target arm64-apple-macos14.0 -module-cache-path "$cache" Engine.swift Follow.swift App.swift Study.swift Pronunciation.swift Notebook.swift NotebookView.swift MaiMemo.swift Settings.swift Service.swift -o "$app/Contents/MacOS/LineLens"
 swift -module-cache-path "$cache" Icon.swift "$staging/base.png"
