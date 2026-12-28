@@ -179,7 +179,7 @@ struct StudyView: View {
                         .lineSpacing(3).textSelection(.enabled)
                     Spacer(minLength: 2)
                     if let entry = state.currentEntry {
-                        BookmarkButton(book: state.notebook, entry: entry, original: state.displayedTopic?.label)
+                        BookmarkButton(book: state.notebook, entry: entry, original: topic.expression)
                     }
                 }
                 if let form = card.sections.first(where: { $0.title == "音标与词性" }) {

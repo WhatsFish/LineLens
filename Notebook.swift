@@ -6,6 +6,7 @@ extension LearningCard.Topic {
     var bookmarkExpression: String { bookmarkExpression(in: expression) }
 
     func bookmarkExpression(in sentence: String) -> String {
+        if pattern != nil { return label }
         if kind == "词汇" { return Self.headword(label, in: sentence) }
         guard kind == "短语" || kind == "搭配" else { return label }
         let words = label.lowercased().split(separator: " ")
@@ -30,7 +31,7 @@ extension LearningCard.Topic {
     }
 
     // Tag the original sentence so “lives” can be either live or life.
-    private static func headword(_ word: String, in sentence: String) -> String {
+    static func headword(_ word: String, in sentence: String) -> String {
         guard word.wholeMatch(of: #/[a-zA-Z]+/#) != nil,
               word != word.uppercased(),
               !["news", "logistics", "physics", "politics", "economics", "series", "species", "goods", "clothes", "scissors", "trousers"].contains(word.lowercased()),
@@ -87,14 +88,22 @@ struct NotebookData: Codable, Equatable {
 
     // Leave confirmed spellings and explicit edits alone. Keep both notes
     // if a legacy pair would acquire the same key after normalization.
-    mutating func resolveLegacyWords(confirmed: Set<String>) {
-        var keys = Set(entries.map(\.key))
+    mutating func resolveLegacyEntries(confirmed: Set<String>, existing: Set<[String]> = []) {
+        var keys = existing.union(entries.map(\.key))
         for index in entries.indices {
             var item = entries[index]
-            guard item.kind == "词汇", item.originalWord == nil, !confirmed.contains(item.term) else { continue }
+            guard item.eligible, item.originalWord == nil, !confirmed.contains(item.term), !existing.contains(item.key) else { continue }
             let topic = LearningCard.Topic(kind: item.kind, expression: item.expression, meaning: item.meaning)
             item.originalWord = item.expression
-            item.expression = topic.bookmarkExpression(in: item.sentence)
+            if item.kind == "词汇" {
+                item.expression = topic.bookmarkExpression(in: item.sentence)
+            } else {
+                // Only upgrade a literal quote with the same name in its gloss.
+                guard let pattern = topic.pattern, topic.meaning != item.meaning,
+                      item.sentence.localizedCaseInsensitiveContains(item.expression) else { continue }
+                item.expression = pattern
+                item.meaning = topic.meaning
+            }
             if item.key == entries[index].key || keys.insert(item.key).inserted { entries[index] = item }
         }
     }
@@ -160,7 +169,7 @@ struct NotebookData: Codable, Equatable {
         }
         snapshot.entries.sort { $0.created > $1.created }
         try execute("SELECT term FROM maimemo") { snapshot.imported.insert($0) }
-        snapshot.resolveLegacyWords(confirmed: snapshot.imported)
+        snapshot.resolveLegacyEntries(confirmed: snapshot.imported)
         data = snapshot
     }
     @discardableResult func perform(_ operation: () throws -> Void) -> Bool {
@@ -208,7 +217,7 @@ struct NotebookData: Codable, Equatable {
     }
     func save(_ item: NotebookEntry) throws {
         var item = item
-        if item.kind == "词汇", let old = entries.first(where: { $0.id == item.id }), old.expression != item.expression {
+        if item.eligible, let old = entries.first(where: { $0.id == item.id }), old.expression != item.expression {
             item.originalWord = old.originalWord ?? old.expression
         }
         guard !entries.contains(where: { $0.key == item.key && $0.id != item.id }) else { throw Issue("这个原句中已经收藏过该表达。") }
@@ -251,7 +260,7 @@ struct NotebookData: Codable, Equatable {
         guard backup.version == 1 else { throw Issue("无法识别这个备份版本。") }
         var ids = Set(entries.map(\.id))
         var keys = Set(entries.map(\.key))
-        backup.resolveLegacyWords(confirmed: data.imported)
+        backup.resolveLegacyEntries(confirmed: data.imported, existing: keys)
         let additions = backup.entries.filter { ids.insert($0.id).inserted && keys.insert($0.key).inserted }
         try change {
             $0.entries.append(contentsOf: additions)

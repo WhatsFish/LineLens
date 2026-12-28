@@ -215,6 +215,7 @@ import Foundation
         }
         let team = LearningCard.parse("她为团队着想。\n搭配｜the best interests of the team｜团队的最大利益\n句式｜has the best interests of the team in mind｜为团队着想", source: "She has the best interests of the team in mind.", streaming: false)
         precondition(team?.topics.map(\.label) == ["best interests", "have … in mind"])
+        try checkReusablePhrases()
         let alreadySplit = "不擅长后勤。\n短语｜not long on｜不擅长\n词汇｜logistics｜后勤\n本句用法｜不擅长安排后勤。"
         let intact = LearningCard.parse(alreadySplit, source: "I'm not long on logistics.", streaming: false)
         precondition(intact?.topics.map(\.label) == ["not long on", "logistics"])
@@ -245,6 +246,44 @@ import Foundation
         api.provider = .magpie
         precondition((try? api.url()) == nil)
         print("PASS API address rules")
+    }
+
+    private static func checkReusablePhrases() throws {
+        let sentence = "We need to get ABC back on its feet."
+        let quote = "get ABC back on its feet"
+        let heading = "get something back on its feet"
+        let reply = "我们得重振 ABC。\n短语｜\(quote)｜让 ABC 恢复元气\n本句用法｜\(quote) 指重振这家公司。\n"
+        for streaming in [true, false] {
+            let card = LearningCard.parse(reply, source: sentence, streaming: streaming)
+            let topic = card?.topics.first
+            precondition(topic?.expression == quote && topic?.label == heading && topic?.bookmarkExpression == heading)
+            precondition(topic?.meaning == "让……恢复元气")
+            precondition(card?.translation == "我们得重振 ABC。" && card?.sections.first?.rows.first?.contains(quote) == true)
+        }
+        let personal = LearningCard.Topic(kind: "搭配", expression: "got Ben back on his feet", meaning: "帮 Ben 重新振作")
+        precondition(personal.label == "get someone back on their feet")
+        for (quote, pattern) in [("get back on its feet", "get something back on its feet"),
+                                 ("got right back on his feet", "get someone back on their feet"),
+                                 ("got cold feet", "get something feet"), ("call it a day", "call something a day"),
+                                 ("make a copy", "make something copy")] {
+            let plain = LearningCard.Topic(kind: "短语", expression: quote, meaning: "简释", pattern: pattern)
+            precondition(plain.label == quote)
+        }
+        let source = "They took Ben for granted."
+        let answer = "他们把本的付出视为理所当然。\n短语｜took Ben for granted｜take someone for granted｜把某人的付出视为理所当然"
+        let topic = LearningCard.parse(answer, source: source, streaming: false)?.topics.first
+        precondition(topic?.label == "take someone for granted" && topic?.expression == "took Ben for granted")
+        precondition(LearningCard.parse(answer, source: "They took Joe for granted.", streaming: false) == nil)
+        for invalid in ["give someone for granted", "take someone for a ride", "take something"] {
+            let bad = answer.replacingOccurrences(of: "take someone for granted", with: invalid)
+            precondition(LearningCard.parse(bad, source: source, streaming: false)?.topics.first?.label == "took Ben for granted")
+        }
+        let caption = Caption(text: source)
+        let json = #"[{"index":0,"kind":"短语","quote":"took Ben for granted","pattern":"take someone for granted","meaning":"把某人的付出视为理所当然"}]"#
+        let point = try StudyPoint.parse(json, captions: [caption])[0]
+        let review = ReviewItem(point: point, caption: caption)
+        precondition(review.topic == topic && review.entry.expression == topic?.label && review.entry.sentence == source)
+        print("PASS reusable phrase headings, grounded quotes and follow bookmarks")
     }
 
     @MainActor private static func checkMissingDetail() async throws {
@@ -334,6 +373,15 @@ import Foundation
         precondition(saved.expression == "defer to" && saved.sections.count == 5 && !saved.pending)
         try state.notebook.save(saved)
         precondition(state.notebook.data.terms([saved], newOnly: true) == ["defer to"])
+        state.line = "They got ABC back on its feet."
+        sentenceReply = "他们重振了 ABC。\n短语｜got ABC back on its feet｜让 ABC 恢复元气"
+        detailReply = "本句用法｜got ABC back on its feet 指重振这家公司。\n关键结构｜get something back on its feet\n例句｜We got the shop back on its feet. 我们让店铺恢复了经营。"
+        state.submit()
+        await checkRequests(["sentence", "got ABC back on its feet"])
+        guard let company = state.currentEntry else { preconditionFailure("Missing reusable phrase") }
+        precondition(company.expression == "get something back on its feet" && company.meaning == "让……恢复元气")
+        precondition(company.sentence == state.line && company.details.contains("got ABC back on its feet"))
+        precondition(state.notebook.data.terms([company], newOnly: true) == [company.expression])
         state.line = "But you've let personal vendettas"
         sentenceReply = "但你让私人恩怨……\n词汇｜vendettas｜私人恩怨\n本句用法｜这里指长期的私人仇怨。"
         state.submit()
@@ -412,9 +460,36 @@ import Foundation
         var sameSentence = singular
         sameSentence.sentence = plural.sentence
         var pair = NotebookData(entries: [plural, sameSentence])
-        pair.resolveLegacyWords(confirmed: [])
+        pair.resolveLegacyEntries(confirmed: [])
         precondition(Set(pair.entries.map(\.key)).count == 2)
         print("PASS contextual word lemmas, legacy bookmarks and shared MaiMemo status")
+        let legacyPhrase = NotebookEntry(created: Date(timeIntervalSince1970: 100), kind: "短语",
+                                         expression: "get ABC back on its feet", meaning: "让 ABC 恢复元气",
+                                         sentence: "We can get ABC back on its feet.", translation: "我们能重振 ABC。",
+                                         sections: [.init(title: "本句用法", rows: ["让 ABC 恢复运转"])], note: "笔记")
+        let legacyURL = folder.appending(path: "phrase.sqlite")
+        let phrases = Notebook(url: legacyURL)
+        try phrases.save(legacyPhrase)
+        let migrated = Notebook(url: legacyURL)
+        var expected = legacyPhrase
+        expected.originalWord = legacyPhrase.expression
+        expected.expression = "get something back on its feet"
+        expected.meaning = "让……恢复元气"
+        precondition(migrated.entries == [expected])
+        try migrated.save(legacyPhrase)
+        precondition(Notebook(url: legacyURL).entries.first?.expression == legacyPhrase.expression)
+        var confirmed = NotebookData(entries: [legacyPhrase])
+        confirmed.resolveLegacyEntries(confirmed: [legacyPhrase.term])
+        precondition(confirmed.entries == [legacyPhrase])
+        expected.id = UUID()
+        var collision = NotebookData(entries: [legacyPhrase, expected])
+        collision.resolveLegacyEntries(confirmed: [])
+        precondition(collision.entries == [legacyPhrase, expected])
+        let merged = Notebook(url: folder.appending(path: "phrase-merge.sqlite"))
+        try merged.save(expected)
+        let restoredCount = try merged.restore(phrases.backup())
+        precondition(restoredCount == 1 && Set(merged.entries.map(\.key)) == [legacyPhrase.key, expected.key])
+        print("PASS legacy phrase normalization, manual edits, confirmed spellings and collisions")
         let coffee = NotebookEntry(kind: "词汇", expression: "lukewarm", meaning: "微温的", sentence: "Lukewarm coffee.", translation: "温咖啡。", sections: [])
         try book.save(coffee)
         var response = coffee
