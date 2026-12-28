@@ -110,6 +110,9 @@ struct MaiMemoAPI {
     private let defaults: UserDefaults
     private let enabledKey = "maimemo.connected"
     private let automaticKey = "maimemo.automatic"
+    private let renewalKey = "maimemo.needsRenewal"
+    @Published private(set) var needsRenewal: Bool
+    @Published private(set) var verifying = false
     @Published private(set) var connected: Bool
     @Published private(set) var automatic: Bool
     @Published private(set) var busy = false
@@ -143,8 +146,10 @@ struct MaiMemoAPI {
         self.book = book
         self.defaults = defaults
         let enabled = defaults.bool(forKey: enabledKey)
+        needsRenewal = enabled && defaults.bool(forKey: renewalKey)
         connected = enabled
         automatic = enabled && defaults.bool(forKey: automaticKey)
+        if needsRenewal { message = Self.expiredMessage }
         observation = book.$data.map { Set($0.entries.filter(\.eligible).map(\.term)) }
             .removeDuplicates().dropFirst().sink { [weak self] _ in self?.schedule() }
         if CommandLine.arguments.contains("--check-maimemo"), connected {
@@ -157,24 +162,40 @@ struct MaiMemoAPI {
     private var pending: [String] {
         book.data.terms(book.entries, newOnly: true).map { $0.lowercased() }.filter { !unmatched.contains($0) }
     }
-    func connect(_ raw: String, automatically: Bool) async {
+    private static let expiredMessage = "墨墨授权已失效，收藏已保存在本地。请更新令牌。"
+
+    @discardableResult
+    func connect(_ raw: String, automatically: Bool) async -> Bool {
         let token = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !connected, !busy, !token.isEmpty else { return }
-        guard !token.contains(where: \.isWhitespace) else { message = "请仅粘贴墨墨提供的令牌。"; return }
+        guard !busy, !token.isEmpty else { return false }
+        guard !token.contains(where: \.isWhitespace) else { message = "请仅粘贴墨墨提供的令牌。"; return false }
         busy = true
-        defer { busy = false }
+        verifying = true
+        defer {
+            verifying = false
+            busy = false
+            if rerun { schedule() }
+        }
         do {
             try await MaiMemoAPI(token: token, session: session).verify()
             try Task.checkCancellation()
-            try book.clearSyncState()
+            if !connected { try book.clearSyncState() }
             try storeToken(token)
+            needsRenewal = false
+            defaults.removeObject(forKey: renewalKey)
+            retryDelay = 60
+            unmatched.removeAll()
             cachedToken = token
             needsUnlock = false
             connected = true
             defaults.set(true, forKey: enabledKey)
             message = "已验证墨墨学习接口。"
             setAutomatic(automatically)
+            return true
+        } catch MaiMemoAPI.Failure.authorization {
+            message = "令牌验证失败，请重新获取并粘贴。"
         } catch { message = error.localizedDescription }
+        return false
     }
     func disconnect() {
         setAutomatic(false)
@@ -182,6 +203,8 @@ struct MaiMemoAPI {
         do {
             try storeToken("")
             defaults.removeObject(forKey: enabledKey)
+            needsRenewal = false
+            defaults.removeObject(forKey: renewalKey)
             connected = false
             unmatched.removeAll()
             try book.clearSyncState()
@@ -199,13 +222,13 @@ struct MaiMemoAPI {
         schedule()
     }
     func syncNow(checkOnly: Bool = false) {
-        guard connected, !busy else { return }
+        guard connected, !needsRenewal, !busy else { return }
         needsUnlock = false
         unmatched.removeAll()
         schedule(manual: true, checkOnly: checkOnly)
     }
     private func schedule(manual: Bool = false, delay: Int = 2, checkOnly: Bool = false) {
-        guard connected, !needsUnlock, automatic || manual else { return }
+        guard connected, !needsRenewal, !needsUnlock, automatic || manual else { return }
         if busy { rerun = true; return }
         task?.cancel()
         let wait = max(manual ? 0 : Double(delay), nextRun.timeIntervalSinceNow)
@@ -217,7 +240,7 @@ struct MaiMemoAPI {
         }
     }
     private func run(checkOnly: Bool) async {
-        guard connected, !busy else { return }
+        guard connected, !needsRenewal, !busy else { return }
         busy = true
         rerun = false
         var delay = 2
@@ -283,11 +306,13 @@ struct MaiMemoAPI {
         } catch {
             guard !Task.isCancelled else { return }
             message = error.localizedDescription
-            if checkOnly { return }
             if case MaiMemoAPI.Failure.authorization = error {
                 cachedToken = nil
-                setAutomatic(false)
-                message = "授权失效，请断开连接并重新验证令牌。"
+                needsRenewal = true
+                defaults.set(true, forKey: renewalKey)
+                message = Self.expiredMessage
+            } else if checkOnly {
+                return
             } else if case MaiMemoAPI.Failure.rejected(_, let code, _) = error, code < 500 {
                 return
             } else if automatic {

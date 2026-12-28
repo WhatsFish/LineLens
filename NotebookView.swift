@@ -122,12 +122,12 @@ struct NotebookView: View {
                     Button("全选") { selection = Set(results.map(\.id)) }
                     Button("删除 \(scope.count)", role: .destructive) { deleting = true }.disabled(scope.isEmpty)
                 } else {
-                    Text(sync.busy ? "正在同步墨墨…" : sync.message.isEmpty ? "已收藏 \(book.entries.count) 项" : sync.message)
+                    Text(sync.verifying ? "正在验证令牌…" : sync.busy ? "正在同步墨墨…" : sync.message.isEmpty ? "已收藏 \(book.entries.count) 项" : sync.message)
                         .font(.callout).foregroundStyle(.secondary).lineLimit(2).help(sync.message)
                 }
                 Spacer()
                 Button { showConnection = true } label: {
-                    Label(sync.connected ? "墨墨背单词" : "连接墨墨", systemImage: sync.connected ? "arrow.triangle.2.circlepath" : "link")
+                    Label(sync.needsRenewal ? "更新墨墨令牌" : sync.connected ? "墨墨背单词" : "连接墨墨", systemImage: sync.connected ? "arrow.triangle.2.circlepath" : "link")
                 }.buttonStyle(.borderedProminent)
             }
         }.padding(18)
@@ -282,39 +282,53 @@ struct MaiMemoSettings: View {
     @ObservedObject var sync: MaiMemoSync
     @State private var token = ""
     @State private var automatic = true
+    @State private var replacing = false
+
+    private var editing: Bool { !sync.connected || sync.needsRenewal || replacing }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("墨墨背单词").font(.headline)
                 Spacer()
-                if sync.connected {
-                    Label("已连接", systemImage: "checkmark.circle.fill").foregroundStyle(.tint)
-                } else {
+                if editing {
                     Link("获取个人令牌 ↗", destination: URL(string: "https://open.maimemo.com/open/api/v1/tokens/openapi")!)
+                } else {
+                    Button("更新令牌") { replacing = true }.buttonStyle(.link)
                 }
             }
-            if !sync.connected {
-                SecureField("粘贴墨墨开放 API 令牌", text: $token).disabled(sync.busy)
-                Text("请在墨墨 App 开启自动同步。令牌保存在这台 Mac 的钥匙串。")
+            if editing {
+                SecureField("粘贴墨墨开放 API 令牌", text: $token).disabled(sync.verifying)
+                Text(sync.connected ? "请使用同一墨墨账号的新令牌。切换账号请先断开连接。" : "请在墨墨 App 开启自动同步。令牌保存在这台 Mac 的钥匙串。")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Toggle("自动同步收藏到墨墨学习计划", isOn: sync.connected ? Binding(get: { sync.automatic }, set: sync.setAutomatic) : $automatic)
-                .toggleStyle(.switch).controlSize(.small).disabled(!sync.connected && sync.busy)
+                .toggleStyle(.switch).controlSize(.small).disabled(sync.verifying)
             Text("同步会查重并添加已有和新收藏的词汇、短语及搭配，仅发送表达。取消收藏仅影响本机。墨墨学习接口处于公测期。")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
-                if sync.connected {
+                if !editing {
                     Button("核对学习计划") { sync.syncNow(checkOnly: true) }.disabled(sync.busy)
                     Button("立即同步") { sync.syncNow() }.disabled(sync.busy)
-                    Button("断开连接") { sync.disconnect() }
                 } else {
-                    Button("验证并连接") {
+                    Button(sync.connected ? "验证并更新" : "验证并连接") {
                         Task {
-                            await sync.connect(token, automatically: automatic)
-                            if sync.connected { token = "" }
+                            if await sync.connect(token, automatically: sync.connected ? sync.automatic : automatic) {
+                                token = ""
+                                replacing = false
+                            }
                         }
                     }.disabled(token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || sync.busy)
+                }
+                if replacing && sync.connected && !sync.needsRenewal {
+                    Button("取消") { replacing = false; token = "" }.disabled(sync.verifying)
+                }
+                if sync.connected {
+                    Button("断开连接") {
+                        sync.disconnect()
+                        replacing = false
+                        token = ""
+                    }.disabled(sync.verifying)
                 }
                 if sync.busy { ProgressView().controlSize(.small) }
             }

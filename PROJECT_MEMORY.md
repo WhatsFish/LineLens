@@ -46,7 +46,7 @@ macOS 0.7.0（Build 43）优先支持看剧时收藏、在本地整理和通过�
 - macOS · 单词收藏结合原句还原名词单数和动词原形。验证 personal vendettas → vendetta，He lives here → live，saved many lives → life。不同原句保留各自的笔记，墨墨按原形去重。旧记录优先保留已确认的拼写，备份中的可选 originalWord 保存原词形。
 - macOS · 精读保留原句词形，收藏可识别的动词短语时用原形。用 looked up to 和 looks up to 验证单词本与墨墨都用 look up to，原句各自保留。固定表达 used to 保持完整。
 - 本地按「类型、忽略大小写的表达、英文原句」去重。用 lukewarm coffee 和 lukewarm response 验证同词不同语境能各自保存。流式中收藏后应只补全对应卡片，取消收藏后迟到的结果不能重新添加。
-- macOS 0.7.0 的墨墨同步为 Beta，个人令牌过期需重新连接。Windows 对齐时验证失效后仍可本地收藏，重新连接后可补同步。OAuth 自动续期需另行验证。墨墨使用[官方开放 API](https://open.maimemo.com/) 的个人令牌，设置和单词本共用连接。开启自动同步后，只发送词汇、短语、搭配的表达。跨原句去重，查询词库和学习记录后直接加入学习计划，advance 为 false。部分写入时复查实际记录。取消收藏仅影响本机，句式与语境可随 Anki 导出。测试覆盖失效授权、重复词、部分写入和断开连接。
+- macOS 的墨墨同步为 Beta，0.7.1（Build 44）起同一账号可直接更新令牌，401 后暂停请求并保留自动同步偏好。更换账号先断开，再连接以重建同步记录。Windows 对齐时验证失效后仍可本地收藏，重新连接后可补同步。OAuth 自动续期需另行验证。墨墨使用[官方开放 API](https://open.maimemo.com/) 的个人令牌，设置和单词本共用连接。开启自动同步后，只发送词汇、短语、搭配的表达。跨原句去重，查询词库和学习记录后直接加入学习计划，advance 为 false。部分写入时复查实际记录。取消收藏仅影响本机，句式与语境可随 Anki 导出。测试覆盖失效授权、重复词、部分写入和断开连接。
 - 跨端备份参考 [Notebook.swift](Notebook.swift) 的 NotebookData v1。UTF-8 JSON 包含 version、entries、imported。每项用 UUID、ISO 8601 时间、类型、表达、释义、原句、译文、分区详解、笔记及待补全状态。恢复按 ID 和原句去重键跳过已有项，imported 字段导出为空，恢复时忽略。墨墨同步状态随本机连接维护。Windows 实现后需互测往返。
 
 **Windows · 单词本** 精读、查词和小结复用已有内容，按类型、忽略大小写的表达和原句去重。用 `--notebook` 核对同句不同笔记的旧词形碰撞与 NotebookData v1 合并，用 `--maimemo` 模拟令牌失效及部分写入。跨端交换只用 JSON，不带同步状态，实机双向导入仍需两端验证。
@@ -63,7 +63,7 @@ macOS 0.7.0（Build 43）优先支持看剧时收藏、在本地整理和通过�
 
 ## 墨墨账户授权
 
-macOS 和 Windows 共用[官网回调页](docs/oauth/maimemo/index.html)，注册路径为 https://whatsfish.github.io/LineLens/oauth/maimemo/ （含末尾斜杠）。页面清理地址栏后，由用户点击返回 studio.linelens:/oauth/maimemo，传递 state 和 code 或错误。客户端须校验待处理的一次性 state、用 PKCE S256 兑换授权码。申请 offline_access 时按墨墨后台提示加 prompt=consent。分别验证取消、重复回调、重启和跨有效期刷新。0.7.0 仍走个人令牌，网页登录需客户端另行接入。
+macOS 和 Windows 共用[官网回调页](docs/oauth/maimemo/index.html)，注册路径为 https://whatsfish.github.io/LineLens/oauth/maimemo/ （含末尾斜杠）。页面清理地址栏后，由用户点击返回 studio.linelens:/oauth/maimemo，传递 state 和 code 或错误。客户端须校验待处理的一次性 state、用 PKCE S256 兑换授权码。申请 offline_access 时按墨墨后台提示加 prompt=consent。分别验证取消、重复回调、重启和跨有效期刷新。macOS 0.7.1 和 Windows 0.7.0 仍走个人令牌，网页登录需客户端另行接入。
 
 ## 从哪里继续读代码
 
