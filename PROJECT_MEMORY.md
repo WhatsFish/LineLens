@@ -29,6 +29,7 @@ macOS 和 Windows 的开发者及 AI 会话都可以维护本文。打开任务�
 | They love a good audit. | 优先解释 audit 的审计、查账义。懂词即可理解的修饰成分放入用法。 |
 | She has the best interests of the team in mind. | macOS · 分列 best interests 和 have … in mind，保留原句定位及「为团队着想」的整体含义。 |
 | She got cold feet. | 整体解释习语，避免把 cold 和 feet 各列一项。 |
+| We need to get ABC back on its feet. / They took Ben for granted. | macOS · 精读、跟看小结和收藏用 get something back on its feet、take someone for granted。可替换的中间宾语用 something 或 someone，原文定位、译文和本句用法保留具体对象。用离线测试核对流式输出、补问和墨墨待同步词形。 |
 | He consults on logistics. / I’m not long on logistics. | 区分可复用表达和领域名词。展示 consult on 或 not long on，保留原句词形以便定位，logistics 可单独学习。 |
 | I am asking you to take a few ounces of lukewarm coffee. | 兼顾 lukewarm、a few ounces of 和请求句式。切换时保留整句译文，避免无依据地把 take 推断成喝。 |
 | My assistant needs to make a copy. | 固定动宾搭配保持完整。模型把详细解释写进重复的搭配行时，仍应能切换到 assistant 并分区阅读。 |
@@ -45,6 +46,7 @@ macOS 0.7.0（Build 43）优先支持看剧时收藏、在本地整理和通过�
 
 - macOS · 单词收藏结合原句还原名词单数和动词原形。验证 personal vendettas → vendetta，He lives here → live，saved many lives → life。不同原句保留各自的笔记，墨墨按原形去重。旧记录优先保留已确认的拼写，备份中的可选 originalWord 保存原词形。
 - macOS · 精读保留原句词形，收藏可识别的动词短语时用原形。用 looked up to 和 looks up to 验证单词本与墨墨都用 look up to，原句各自保留。固定表达 used to 保持完整。
+- macOS · 打开或恢复单词本时，旧版 get ABC back on its feet 这类短语在原句和简释都能核对到同一名称时归为通用表达，originalWord 留存原写法。跳过已有改写标记、墨墨已确认的拼写和同句键冲突，保留笔记和详解。
 - 本地按「类型、忽略大小写的表达、英文原句」去重。用 lukewarm coffee 和 lukewarm response 验证同词不同语境能各自保存。流式中收藏后应只补全对应卡片，取消收藏后迟到的结果不能重新添加。
 - macOS 的墨墨同步为 Beta，0.7.1（Build 44）起同一账号可直接更新令牌，401 后暂停请求并保留自动同步偏好。更换账号先断开，再连接以重建同步记录。Windows 对齐时验证失效后仍可本地收藏，重新连接后可补同步。OAuth 自动续期需另行验证。墨墨使用[官方开放 API](https://open.maimemo.com/) 的个人令牌，设置和单词本共用连接。开启自动同步后，只发送词汇、短语、搭配的表达。跨原句去重，查询词库和学习记录后直接加入学习计划，advance 为 false。部分写入时复查实际记录。取消收藏仅影响本机，句式与语境可随 Anki 导出。测试覆盖失效授权、重复词、部分写入和断开连接。
 - 跨端备份参考 [Notebook.swift](Notebook.swift) 的 NotebookData v1。UTF-8 JSON 包含 version、entries、imported。每项用 UUID、ISO 8601 时间、类型、表达、释义、原句、译文、分区详解、笔记及待补全状态。恢复按 ID 和原句去重键跳过已有项，imported 字段导出为空，恢复时忽略。墨墨同步状态随本机连接维护。Windows 实现后需互测往返。

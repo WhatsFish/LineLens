@@ -76,12 +76,12 @@ private final class ReadingPanel: NSPanel {
     lazy var notebook = Notebook()
     lazy var maiMemo = MaiMemoSync(book: notebook)
     @Published var showingNotebook = false
-    private var lastBookmark: (topic: String, sentence: String, expression: String)?
+    private var lastBookmark: (topic: LearningCard.Topic, sentence: String, expression: String)?
     var currentEntry: NotebookEntry? {
         guard let card, let topic = displayedTopic, !topic.meaning.isEmpty else { return nil }
         // Streaming updates redraw the star for every chunk of explanation.
-        if lastBookmark?.topic != topic.id || lastBookmark?.sentence != line {
-            lastBookmark = (topic.id, line, topic.bookmarkExpression(in: line))
+        if lastBookmark?.topic != topic || lastBookmark?.sentence != line {
+            lastBookmark = (topic, line, topic.bookmarkExpression(in: line))
         }
         return NotebookEntry(kind: topic.kind, expression: lastBookmark?.expression ?? topic.label, meaning: topic.meaning,
                              sentence: line, translation: wordMode ? sentenceCard?.translation ?? "" : card.translation,
