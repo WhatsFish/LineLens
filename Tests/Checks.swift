@@ -461,6 +461,7 @@ import Foundation
 }
 
 private final class MemoProtocol: URLProtocol {
+    static var expectedToken = "test-only"
     static var replies: [(String, Int, String)] = []
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -468,7 +469,7 @@ private final class MemoProtocol: URLProtocol {
         guard let url = request.url else { preconditionFailure() }
         let (path, code, text) = Self.replies.removeFirst()
         precondition(url.absoluteString == "https://open.maimemo.com/open/api/v1/memo/" + path)
-        precondition(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-only")
+        precondition(request.value(forHTTPHeaderField: "Authorization") == "Bearer " + Self.expectedToken)
         precondition(request.httpMethod == "POST")
         let response = HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -527,8 +528,26 @@ extension Checks {
         }
         let backup = try book.backup()
         precondition(!String(decoding: backup, as: UTF8.self).contains("test-only"))
-        sync.disconnect()
-        precondition(!sync.connected && credential.isEmpty && book.data.imported.isEmpty && book.entries.count == 5)
+        sync.setAutomatic(false)
+        let renewed = MaiMemoSync(book: book, defaults: defaults, session: URLSession(configuration: config),
+                                  readToken: { credential }, storeToken: { credential = $0 })
+        MemoProtocol.replies = [("vocabulary/query", 401, "{}")]
+        renewed.setAutomatic(true)
+        renewed.syncNow(checkOnly: true)
+        let expiryDeadline = ContinuousClock.now + .seconds(3)
+        while !renewed.needsRenewal && ContinuousClock.now < expiryDeadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        precondition(renewed.needsRenewal && renewed.automatic && book.data.imported == ["audit"])
+        MemoProtocol.expectedToken = "replacement"
+        MemoProtocol.replies = [(records, 401, "{}"), (records, 200, #"{"count":1}"#)]
+        let failed = await renewed.connect("replacement", automatically: true)
+        precondition(!failed && credential == "test-only" && renewed.needsRenewal)
+        let succeeded = await renewed.connect("replacement", automatically: true)
+        precondition(succeeded && !renewed.needsRenewal && renewed.automatic && credential == "replacement")
+        precondition(book.data.imported == ["audit"] && MemoProtocol.replies.isEmpty)
+        renewed.disconnect()
+        precondition(!renewed.connected && credential.isEmpty && book.data.imported.isEmpty && book.entries.count == 5)
         print("PASS MaiMemo token verification, automatic batching, existing terms, partial writes and disconnect")
     }
 }
