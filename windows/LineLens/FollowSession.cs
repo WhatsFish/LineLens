@@ -54,6 +54,7 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
     public CaptionHistory History { get; } = new();
     public LearningSession Learning { get; } = new();
     public ExtractionPreference Extraction { get; } = new(dataFolder);
+    public bool UseSystemOcr { get; set; }
     public VideoWindow? Target { get; private set; }
     public bool Live => monitor != null;
     public string Status { get; private set; } = "";
@@ -127,7 +128,7 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
             // Wait for a cancelled capture to release its frame even on a rapid restart.
             await Task.Yield();
             await draining;
-            using var capture = new WindowCapture(target);
+            using var capture = new WindowCapture(target, UseSystemOcr);
             int failures = 0;
             while (!token.IsCancellationRequested)
             {

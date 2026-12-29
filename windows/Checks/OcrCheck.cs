@@ -178,6 +178,36 @@ internal static class OcrCheck
         Console.WriteLine($"Created {scenes.Length} synthetic PNG + H.264 pairs in {directory}");
     }
 
+    public static async Task CheckBundledAsync()
+    {
+        await OutlinedCheck.RunAsync();
+        var history = new CaptionHistory();
+        var buffer = new byte[Width * Height * 4];
+        var time = DateTimeOffset.UnixEpoch;
+        foreach (var scene in Development.Where(s => s.Id is "rent" or "left" or "page" or "plate" or "sample"
+                     or "roll1" or "roll2" or "roll3"))
+        {
+            Draw(scene, false, 0).CopyPixels(buffer, Width * 4, 0);
+            using var frame = SoftwareBitmap.CreateCopyFromBuffer(buffer.AsBuffer(), BitmapPixelFormat.Bgra8, Width, Height, BitmapAlphaMode.Ignore);
+            var text = await CaptionOcr.ReadAsync(frame, Title, scene.Web, useSystem: false);
+            if (text != scene.Truth) throw new InvalidOperationException($"{scene.Id}: <{text}> instead of <{scene.Truth}>.");
+            if (scene.Id.StartsWith("roll", StringComparison.Ordinal))
+                history.Record(text, time = time.AddMilliseconds(500));
+        }
+        if (history.Lines.Count != 1 || history.Current?.Text != "We packed our bags and left the house before the first bus arrived at the corner.")
+            throw new InvalidOperationException("Rolling recognition failed to preserve one complete sentence.");
+        Console.WriteLine("PASS bundled OCR: fragments, web captions, distractions, two lines and rolling history");
+    }
+
+    private static async Task<SoftwareBitmap> LoadAsync(string path, string encoding)
+    {
+        if (encoding == "bgra")
+            return SoftwareBitmap.CreateCopyFromBuffer(File.ReadAllBytes(path).AsBuffer(), BitmapPixelFormat.Bgra8, Width, Height, BitmapAlphaMode.Ignore);
+        using var stream = File.OpenRead(path).AsRandomAccessStream();
+        var decoder = await BitmapDecoder.CreateAsync(stream);
+        return await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore);
+    }
+
     public static async Task RunAsync(string mode, string directory, bool holdout)
     {
         var scenes = holdout ? Holdout : Development;
@@ -187,24 +217,39 @@ internal static class OcrCheck
             await GenerateAsync(scenes, directory, holdout);
             return;
         }
+        using var warm = await LoadAsync(Path.Combine(directory, scenes[0].Id + ".png"), "png");
+        var init = Stopwatch.GetTimestamp();
+        using var model = mode is "tiny" or "en" ? new PaddleOcr(mode) : null;
+        Task<string> ReadAsync(SoftwareBitmap image, bool web) => model == null
+            ? CaptionOcr.ReadAsync(image, Title, web, mode == "system")
+            : Task.FromResult(model.Read(image, Title, web, default));
+        await ReadAsync(warm, false);
+        Console.WriteLine($"First frame incl. load: {Stopwatch.GetElapsedTime(init).TotalMilliseconds:F2} ms");
+        using var process = Process.GetCurrentProcess();
+        TimeSpan cpu = TimeSpan.Zero;
+        long allocated = 0;
+        for (int pass = 0; pass < 3; pass++)
         foreach (var encoding in new[] { "png", "bgra" })
         {
             var history = new CaptionHistory();
             foreach (var scene in scenes)
             {
                 string path = Path.Combine(directory, scene.Id + "." + encoding);
-                using var stream = File.OpenRead(path).AsRandomAccessStream();
-                using var frame = encoding == "png"
-                    ? await (await BitmapDecoder.CreateAsync(stream)).GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore)
-                    : SoftwareBitmap.CreateCopyFromBuffer(File.ReadAllBytes(path).AsBuffer(), BitmapPixelFormat.Bgra8, Width, Height, BitmapAlphaMode.Ignore);
+                using var frame = await LoadAsync(path, encoding);
+                var before = process.TotalProcessorTime;
+                var bytes = GC.GetTotalAllocatedBytes();
                 var start = Stopwatch.GetTimestamp();
-                var result = await SystemOcr.ReadAsync(frame, Title, scene.Web);
+                var result = await ReadAsync(frame, scene.Web);
                 var elapsed = Stopwatch.GetElapsedTime(start);
+                allocated += GC.GetTotalAllocatedBytes() - bytes;
+                cpu += process.TotalProcessorTime - before;
                 Console.WriteLine($"OCR\t{encoding}\t{scene.Id}\t{elapsed.TotalMilliseconds:F2}\t{scene.Truth}\t{result}");
                 if (scene.Id.StartsWith("roll", StringComparison.Ordinal))
                     history.Record(result, DateTimeOffset.UnixEpoch + TimeSpan.FromMilliseconds(500 * (scene.Id[^1] - '0')));
             }
             Console.WriteLine($"History {encoding}: {string.Join(" | ", history.Lines.Select(line => line.Text))}");
         }
+        int count = 6 * scenes.Length;
+        Console.WriteLine($"Per frame: process CPU {cpu.TotalMilliseconds / count:F2} ms, managed allocations {allocated / count} bytes");
     }
 }

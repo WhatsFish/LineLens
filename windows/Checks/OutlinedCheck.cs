@@ -17,6 +17,7 @@ internal static class OutlinedCheck
         const string book = "They found the book near the window.";
         const string gate = "They just opened the gate.";
         const string suitcase = "I will carry your suitcase.";
+        var failures = new List<string>();
         foreach (var (background, upper, lower, caption, upperSize, lowerSize, baseline) in new[]
         {
             ("bright", translation, sentence, sentence, 32, 26, 614),
@@ -98,9 +99,10 @@ internal static class OutlinedCheck
             bitmap.CopyPixels(pixels, width * 4, 0);
             using var image = SoftwareBitmap.CreateCopyFromBuffer(pixels.AsBuffer(), BitmapPixelFormat.Bgra8,
                 width, height, BitmapAlphaMode.Ignore);
-            var result = await SystemOcr.ReadAsync(image, "", web: false);
-            if (result != expected) throw new InvalidOperationException($"Outlined caption ({background}): <{result}> instead of <{expected}>");
+            var result = await CaptionOcr.ReadAsync(image, "", web: false, useSystem: false);
+            if (result != expected) failures.Add($"Outlined caption ({background}): <{result}> instead of <{expected}>");
         }
+        if (failures.Count > 0) throw new InvalidOperationException(string.Join(Environment.NewLine, failures));
         Console.WriteLine("PASS outlined subtitles, unequal row heights, bilingual ordering, playlist and player controls");
     }
 }

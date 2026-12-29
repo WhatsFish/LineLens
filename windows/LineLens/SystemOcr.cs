@@ -17,9 +17,6 @@ internal static class SystemOcr
     private static readonly byte[] OutlineMask = Enumerable.Range(0, 256)
         .Select(value => value >= 195 ? (byte)0 : (byte)255).ToArray();
 
-    public static Task<string> ReadAsync(SoftwareBitmap image, VideoWindow target, CancellationToken cancellation = default) =>
-        ReadAsync(image, target.Title, target.IsBrowser, cancellation);
-
     internal static async Task<string> ReadAsync(SoftwareBitmap image, string title, bool web, CancellationToken cancellation = default)
     {
         var english = OcrEngine.TryCreateFromLanguage(new Language("en-US"))
