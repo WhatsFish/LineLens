@@ -27,6 +27,7 @@ macOS 和 Windows 的开发者及 AI 会话都可以维护本文。打开任务�
 | 回归输入 | 应观察的行为 |
 | --- | --- |
 | They love a good audit. | 优先解释 audit 的审计、查账义。懂词即可理解的修饰成分放入用法。 |
+| Like climbing Everest without supplies. | macOS · 地名是理解动作或比喻的关键时，单列为词汇。离线回放模型只列 supplies 的响应，确认仍可点开 Everest，切回时保留 supplies 的详解。普通角色名和仅交代背景的地点不自动补入。 |
 | She has the best interests of the team in mind. | macOS · 分列 best interests 和 have … in mind，保留原句定位及「为团队着想」的整体含义。 |
 | She got cold feet. | 整体解释习语，避免把 cold 和 feet 各列一项。 |
 | We need to get ABC back on its feet. / They took Ben for granted. | macOS · 精读、跟看小结和收藏用 get something back on its feet、take someone for granted。可替换的中间宾语用 something 或 someone，原文定位、译文和本句用法保留具体对象。用离线测试核对流式输出、补问和墨墨待同步词形。 |
