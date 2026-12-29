@@ -2,6 +2,7 @@ using System.Buffers;
 using System.IO;
 using System.Numerics.Tensors;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Security.Cryptography;
 using System.Text;
@@ -16,6 +17,21 @@ internal sealed class PaddleOcr : IDisposable
     private readonly InferenceSession detector;
     private readonly InferenceSession recognizer;
     private readonly string[] alphabet;
+
+    static PaddleOcr()
+    {
+        // Windows can supply a different, ABI-incompatible onnxruntime.dll
+        // if the ZIP was partially extracted. Never probe PATH or fall back to it.
+        OrtEnv.DisableDllImportResolver = true;
+        NativeLibrary.SetDllImportResolver(typeof(OrtEnv).Assembly, (name, _, _) =>
+        {
+            if (name != "onnxruntime") return IntPtr.Zero;
+            string path = Path.Combine(AppContext.BaseDirectory, "onnxruntime.dll");
+            using var file = File.OpenRead(path);
+            Verify("onnxruntime.dll", SHA256.HashData(file));
+            return NativeLibrary.Load(path);
+        });
+    }
 
     internal PaddleOcr(string model = "small")
     {
@@ -33,12 +49,17 @@ internal sealed class PaddleOcr : IDisposable
 
     private static byte[] Asset(string name)
     {
+        var bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "ocr", name));
+        Verify(name, SHA256.HashData(bytes));
+        return bytes;
+    }
+
+    private static void Verify(string name, byte[] digest)
+    {
         var hash = typeof(PaddleOcr).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .SingleOrDefault(item => item.Key == "OCR." + name)?.Value;
-        var bytes = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "ocr", name));
-        if (!Convert.ToHexString(SHA256.HashData(bytes)).Equals(hash, StringComparison.OrdinalIgnoreCase))
+        if (!Convert.ToHexString(digest).Equals(hash, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException($"OCR asset mismatch: {name}");
-        return bytes;
     }
 
     public void Dispose()

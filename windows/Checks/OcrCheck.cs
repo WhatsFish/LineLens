@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using LineLens;
@@ -181,21 +182,49 @@ internal static class OcrCheck
     public static async Task CheckBundledAsync()
     {
         await OutlinedCheck.RunAsync();
-        var history = new CaptionHistory();
         var buffer = new byte[Width * Height * 4];
-        var time = DateTimeOffset.UnixEpoch;
-        foreach (var scene in Development.Where(s => s.Id is "rent" or "left" or "page" or "plate" or "sample"
-                     or "roll1" or "roll2" or "roll3"))
+        async Task<string> ReadAsync(Scene scene, CancellationToken token)
         {
             Draw(scene, false, 0).CopyPixels(buffer, Width * 4, 0);
             using var frame = SoftwareBitmap.CreateCopyFromBuffer(buffer.AsBuffer(), BitmapPixelFormat.Bgra8, Width, Height, BitmapAlphaMode.Ignore);
-            var text = await CaptionOcr.ReadAsync(frame, Title, scene.Web, useSystem: false);
-            if (text != scene.Truth) throw new InvalidOperationException($"{scene.Id}: <{text}> instead of <{scene.Truth}>.");
-            if (scene.Id.StartsWith("roll", StringComparison.Ordinal))
-                history.Record(text, time = time.AddMilliseconds(500));
+            return await Task.Run(() => CaptionOcr.ReadAsync(frame, Title, scene.Web, useSystem: false, token), token);
         }
-        if (history.Lines.Count != 1 || history.Current?.Text != "We packed our bags and left the house before the first bus arrived at the corner.")
-            throw new InvalidOperationException("Rolling recognition failed to preserve one complete sentence.");
+        foreach (var scene in Development.Where(s => s.Id is "rent" or "left" or "page" or "plate" or "sample"))
+        {
+            var text = await ReadAsync(scene, default);
+            if (text != scene.Truth) throw new InvalidOperationException($"{scene.Id}: <{text}> instead of <{scene.Truth}>.");
+        }
+        var rolling = new Queue<Scene>(Development.Where(s => s.Id.StartsWith("roll", StringComparison.Ordinal)));
+        var session = new FollowSession((_, token) => rolling.TryDequeue(out var scene)
+            ? ReadAsync(scene, token) : Task.FromResult(""));
+        var store = new SettingsStore(Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.dat"));
+        var main = new MainWindow(store, null, follow: session);
+        var recorded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Changed += () =>
+        {
+            if (rolling.Count == 0 || !session.Live) recorded.TrySetResult();
+        };
+        try
+        {
+            if (session.UseSystemOcr) throw new InvalidOperationException("Bundled reader should be the default.");
+            foreach (bool enable in new[] { true, false })
+            {
+                main.SystemReader.IsChecked = enable;
+                main.SystemReader.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                if (session.UseSystemOcr != enable) throw new InvalidOperationException("OCR switch not shared with follow.");
+            }
+            session.Start(new VideoWindow(1, 1, Title));
+            await recorded.Task.WaitAsync(TimeSpan.FromSeconds(8));
+            if (session.History.Lines.Count != 1 || session.Learning.Used ||
+                session.History.Current?.Text != "We packed our bags and left the house before the first bus arrived at the corner.")
+                throw new InvalidOperationException("Rolling recognition failed to preserve one complete local sentence.");
+        }
+        finally
+        {
+            session.Stop();
+            await session.Completion;
+            main.Close();
+        }
         Console.WriteLine("PASS bundled OCR: fragments, web captions, distractions, two lines and rolling history");
     }
 
