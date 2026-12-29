@@ -1,6 +1,6 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([switch]$Offline, [switch]$Msix, [string]$OutputDirectory = "$PSScriptRoot\out")
+param([switch]$Offline, [switch]$Msix, [string]$OutputDirectory = "$PSScriptRoot\out", [string]$VCRedist)
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -12,11 +12,12 @@ $out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($
 function Complete-Package($Path) {
     $hash = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
     "$hash  $([IO.Path]::GetFileName($Path))" | Set-Content -LiteralPath "$Path.sha256" -Encoding ASCII
-    & "$PSScriptRoot\verify.ps1" -Path $Path
+    & "$PSScriptRoot\verify.ps1" -Path $Path -RequireVCRedist:([bool]$VCRedist)
     Move-Item -LiteralPath $Path, "$Path.sha256" -Destination $out -Force
 }
 
 if ($Msix) {
+    if ($VCRedist) { throw 'The standalone VC++ installer is only for ZIP deployments.' }
     $makeAppx = Get-Command MakeAppx.exe -CommandType Application -ErrorAction SilentlyContinue
     if (!$makeAppx) {
         $makeAppx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\MakeAppx.exe" -File |
@@ -40,11 +41,11 @@ try {
     if ($Offline) {
         # An empty feed leaves only the local NuGet package cache available.
         $feed = New-Item -ItemType Directory -Path "$work\feed"
-        $restore = @('--source', $feed.FullName)
+        $restore = @('--source', $feed.FullName, '-p:OcrOffline=true')
     }
     & $dotnet publish "$PSScriptRoot\..\LineLens\LineLens.csproj" -c Release -r win-x64 --self-contained true `
         --artifacts-path "$work\build" -o "$stage\app" -p:DebugType=None -p:DebugSymbols=false `
-        -p:ContinuousIntegrationBuild=true @restore
+        -p:ContinuousIntegrationBuild=true -p:OcrEvaluation=false @restore
     if ($LASTEXITCODE -ne 0) { throw 'LineLens publish failed.' }
 
     $projectAssets = Get-Content -LiteralPath "$work\build\obj\LineLens\project.assets.json" -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -59,6 +60,18 @@ try {
     Copy-Item -LiteralPath "$core\LICENSE.TXT" -Destination "$licenses\NETCore.txt"
     Copy-Item -LiteralPath "$core\THIRD-PARTY-NOTICES.TXT" -Destination $licenses
     Copy-Item -LiteralPath "$desktop\LICENSE" -Destination "$licenses\WindowsDesktop.txt"
+    $ort = "$cache\microsoft.ml.onnxruntime\1.24.4"
+    $tensors = "$cache\system.numerics.tensors\9.0.0"
+    Copy-Item -LiteralPath "$ort\LICENSE" -Destination "$licenses\OnnxRuntime.txt"
+    Copy-Item -LiteralPath "$ort\ThirdPartyNotices.txt" -Destination "$licenses\OnnxRuntime-Notices.txt"
+    Copy-Item -LiteralPath "$ort\Privacy.md" -Destination "$licenses\OnnxRuntime-Privacy.md"
+    Copy-Item -LiteralPath "$tensors\LICENSE.TXT" -Destination "$licenses\Tensors.txt"
+    Copy-Item -LiteralPath "$tensors\THIRD-PARTY-NOTICES.TXT" -Destination "$licenses\Tensors-Notices.txt"
+    Copy-Item -LiteralPath "$PSScriptRoot\PaddleOCR.txt" -Destination $licenses
+    if ($VCRedist) {
+        $prerequisites = New-Item -ItemType Directory -Path "$stage\prerequisites"
+        Copy-Item -LiteralPath $VCRedist -Destination "$prerequisites\VC_redist.x64.exe"
+    }
     'Microsoft.Windows.SDK.NET.Ref (Microsoft.Windows.SDK.NET.dll and WinRT.Runtime.dll): https://aka.ms/WinSDKLicenseURL' |
         Set-Content -LiteralPath "$licenses\Windows-SDK.txt" -Encoding ASCII
     Copy-Item -LiteralPath "$PSScriptRoot\LineLens.cmd", "$PSScriptRoot\README.txt" -Destination $stage
