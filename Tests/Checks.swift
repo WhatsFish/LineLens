@@ -231,6 +231,7 @@ import Foundation
         print("PASS paragraph recovery, phrase boundaries and independent topic selection")
 
         try await checkMissingDetail()
+        try await checkConnections()
         try await checkFirstRun()
         try await checkInlineLookup()
         try checkNotebook()
@@ -338,6 +339,47 @@ import Foundation
         let review = ReviewItem(point: point, caption: caption)
         precondition(review.topic == topic && review.entry.expression == topic?.label && review.entry.sentence == source)
         print("PASS reusable phrase headings, grounded quotes and follow bookmarks")
+    }
+
+    @MainActor private static func checkConnections() async throws {
+        let domain = UUID().uuidString
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        precondition(Service.saved(defaults: defaults).isEmpty)
+        defaults.set("English", forKey: "model")
+        let magpie = Service.load(.magpie, defaults: defaults)
+        let kimi = Service.load(Provider.presets.first { $0.id == "moonshotai-cn" }!, defaults: defaults)
+        kimi.save(defaults: defaults)
+        precondition(Service.saved(defaults: defaults) == [kimi, magpie])
+        let first = Service(provider: .custom, address: "https://example.org/v1", model: "first", chat: true)
+        let second = Service(provider: .custom, address: "https://example.com/v1", model: "second", chat: false)
+        first.save(defaults: defaults)
+        second.save(defaults: defaults)
+        magpie.save(defaults: defaults)
+        first.save(defaults: defaults)
+        precondition(Service.saved(defaults: defaults).count == 4 && Service.load(.custom, defaults: defaults) == first)
+        var revised = second
+        revised.address = "https://example.org/v2"
+        revised.save(defaults: defaults, replacing: second)
+        let saved = Service.saved(defaults: defaults)
+        precondition(saved.contains(revised) && saved.contains(first) && !saved.contains(second) && saved.count == 4)
+        let connected = await kimi.connectionStatus(readKey: { account in
+            precondition(account == kimi.account)
+            return "fixture"
+        }, list: { service, key in
+            precondition(service == kimi && key == "fixture")
+            return [kimi.model]
+        })
+        let missing = await kimi.connectionStatus(readKey: { _ in "" }, list: { _, _ in preconditionFailure() })
+        let locked = await kimi.connectionStatus(readKey: { _ in throw Issue("locked") }, list: { _, _ in preconditionFailure() })
+        let unlisted = await magpie.connectionStatus(readKey: { _ in "" }, list: { _, _ in ["Other"] })
+        let denied = await kimi.connectionStatus(readKey: { _ in "fixture" }, list: { _, _ in throw Service.AccessDenied() })
+        let custom = await first.connectionStatus(readKey: { _ in preconditionFailure() }, list: { _, _ in preconditionFailure() })
+        precondition(denied == .denied && custom == .unavailable)
+        let offline = await magpie.connectionStatus(readKey: { _ in "" }, list: { _, _ in throw URLError(.cannotConnectToHost) })
+        precondition(connected == .connected && missing == .needsKey && locked == .locked)
+        precondition(unlisted == .unlisted && offline == .offline)
+        print("PASS saved model profiles, legacy Magpie, multiple gateways and connection states")
     }
 
     @MainActor private static func checkFirstRun() async throws {
@@ -959,6 +1001,29 @@ extension Checks {
         let minute = failure("tpm_limit", "Thu, 01 Jan 1970 00:01:00 GMT") as? ModelLimit
         precondition(minute?.retryAfter == 60 && minute?.reason.contains("Token") == true)
         print("PASS model quota, rate limits, private errors and Retry-After")
+        let deepSeek = Provider.presets.first { $0.id == "deepseek" }!
+        let sample = "I like lukewarm coffee."
+        for model in ["deepseek-flash", "deepseek-v4-pro", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp"] {
+            var route = Service(provider: deepSeek, address: deepSeek.address, model: model, chat: true)
+            let request = route.studyBody(sample, lowReasoning: false)
+            precondition(request["stream"] as? Bool == true && request["thinking"] as? [String: String] == ["type": "disabled"])
+            precondition(route.studyBody(sample, lowReasoning: false, background: true)["thinking"] == nil)
+            let first = try route.streamEvent(#"{"choices":[{"delta":{"content":"我喜欢温咖啡。\n"}}]}"#, accumulated: "")
+            precondition(first == .text("我喜欢温咖啡。\n"))
+            route.chat = false
+            precondition(route.studyBody(sample, lowReasoning: false)["thinking"] == nil)
+            route.chat = true
+            route.address = "https://example.org/v1"
+            precondition(route.studyBody(sample, lowReasoning: false)["thinking"] == nil)
+            route.provider = .custom
+            route.address = deepSeek.address
+            precondition(route.studyBody(sample, lowReasoning: false)["thinking"] == nil)
+        }
+        for model in ["deepseek-reasoner", "other"] {
+            let route = Service(provider: deepSeek, address: deepSeek.address, model: model, chat: true)
+            precondition(route.studyBody(sample, lowReasoning: false)["thinking"] == nil)
+        }
+        print("PASS DeepSeek foreground Chat thinking mode, first SSE text and unchanged background and custom routes")
         let kimi = Provider.presets.first { $0.id == "moonshotai-cn" }!
         var service = Service(provider: kimi, address: kimi.address, model: "kimi-k3.2-flash", chat: true)
         let body = service.studyBody("test", lowReasoning: true)

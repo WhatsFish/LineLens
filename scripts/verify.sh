@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 catalog="$PWD/shared/models.json"
 scene="$PWD/design/scene.json"
+icons="$PWD/shared/provider-icons"
 export LINELENS_OUT="$PWD/.build/dist"
 mkdir -p "$LINELENS_OUT"
 python3 scripts/release.py > .build/release.md
@@ -18,6 +19,7 @@ mount=$(mktemp -d)
 hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
 trap 'hdiutil detach "$mount"; rmdir "$mount"' EXIT
 codesign --verify --deep --strict "$mount/LineLens.app"
+diff -qr "$icons" "$mount/LineLens.app/Contents/Resources/provider-icons"
 cmp "$scene" "$mount/LineLens.app/Contents/Resources/scene.json"
 cmp "$catalog" "$mount/LineLens.app/Contents/Resources/models.json"
 test -x "$mount/LineLens.app/Contents/Frameworks/Sparkle.framework/Sparkle"

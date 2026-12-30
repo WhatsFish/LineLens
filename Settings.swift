@@ -1,6 +1,238 @@
 import SwiftUI
 
+struct ProviderIcon: View {
+    let provider: Provider
+    var size: CGFloat = 30
+
+    private static let images: [String: NSImage] = {
+        #if LINELENS_TOOLS
+        let folder = URL(fileURLWithPath: "shared/provider-icons", isDirectory: true)
+        #else
+        guard let folder = Bundle.main.resourceURL?.appendingPathComponent("provider-icons") else { return [:] }
+        #endif
+        var result: [String: NSImage] = [:]
+        for provider in Provider.presets {
+            result[provider.id] = NSImage(contentsOf: folder.appendingPathComponent(provider.id + ".svg"))
+        }
+        if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.yetone.magpie") {
+            result[Provider.magpie.id] = NSWorkspace.shared.icon(forFile: app.path)
+        }
+        return result
+    }()
+
+    var body: some View {
+        Group {
+            if let image = Self.images[provider.id] {
+                Image(nsImage: image).resizable().scaledToFit()
+                    .padding(provider == .magpie ? 0 : size * 0.15)
+                    .background(provider == .magpie ? Color.clear : Color.white,
+                                in: RoundedRectangle(cornerRadius: size * 0.25))
+            } else {
+                Image(systemName: provider == .magpie ? "bird.fill" : "network")
+                    .font(.system(size: size * 0.55)).foregroundStyle(.tint)
+                    .frame(width: size, height: size)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: size * 0.25))
+            }
+        }.frame(width: size, height: size).accessibilityHidden(true)
+    }
+}
+
 struct SettingsView: View {
+    @ObservedObject var state: Controller
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            ModelConnections(state: state)
+            preferences
+        }.textFieldStyle(.roundedBorder).controlSize(.large)
+    }
+
+    @ViewBuilder private var preferences: some View {
+        Divider()
+        VStack(alignment: .leading, spacing: 8) {
+            Text("视频快捷键").font(.headline)
+            ForEach(VideoAction.allCases, id: \.self) { action in
+                ShortcutRow(state: state, action: action)
+            }
+            if !state.shortcutError.isEmpty { Text(state.shortcutError).foregroundStyle(.orange) }
+        }.controlSize(.regular)
+        Divider()
+        MaiMemoSettings(sync: state.maiMemo)
+        Divider()
+        Toggle("在菜单栏显示字幕气泡图标", isOn: $state.menuVisible).toggleStyle(.switch)
+        Text("可从 Dock 或 ⌘ Tab 返回。跟看视频时，菜单栏会临时显示 ON。").font(.caption).foregroundStyle(.secondary)
+        ScreenPermissionControls(state: state)
+        Text(Bundle.main.bundlePath).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+        if !state.notice.isEmpty { Text(state.notice).font(.callout) }
+        Divider()
+        #if !LINELENS_TOOLS
+        HStack {
+            Text("LineLens \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (Build \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))").font(.headline)
+            Spacer()
+            Button("检查更新…") { state.checkUpdates() }.controlSize(.regular)
+        }
+        Toggle("自动检查新版本", isOn: Binding(get: { state.automaticChecks }, set: { state.automaticChecks = $0 }))
+            .toggleStyle(.switch).controlSize(.small)
+        Divider()
+        #endif
+        DisclosureGroup("性能诊断 · 最近 \(state.timings.count) 次") {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("累计时间 / 上一阶段耗时 · 仅保存在本次运行内存中").foregroundStyle(.secondary)
+                ForEach(state.timings) { run in
+                    Text(run.date.formatted(date: .omitted, time: .standard) + " · " + run.label).bold()
+                    Text(run.stages.joined(separator: "\n")).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
+        }.controlSize(.regular)
+    }
+}
+
+private struct ModelConnections: View {
+    @ObservedObject var state: Controller
+    @State private var editing: Service?
+    @State private var revision = 0
+    @State private var local: [Provider: [String]] = [:]
+    @State private var services: [Service]
+
+    init(state: Controller) {
+        self.state = state
+        _services = State(initialValue: Self.profiles(state))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Text("模型与连接").font(.title2.bold())
+                Spacer()
+                Button { revision += 1 } label: {
+                    Image(systemName: "arrow.clockwise")
+                }.help("刷新连接状态并检测本机服务").accessibilityLabel("刷新连接状态")
+                if !services.isEmpty {
+                    Button { state.browseServices() } label: {
+                        Label("添加服务", systemImage: "plus")
+                    }.foregroundStyle(.tint)
+                }
+            }.buttonStyle(.plain)
+            if services.isEmpty {
+                Button("连接 AI 模型") { state.browseServices() }.buttonStyle(.borderedProminent)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(services) { service in
+                        if service.id != services.first?.id { Divider().padding(.leading, 55) }
+                        ConnectionRow(service: service, active: !state.onboarding && state.service.id == service.id,
+                                      refresh: revision, select: { select(service) }, edit: { editing = service })
+                    }
+                }
+                .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
+            }
+            ForEach(Provider.allCases.filter { local[$0] != nil }, id: \.id) { provider in
+                Button {
+                    state.browseServices()
+                    state.setupPage = .connect(provider, local[provider] ?? [])
+                } label: {
+                    Label("连接检测到的 \(provider.name)", systemImage: "plus.circle")
+                }.buttonStyle(.plain).foregroundStyle(.tint)
+            }
+        }
+        .controlSize(.regular)
+        .sheet(item: $editing, onDismiss: {
+            services = Self.profiles(state)
+            revision += 1
+        }) { service in
+            ScrollView {
+                ServiceEditor(state: state, editing: service).padding(24)
+            }.frame(width: 470, height: 490)
+        }
+        #if !LINELENS_SCREENSHOTS
+        .task(id: revision) {
+            let configured = Set(services.map(\.provider))
+            let discovered = await Service.discoverLocal(excluding: configured)
+            if !Task.isCancelled { local = discovered }
+        }
+        #endif
+    }
+
+    private static func profiles(_ state: Controller) -> [Service] {
+        #if LINELENS_SCREENSHOTS
+        guard let kimi = Provider.presets.first(where: { $0.id == "moonshotai-cn" }) else { return [state.service] }
+        return [Service(provider: kimi, address: kimi.address, model: "kimi-k3.2-flash", chat: true), state.service]
+        #else
+        var services = Service.saved()
+        guard !state.onboarding else { return [] }
+        if !services.contains(where: { $0.id == state.service.id }) {
+            services.insert(state.service, at: 0)
+        }
+        return services
+        #endif
+    }
+
+    private func select(_ service: Service) {
+        guard service != state.service else { return }
+        state.activate(service)
+    }
+}
+
+private struct ConnectionRow: View {
+    let service: Service
+    let active: Bool
+    let refresh: Int
+    let select: () -> Void
+    let edit: () -> Void
+    #if LINELENS_SCREENSHOTS
+    @State private var status: Service.ConnectionStatus = .connected
+    #else
+    @State private var status: Service.ConnectionStatus = .checking
+    #endif
+    @State private var hovered = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button {
+                if status == .needsKey || status == .locked || status == .denied { edit() }
+                else { select() }
+            } label: {
+                HStack(spacing: 10) {
+                    ProviderIcon(provider: service.provider, size: 34)
+                        .overlay(alignment: .bottomTrailing) {
+                            if active {
+                                Image(systemName: "checkmark.circle.fill").font(.system(size: 14, weight: .bold))
+                                    .symbolRenderingMode(.palette).foregroundStyle(.white, Color.teal)
+                                    .background(.background, in: Circle()).offset(x: 3, y: 3)
+                            }
+                        }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(service.displayName).font(.headline).lineLimit(1).truncationMode(.middle)
+                        Text(service.model).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                            .truncationMode(.middle).help(service.model)
+                    }
+                    Spacer(minLength: 0)
+                    HStack(spacing: 5) {
+                        if status == .checking { ProgressView().controlSize(.mini) }
+                        else { Circle().fill(status == .connected ? Color.green : Color.secondary).frame(width: 6, height: 6) }
+                        Text(status.rawValue).font(.caption).foregroundStyle(.secondary)
+                    }.fixedSize().help(status.hint)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+            Button(action: edit) {
+                Image(systemName: "slider.horizontal.3").frame(width: 26, height: 28).contentShape(Rectangle())
+            }.buttonStyle(.plain).foregroundStyle(.secondary)
+                .accessibilityLabel("编辑 \(service.displayName)").help("编辑连接或测试精读")
+        }
+        .padding(.horizontal, 13).padding(.vertical, 11)
+        .background(active ? Color.teal.opacity(0.12) : Color.primary.opacity(hovered ? 0.04 : 0),
+                    in: RoundedRectangle(cornerRadius: 12))
+        .onHover { hovered = $0 }
+        .task(id: refresh) {
+            #if !LINELENS_SCREENSHOTS
+            status = .checking
+            let result = await service.connectionStatus()
+            if !Task.isCancelled { status = result }
+            #endif
+        }
+    }
+}
+
+struct ServiceEditor: View {
     @ObservedObject var state: Controller
     @State private var draft: Service
     @AppStorage("standardReasoning") private var standardReasoning = false
@@ -14,21 +246,30 @@ struct SettingsView: View {
     @State private var originalKey = ""
     @State private var manualModel = false
 
-    private let guided: Bool
+    @Environment(\.dismiss) private var dismiss
+    private let editing: Service?
+    private var guided: Bool { editing == nil }
     private let discovered: [String]
     @State private var advanced = false
 
-    init(state: Controller, provider: Provider? = nil, discovered: [String] = []) {
+    init(state: Controller, provider: Provider, discovered: [String]) {
         self.state = state
-        self.guided = provider != nil
+        self.editing = nil
         self.discovered = discovered
-        var service = provider.map(Service.load) ?? state.service
-        if let provider, provider.local {
+        var service = provider == .custom ? Service(provider: .custom, address: "", model: "", chat: true) : Service.load(provider)
+        if provider.local {
             service.address = provider.address
             if !discovered.contains(service.model) { service.model = discovered.first ?? "" }
         }
         _draft = State(initialValue: service)
         _models = State(initialValue: discovered)
+    }
+
+    init(state: Controller, editing: Service) {
+        self.state = state
+        self.editing = editing
+        self.discovered = []
+        _draft = State(initialValue: editing)
     }
 
     @ViewBuilder private var addressFields: some View {
@@ -101,62 +342,12 @@ struct SettingsView: View {
         }
     }
 
-    @ViewBuilder private var preferences: some View {
-        Divider()
-        VStack(alignment: .leading, spacing: 8) {
-            Text("视频快捷键").font(.headline)
-            ForEach(VideoAction.allCases, id: \.self) { action in
-                ShortcutRow(state: state, action: action)
-            }
-            if !state.shortcutError.isEmpty { Text(state.shortcutError).foregroundStyle(.orange) }
-        }.controlSize(.regular)
-        Divider()
-        MaiMemoSettings(sync: state.maiMemo)
-        Divider()
-        Toggle("在菜单栏显示字幕气泡图标", isOn: $state.menuVisible).toggleStyle(.switch)
-        Text("可从 Dock 或 ⌘ Tab 返回。跟看视频时，菜单栏会临时显示 ON。").font(.caption).foregroundStyle(.secondary)
-        ScreenPermissionControls(state: state)
-        Text(Bundle.main.bundlePath).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-        if !state.notice.isEmpty { Text(state.notice).font(.callout) }
-        Divider()
-        #if !LINELENS_TOOLS
-        HStack {
-            Text("LineLens \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (Build \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))").font(.headline)
-            Spacer()
-            Button("检查更新…") { state.checkUpdates() }.controlSize(.regular)
-        }
-        Toggle("自动检查新版本", isOn: Binding(get: { state.automaticChecks }, set: { state.automaticChecks = $0 }))
-            .toggleStyle(.switch).controlSize(.small)
-        Divider()
-        #endif
-        DisclosureGroup("性能诊断 · 最近 \(state.timings.count) 次") {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("累计时间 / 上一阶段耗时 · 仅保存在本次运行内存中").foregroundStyle(.secondary)
-                ForEach(state.timings) { run in
-                    Text(run.date.formatted(date: .omitted, time: .standard) + " · " + run.label).bold()
-                    Text(run.stages.joined(separator: "\n")).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
-                }
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
-        }.controlSize(.regular)
-    }
-
-    @ViewBuilder private var providerPicker: some View {
-        HStack {
-            Text("模型与连接").font(.title2.bold())
-            Spacer()
-            Button("检测本机服务") { state.browseServices() }
-                .buttonStyle(.plain).foregroundStyle(.tint).controlSize(.regular).disabled(loading)
-        }
-        Picker("服务", selection: Binding(get: { draft.provider }, set: { draft = Service.load($0) })) {
-            ForEach(Provider.allCases, id: \.self) { provider in
-                Text(provider.editable ? provider.name : provider.name + " · Beta").tag(provider)
-            }
-        }.pickerStyle(.menu)
-    }
-
     private var guidedFields: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text(draft.provider.name).font(.title.bold())
+            HStack {
+                ProviderIcon(provider: draft.provider, size: 36)
+                Text(draft.provider.name).font(.title.bold())
+            }
             if let hint = draft.provider.hint {
                 Text(hint).font(.callout).foregroundStyle(.secondary)
             }
@@ -199,42 +390,46 @@ struct SettingsView: View {
             if guided {
                 guidedFields
             } else {
-                if state.onboarding {
-                    Button("连接 AI 模型") { state.connectModel() }.buttonStyle(.borderedProminent)
-                } else {
-                    providerPicker
-                    if let hint = draft.provider.hint { Text(hint).font(.caption).foregroundStyle(.secondary) }
-                    addressFields
-                    keyField
-                    modelFields
-                    status
-                    HStack {
-                        Button("测试精读") { fetch(test: true) }.disabled(!valid || loading)
-                        Spacer()
-                        Button("保存设置") {
-                            do { try save() } catch { message = error.localizedDescription }
-                        }.buttonStyle(.borderedProminent).disabled(!valid || loading)
-                    }
-                    options
-                    Text("测试会发送固定英文例句，可能消耗服务商额度。精读时，截图留在本机，台词和前文交给所选服务处理。若首个重点缺少讲解，会自动补问一次。")
-                        .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    ProviderIcon(provider: draft.provider)
+                    Text(draft.provider.name).font(.title2.bold())
+                    Spacer()
+                    Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 }
-                preferences
+                if let hint = draft.provider.hint { Text(hint).font(.caption).foregroundStyle(.secondary) }
+                addressFields
+                keyField
+                modelFields
+                options
+                status
+                HStack {
+                    Button("测试精读") { fetch(test: true) }.disabled(!valid || loading)
+                    Spacer()
+                    Button(editing?.account == state.service.account ? "保存设置" : "保存并使用") {
+                        do { try save() } catch { message = error.localizedDescription }
+                    }.buttonStyle(.borderedProminent).disabled(!valid || loading)
+                }
+                Text("测试会发送固定英文例句，可能消耗服务商额度。截图留在本机。")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }.textFieldStyle(.roundedBorder).controlSize(.large)
         #if !LINELENS_SCREENSHOTS
         .task(id: draft.account) {
-            guard guided || !state.onboarding else { return }
             request?.cancel(); key = ""; originalKey = ""; keyReady = false; loading = false
             manualModel = false
             let presets = guided && draft.provider.local && draft.address == draft.provider.address ? discovered : draft.provider.models
             models = guided ? presets : presets + Service.textModels(draft.cached).filter { !presets.contains($0) }
             message = ""
             guard (try? draft.url()) != nil else { message = "请填写完整地址，远程服务使用 HTTPS。"; return }
+            if draft.provider == .custom, editing?.account != draft.account,
+               Service.saved().contains(where: { $0.account == draft.account }) {
+                message = "这个接口已添加，请在模型与连接中编辑。"
+                return
+            }
             do {
                 key = try Secrets.read(draft.account)
                 originalKey = key; loadedAccount = draft.account; keyReady = true
-                if ready && !guided && (draft.address == state.service.address || draft.address == draft.provider.address) {
+                if ready && !guided && draft.provider != .custom && draft.account == editing?.account {
                     fetch()
                 }
             } catch { message = error.localizedDescription }
@@ -302,7 +497,7 @@ struct SettingsView: View {
                 message = "精读通过 · " + card.translation
                 if start {
                     try save()
-                    state.showValidatedLesson(line: sample, reply: reply, card: card)
+                    if !state.settings { state.showValidatedLesson(line: sample, reply: reply, card: card) }
                 }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -317,14 +512,11 @@ struct SettingsView: View {
     private func save() throws {
         _ = try draft.url()
         draft.model = draft.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard ready else { throw Issue("请重新确认服务地址和密钥。") }
         if cleanKey != originalKey { try Secrets.store(cleanKey, account: draft.account) }
-        if draft != state.service || cleanKey != originalKey { state.follow.setExtraction(false) }
-        draft.save()
-        state.service = draft
-        state.settings = false
-        state.onboarding = false
-        state.setupPage = nil
-        state.notice = ""
+        state.activate(draft, replacing: editing, keyChanged: cleanKey != originalKey)
+        if guided { state.setupPage = nil }
+        else { dismiss() }
     }
 }
 

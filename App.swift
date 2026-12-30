@@ -184,6 +184,14 @@ private final class ReadingPanel: StudyPanel {
     @Published var setupPage: SetupPage?
     private(set) var returnToWelcome = false
 
+    func activate(_ connection: Service, replacing previous: Service? = nil, keyChanged: Bool = false) {
+        if connection != service || keyChanged { follow.setExtraction(false) }
+        connection.save(replacing: previous)
+        service = connection
+        onboarding = false
+        notice = ""
+    }
+
     func browseServices() {
         returnToWelcome = false
         setupPage = .services
