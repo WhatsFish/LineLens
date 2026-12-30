@@ -178,6 +178,49 @@ private final class ReadingPanel: StudyPanel {
     }
     @Published var settings = false
     @Published var onboarding = false
+    enum SetupPage {
+        case welcome, sample(Controller), services, connect(Provider, [String])
+    }
+    @Published var setupPage: SetupPage?
+    private(set) var returnToWelcome = false
+
+    func browseServices() {
+        returnToWelcome = false
+        setupPage = .services
+    }
+
+    func prepareLaunch(defaults: UserDefaults) {
+        onboarding = defaults.string(forKey: "provider") == nil && defaults.dictionary(forKey: "modelCache") == nil
+            && defaults.string(forKey: "model") == nil
+        setupPage = onboarding && !defaults.bool(forKey: "localFollowOnly") ? .welcome : nil
+    }
+
+    func useLocalFollow(defaults: UserDefaults = .standard) {
+        defaults.set(true, forKey: "localFollowOnly")
+        setupPage = nil
+        settings = false
+    }
+
+    func connectModel() {
+        showingNotebook = false
+        switch setupPage {
+        case .connect, .services: return
+        case .welcome, .sample:
+            returnToWelcome = true
+            setupPage = .services
+        case nil:
+            if onboarding { browseServices() }
+            else { settings = true }
+        }
+    }
+
+    @objc func openWelcome() {
+        guard !busy else { show(); return }
+        showingNotebook = false
+        settings = false
+        setupPage = .welcome
+        show()
+    }
     @Published var menuVisible = UserDefaults.standard.bool(forKey: "showMenu") {
         didSet {
             item?.isVisible = menuVisible || tracking
@@ -212,6 +255,29 @@ private final class ReadingPanel: StudyPanel {
     var displayedTopic: LearningCard.Topic? {
         if let activeTopic { return card?.topics.first { $0.id == activeTopic.id } ?? activeTopic }
         return card?.topics.first
+    }
+
+    func showValidatedLesson(line sample: String, reply: String, card: LearningCard) {
+        guard line.isEmpty, !busy else { return }
+        line = sample
+        sentenceAnswer = reply
+        sentenceCard = card
+        answer = reply
+        self.card = card
+    }
+
+    static func sampleLesson() throws -> Controller {
+        let scene = try StudyScene.load()
+        let lesson = Controller()
+        lesson.notebook = Notebook(url: nil)
+        lesson.explain = { _, _, _, _, _, _, _ in throw Issue("示例仅支持离线内容。") }
+        let card = try Tutor.validatedSample(scene.answer, source: scene.line)
+        lesson.showValidatedLesson(line: scene.line, reply: scene.answer, card: card)
+        for target in LookupWords.tokens(in: scene.line) {
+            guard let definition = scene.definition(for: target.word) else { throw Issue("示例词条不完整。") }
+            lesson.cachedWords[target] = ([target.word] + definition).joined(separator: "\n")
+        }
+        return lesson
     }
 
     private func resetCards() {
@@ -365,8 +431,7 @@ private final class ReadingPanel: StudyPanel {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        onboarding = UserDefaults.standard.string(forKey: "provider") == nil && UserDefaults.standard.dictionary(forKey: "modelCache") == nil && UserDefaults.standard.string(forKey: "model") == nil
-        settings = onboarding
+        prepareLaunch(defaults: .standard)
         #if !LINELENS_TOOLS
         NotificationCenter.default.addObserver(self, selector: #selector(updateWindowBecameKey(_:)),
                                                name: NSWindow.didBecomeKeyNotification, object: nil)
@@ -414,6 +479,7 @@ private final class ReadingPanel: StudyPanel {
         let application = main.addItem(withTitle: "LineLens", action: nil, keyEquivalent: "")
         let menu = NSMenu()
         menu.addItem(withTitle: "打开 LineLens", action: #selector(openStudy), keyEquivalent: "0")
+        menu.addItem(withTitle: "入门体验…", action: #selector(openWelcome), keyEquivalent: "").target = self
         #if !LINELENS_TOOLS
         menu.addItem(withTitle: "检查更新…", action: #selector(checkUpdates), keyEquivalent: "").target = self
         #endif
@@ -430,8 +496,8 @@ private final class ReadingPanel: StudyPanel {
         main.addItem(withTitle: "编辑", action: nil, keyEquivalent: "").submenu = edit
         NSApp.mainMenu = main
     }
-    @objc func openStudy() { showingNotebook = false; settings = false; show() }
-    @objc func openSettings() { showingNotebook = false; settings = true; show() }
+    @objc func openStudy() { setupPage = nil; showingNotebook = false; settings = false; show() }
+    @objc func openSettings() { setupPage = nil; showingNotebook = false; settings = true; show() }
     func updateIcon() {
         item.isVisible = menuVisible || tracking
         NSApp.dockTile.badgeLabel = tracking ? "ON" : nil
@@ -629,6 +695,7 @@ private final class ReadingPanel: StudyPanel {
         } catch { notice = captureMessage(error) }
     }
     func begin(_ source: VideoSource) {
+        setupPage = nil
         picking = false
         if busy { cancel() }
         selected = nil
@@ -656,10 +723,12 @@ private final class ReadingPanel: StudyPanel {
         }
     }
     func study(_ caption: Caption) {
+        setupPage = nil
         showingNotebook = false
         settings = false
         line = caption.text
         selected = caption
+        if onboarding { connectModel(); show(); return }
         submit()
         presentReading()
     }
@@ -703,8 +772,10 @@ private final class ReadingPanel: StudyPanel {
         activity = nil
     }
     func readLine() {
+        if onboarding { connectModel(); show(); return }
         guard let pid = frontPID() else { return }
         cancel()
+        setupPage = nil
         showingNotebook = false
         settings = false
         beginTiming("截图精读")
@@ -736,6 +807,7 @@ private final class ReadingPanel: StudyPanel {
         }
     }
     func submit() {
+        if onboarding { connectModel(); return }
         cancel()
         resetCards()
         beginTiming("文本精读")
@@ -746,6 +818,7 @@ private final class ReadingPanel: StudyPanel {
     }
 
     func lookup(_ target: LookupWords.Target) {
+        if onboarding { connectModel(); return }
         guard LookupWords.tokens(in: line).contains(target), selectedWord != target || needsRetry else { return }
         if !wordMode && (busy || !answer.isEmpty) {
             // Keep the actual page, including any streamed sections, across sibling lookups.
@@ -800,7 +873,7 @@ private final class ReadingPanel: StudyPanel {
 
     private func analyze(focus: String = "", topic: LearningCard.Topic? = nil) async {
         guard !Task.isCancelled else { return }
-        if onboarding { settings = true; show(); activity = nil; return }
+        if onboarding { activity = nil; connectModel(); show(); return }
         if topic == nil {
             answer = ""
             card = nil
