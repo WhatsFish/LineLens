@@ -142,7 +142,8 @@ internal static class ViewingCheck
         var video = new SampleWindow();
         video.Show();
         var target = Program.Target(video);
-        var main = new MainWindow(new SettingsStore(Path.Combine(folder.FullName, "test.dat")), () => target, mock.Address,
+        VideoWindow? foreground = target;
+        var main = new MainWindow(new SettingsStore(Path.Combine(folder.FullName, "test.dat")), () => foreground, mock.Address,
             _ => throw new Exception("Unexpected copy"), () => [target], folder.FullName, Register,
             UiCapture.Sample(video, folder.FullName));
         async Task Shot(Window window, string name)
@@ -186,12 +187,24 @@ internal static class ViewingCheck
             bar.Left = SystemParameters.WorkArea.Left + 100;
             bar.Top = SystemParameters.WorkArea.Top + 100;
             await Shot(bar, "Standby");
+            foreground = null;
+            foreach (var action in new Action[] { () => Click(bar.Study), () => Click(bar.Follow), bindings[study], bindings[follow] })
+            {
+                action();
+                Require(bar.IsVisible && main.WindowState == WindowState.Minimized &&
+                    main.Reading == null && !main.Follow.Live, "Missing foreground restored home or reused a video");
+            }
+            foreground = target;
             Click(bar.Study);
             await Until(() => main.Reading != null && main.CopyNotes.IsEnabled, "study from standby");
             Require(!bar.IsVisible && Math.Abs(bar.Left - main.Reading!.Left) <= 1 &&
                 Math.Abs(bar.Top - main.Reading.Top) <= 1, "Standby lost its position");
             main.HandleShortcut(Key.Escape, ModifierKeys.None);
             Require(bar.IsVisible && main.Reading == null, "Esc did not restore standby");
+            foreground = null;
+            Click(bar.Follow);
+            Require(bar.IsVisible && !main.Follow.Live, "Follow reused the previous reading target");
+            foreground = target;
             Click(bar.Dismiss);
             bindings[study]();
             await Until(() => main.Reading != null && main.CopyNotes.IsEnabled, "hidden study");

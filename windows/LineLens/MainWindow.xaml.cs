@@ -130,7 +130,13 @@ public partial class MainWindow : Window
         this.availableWindows = availableWindows ?? VideoWindow.Available;
         this.writeNotes = writeNotes ?? Clipboard.SetText;
         InitializeComponent();
-        ApplyTheme(new Windows.UI.ViewManagement.UISettings().GetColorValue(Windows.UI.ViewManagement.UIColorType.Background).R < 128);
+        var theme = new Windows.UI.ViewManagement.UISettings();
+        void RefreshTheme() => ApplyTheme(theme.GetColorValue(Windows.UI.ViewManagement.UIColorType.Background).R < 128);
+        void ColorsChanged(Windows.UI.ViewManagement.UISettings sender, object args) => Dispatcher.InvokeAsync(RefreshTheme);
+        RefreshTheme();
+        SourceInitialized += (_, _) => ApplyCaption();
+        theme.ColorValuesChanged += ColorsChanged;
+        Closed += (_, _) => theme.ColorValuesChanged -= ColorsChanged;
         SourceLine.Lookup += LookupWord;
         BindCard(Answer);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
@@ -189,7 +195,31 @@ public partial class MainWindow : Window
         Resources["ButtonSurface"] = dark ? new SolidColorBrush(Color.FromRgb(59, 65, 75)) : new SolidColorBrush(Color.FromRgb(239, 239, 239));
         Resources["Warning"] = dark ? Brushes.LightSalmon : Brushes.Firebrick;
         Answer.DarkTheme = dark;
+        ApplyCaption();
     }
+
+    private void ApplyCaption()
+    {
+        if (PresentationSource.FromVisual(this) is not HwndSource source) return;
+        const int immersiveDarkMode = 20, captionColor = 35, textColor = 36, systemDefault = -1;
+        int ColorRef(string key)
+        {
+            if (SystemParameters.HighContrast) return systemDefault;
+            var color = ((SolidColorBrush)Resources[key]).Color;
+            return color.R | color.G << 8 | color.B << 16;
+        }
+        void Set(int attribute, int value)
+        {
+            int result = DwmSetWindowAttribute(source.Handle, attribute, ref value, sizeof(int));
+            if (result < 0) System.Diagnostics.Trace.WriteLine($"DWM attribute {attribute}: {result:X8}");
+        }
+        Set(immersiveDarkMode, !SystemParameters.HighContrast && Answer.DarkTheme ? 1 : 0);
+        Set(captionColor, ColorRef("Paper"));
+        Set(textColor, ColorRef("Ink"));
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int size);
 
     private void ShowNotebook(object sender, RoutedEventArgs e) => OpenNotebook();
 
@@ -296,8 +326,7 @@ public partial class MainWindow : Window
         {
             if (operation == null)
             {
-                RestoreWindow();
-                ShowError("请先切换到视频窗口再按快捷键，不能捕获桌面或本应用。");
+                ShowTargetError("请先切换到视频窗口再试，不能捕获桌面或本应用。");
             }
             return;
         }

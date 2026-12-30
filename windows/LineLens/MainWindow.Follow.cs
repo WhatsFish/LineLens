@@ -69,8 +69,7 @@ public partial class MainWindow
         }
         catch (InvalidOperationException ex)
         {
-            RestoreWindow();
-            ShowError(ex.Message);
+            ShowTargetError(ex.Message);
             return;
         }
         CloseReading();
