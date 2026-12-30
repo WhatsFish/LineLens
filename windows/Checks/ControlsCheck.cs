@@ -139,10 +139,28 @@ internal static class ControlsCheck
                 "Permission was not saved or saving sent text");
             var privacy = new SettingsWindow(store, store.Load()) { Owner = main };
             privacy.Show();
+            await Shot((FrameworkElement)privacy.Content, directory, "Settings");
+            privacy.Height = 480;
             Require(privacy.ShareText.IsChecked == true &&
                 privacy.Privacy.NavigateUri.AbsoluteUri == "https://whatsfish.github.io/LineLens/privacy/" &&
                 privacy.ReportContent.NavigateUri.AbsoluteUri == "https://github.com/WhatsFish/LineLens/issues",
                 "Saved choice or policy unavailable");
+            Require(!privacy.Details.IsVisible && !privacy.Diagnostics.IsExpanded, "Secondary details open by default");
+            privacy.Disclosure.RaiseEvent(new RoutedEventArgs(System.Windows.Documents.Hyperlink.ClickEvent));
+            Require(privacy.Details.IsVisible && privacy.ShareText.IsChecked == true, "Details changed permission");
+            await Shot((FrameworkElement)privacy.Content, directory, "Settings-details");
+            privacy.Disclosure.RaiseEvent(new RoutedEventArgs(System.Windows.Documents.Hyperlink.ClickEvent));
+            Require(!privacy.Details.IsVisible && privacy.Service.Focus(), "Cannot return to service");
+            Require(privacy.Service.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)) &&
+                privacy.Address.IsKeyboardFocusWithin, "Tab skipped service address");
+            Require(privacy.Test.Focus() && privacy.Test.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)) &&
+                privacy.Enable.IsKeyboardFocused && privacy.Enable.IsDefault && privacy.Cancel.IsCancel, "Model keyboard actions");
+            Require(privacy.Enable.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)) &&
+                privacy.Memo.IsKeyboardFocused, "Tab skipped sync settings");
+            privacy.Diagnostics.IsExpanded = true;
+            await Until(() => privacy.SettingsScroll.VerticalOffset > 0 && privacy.Entries.IsVisible, "short settings scroll");
+            Require(privacy.Cancel.Focus() && privacy.Cancel.TranslatePoint(new Point(), privacy).Y >=
+                privacy.SettingsScroll.ActualHeight, "Cancel scrolled out of view");
             privacy.Model.Text = "another";
             Require(privacy.ShareText.IsChecked == false, "Changing the model retained permission");
             privacy.ShareText.IsChecked = true;

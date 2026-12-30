@@ -355,7 +355,7 @@ public partial class MainWindow : Window
         try
         {
             var dialog = new SettingsWindow(store, settings, models, Timings) { Owner = this };
-            if (updates != null) dialog.EnableUpdates(updates);
+            if (updates != null) dialog.EnableUpdates(updates, sender == Settings);
             if (sender == ShortcutError || sender == FollowError) dialog.Shortcuts.IsExpanded = true;
             var saved = dialog.ShowDialog();
             if (dialog.InstallerStarted) { Quit(); return; }
