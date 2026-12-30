@@ -108,11 +108,12 @@ private final class ReadingPanel: StudyPanel {
         return follow.lines[..<index]
     }
     @Published var answer = ""
-    @Published private(set) var wordMode = false
+    @Published private(set) var selectedWord: LookupWords.Target?
+    var wordMode: Bool { selectedWord != nil }
     @Published var notice = ""
     @Published private(set) var activity: String?
     var busy: Bool { activity != nil }
-    var readingReady: Bool { !answer.isEmpty && (!busy || answer.contains("\n")) }
+    var readingReady: Bool { wordMode || (!answer.isEmpty && (!busy || answer.contains("\n"))) }
     @Published private(set) var checkingAccess = false
     var tracking: Bool { follow.live }
     @Published var accessDenied = false
@@ -187,9 +188,21 @@ private final class ReadingPanel: StudyPanel {
     private var cachedAnswers: [String: String] = [:]
     private var activeTopic: LearningCard.Topic?
     private var studyContext = ""
-    private var selectedWord = ""
-    private var cachedWords: [String: String] = [:]
-    private var previousTopic: LearningCard.Topic?
+    private var cachedWords: [LookupWords.Target: String] = [:]
+    struct LookupParent {
+        let card: LearningCard?
+        let answer: String
+        let active: LearningCard.Topic?
+        let topic: LearningCard.Topic?
+        let entry: NotebookEntry?
+        let needsRetry: Bool
+    }
+    private(set) var lookupParent: LookupParent?
+    var expressionTopic: LearningCard.Topic? {
+        guard let topic = wordMode ? lookupParent?.topic : displayedTopic,
+              ["短语", "搭配", "句式"].contains(topic.kind) else { return nil }
+        return topic
+    }
     var displayedTopic: LearningCard.Topic? {
         if let activeTopic { return card?.topics.first { $0.id == activeTopic.id } ?? activeTopic }
         return card?.topics.first
@@ -204,9 +217,8 @@ private final class ReadingPanel: StudyPanel {
         sentenceAnswer = ""
         studyContext = ""
         cachedWords = [:]
-        previousTopic = nil
-        selectedWord = ""
-        wordMode = false
+        lookupParent = nil
+        selectedWord = nil
         needsRetry = false
     }
 
@@ -239,7 +251,8 @@ private final class ReadingPanel: StudyPanel {
         guard let base = sentenceCard, let topic = base.topics.first(where: { $0.id == topic.id }) else { return }
         cancel()
         activeTopic = topic
-        wordMode = false
+        selectedWord = nil
+        lookupParent = nil
         notice = ""
         needsRetry = false
         if let saved = cachedAnswers[topic.id] {
@@ -258,20 +271,23 @@ private final class ReadingPanel: StudyPanel {
     }
 
     private var sentenceAnswer = ""
-    var canRestoreSentence: Bool { wordMode && (sentenceCard?.topics.isEmpty == false || !sentenceAnswer.isEmpty) }
+    var canRestoreSentence: Bool { lookupParent != nil }
     @Published private(set) var needsRetry = false
     func retryStudy() {
         if let activeTopic { choose(activeTopic) }
-        else { submit(focus: wordMode ? selectedWord : "") }
+        else if let selectedWord { lookup(selectedWord) }
+        else { submit() }
     }
     func restoreSentence() {
+        guard let parent = lookupParent else { return }
         cancel()
-        wordMode = false
+        selectedWord = nil
+        lookupParent = nil
         notice = ""
-        activeTopic = nil
-        needsRetry = false
-        if let topic = previousTopic ?? sentenceCard?.topics.first { choose(topic) }
-        else { display(sentenceAnswer, streaming: false) }
+        activeTopic = parent.active
+        card = parent.card
+        answer = parent.answer
+        needsRetry = parent.needsRetry
     }
     private var item: NSStatusItem!
     deinit {
@@ -279,6 +295,7 @@ private final class ReadingPanel: StudyPanel {
     }
     private var previousApp: NSRunningApplication?
     private var operation: Task<Void, Never>?
+    private var requestID = UUID()
 
     #if !LINELENS_TOOLS
     private lazy var updates = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
@@ -667,6 +684,7 @@ private final class ReadingPanel: StudyPanel {
             progress("已停止", nil)
             needsRetry = true
         }
+        requestID = UUID()
         operation?.cancel()
         activity = nil
     }
@@ -703,29 +721,55 @@ private final class ReadingPanel: StudyPanel {
             }
         }
     }
-    func submit(focus: String = "") {
+    func submit() {
         cancel()
-        if !focus.isEmpty {
-            if !wordMode { previousTopic = activeTopic }
-            selectedWord = focus
-            if let saved = cachedWords[focus] {
-                activeTopic = nil
-                wordMode = true
-                notice = ""
-                needsRetry = false
-                display(saved, streaming: false)
-                return
-            }
-        }
-        beginTiming(focus.isEmpty ? "文本精读" : "指定查词")
+        resetCards()
+        beginTiming("文本精读")
         answer = ""
         notice = ""
-        activity = focus.isEmpty ? "正在分析台词…" : "正在查词…"
-        operation = Task { await analyze(focus: focus) }
+        activity = "正在分析台词…"
+        operation = Task { await analyze() }
+    }
+
+    func lookup(_ target: LookupWords.Target) {
+        guard LookupWords.tokens(in: line).contains(target), selectedWord != target || needsRetry else { return }
+        if !wordMode && (busy || !answer.isEmpty) {
+            // Keep the actual page, including any streamed sections, across sibling lookups.
+            lookupParent = LookupParent(card: card, answer: answer, active: activeTopic, topic: displayedTopic,
+                                        entry: currentEntry, needsRetry: busy || needsRetry)
+        }
+        cancel()
+        selectedWord = target
+        activeTopic = nil
+        notice = ""
+        needsRetry = false
+        if let saved = cachedWords[target] {
+            display(saved, streaming: false)
+            return
+        }
+        beginTiming("指定查词")
+        card = nil
+        answer = ""
+        activity = "正在查「\(target.word)」…"
+        operation = Task { await analyze(focus: target.word) }
     }
 
     private func request(focus: String = "", topic: LearningCard.Topic? = nil) async throws -> String {
-        let result = try await explain(line, studyContext, service, focus, topic, progress)
+        var occurrence: Int?
+        var contextTopic = topic
+        if let selectedWord {
+            occurrence = LookupWords.tokens(in: line).filter {
+                $0.range.location <= selectedWord.range.location && $0.word.lowercased() == focus.lowercased()
+            }.count
+            if let parent = expressionTopic, parent.lookupHits(in: line).contains(where: { $0.target == selectedWord }) {
+                contextTopic = parent
+            }
+        }
+        let id = requestID
+        let result = try await explain(line, studyContext, service, focus, contextTopic, occurrence) { [weak self] stage, partial in
+            guard let self, self.requestID == id else { return }
+            self.progress(stage, partial)
+        }
         try Task.checkCancellation()
         display(result, streaming: false)
         return result
@@ -747,20 +791,16 @@ private final class ReadingPanel: StudyPanel {
             answer = ""
             card = nil
             activeTopic = nil
-            wordMode = !focus.isEmpty
-            if !wordMode { resetCards() }
-            else if sentenceCard == nil { studyContext = preceding.suffix(8).map(\.text).joined(separator: "\n") }
+            if sentenceCard == nil { studyContext = preceding.suffix(8).map(\.text).joined(separator: "\n") }
             activity = wordMode ? "正在解析「\(focus)」的词义和用法…" : "正在翻译并分析台词…"
-        }
-        if topic == nil && !wordMode {
-            studyContext = preceding.suffix(8).map(\.text).joined(separator: "\n")
         }
         do {
             if let topic {
                 try await loadDetail(topic)
-            } else if wordMode {
+            } else if let selectedWord {
                 let result = try await request(focus: focus)
-                cachedWords[focus] = result
+                guard card != nil else { throw Issue("词条缺少详细释义，请重试。") }
+                cachedWords[selectedWord] = result
             } else {
                 let result = try await request()
                 sentenceCard = card

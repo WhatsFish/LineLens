@@ -231,6 +231,7 @@ import Foundation
         print("PASS paragraph recovery, phrase boundaries and independent topic selection")
 
         try await checkMissingDetail()
+        try await checkInlineLookup()
         try checkNotebook()
         try await checkMaiMemo()
 
@@ -315,6 +316,115 @@ import Foundation
         print("PASS reusable phrase headings, grounded quotes and follow bookmarks")
     }
 
+    @MainActor private static func checkInlineLookup() async throws {
+        let tokens = LookupWords.tokens(in: "🎬 She's well-read, isn’t she? Of course.")
+        precondition(tokens.map(\.word) == ["She's", "well-read", "isn’t", "she", "Of", "course"])
+        precondition(tokens[0].range.location == 3)
+        for (kind, quote, pattern, expected) in [
+            ("短语", "took Ben for granted", "take someone for granted", ["took", "for", "granted"]),
+            ("搭配", "got Ben back on his feet", "", ["got", "back", "on", "his", "feet"]),
+            ("句式", "had the team in mind", "", ["had", "in", "mind"]),
+            ("搭配", "a few ounces of", "", ["a", "few", "ounces", "of"])
+        ] {
+            let topic = LearningCard.Topic(kind: kind, expression: quote, meaning: "简释", pattern: pattern)
+            let source = "They \(quote)."
+            let hits = topic.lookupHits(in: source)
+            precondition(hits.map(\.target.word) == expected)
+            for hit in hits {
+                let label = (topic.label as NSString).substring(with: hit.range)
+                precondition(!["someone", "something", "…"].contains(label))
+                precondition((source as NSString).substring(with: hit.target.range) == hit.target.word)
+            }
+        }
+
+        let state = Controller()
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        state.notebook = Notebook(url: folder.appending(path: "lookup.sqlite"))
+        state.line = "It was cold, and she got cold feet."
+        let sentence = "天气很冷，她也打了退堂鼓。\n短语｜got cold feet｜临阵退缩"
+        let detail = "本句用法｜她打了退堂鼓。\n关键结构｜get cold feet\n例句｜He got cold feet. 他退缩了。"
+        var requests: [String] = []
+        var late: StudyEvent?
+        var fail = true
+        state.explain = { line, _, _, focus, topic, occurrence, event in
+            precondition(line == state.line)
+            if focus.isEmpty { return sentence + "\n" + detail }
+            requests.append(focus)
+            if focus == "cold" && occurrence == 1 {
+                precondition(topic == nil)
+                return "cold\n冷的\n本句用法\n指天气寒冷。"
+            }
+            precondition(topic?.expression == "got cold feet")
+            if focus == "cold" {
+                precondition(occurrence == 2)
+                late = event
+                if fail { fail = false; throw Issue("retry") }
+                return "cold\n冷的\n本句用法\n习语中的修饰语。"
+            }
+            return "feet\n脚\n本句用法\n习语中固定用复数。"
+        }
+        func finish() async {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while state.busy && ContinuousClock.now < deadline { await Task.yield() }
+            precondition(!state.busy)
+        }
+        state.submit()
+        await finish()
+        guard let phrase = state.expressionTopic, let entry = state.currentEntry else { preconditionFailure() }
+        try state.notebook.save(entry)
+        let hits = phrase.lookupHits(in: state.line)
+        let cold = hits[1].target
+        let feet = hits[2].target
+        state.lookup(cold)
+        precondition(state.readingReady && state.busy && state.lookupParent?.topic == phrase)
+        await finish()
+        precondition(state.needsRetry && state.canRestoreSentence)
+        state.retryStudy()
+        await finish()
+        state.lookup(feet)
+        await finish()
+        late?("", "cold\n迟到的回答")
+        guard let word = state.currentEntry else { preconditionFailure() }
+        precondition(word.expression == "foot" && word.translation == entry.translation && word.sentence == state.line)
+        try state.notebook.save(word)
+        precondition(state.notebook.entries.count == 2 && state.lookupParent?.entry?.key == entry.key)
+        state.lookup(LookupWords.tokens(in: state.line)[2])
+        await finish()
+        precondition(state.answer.contains("天气寒冷"))
+        state.lookup(cold)
+        precondition(!state.busy && state.answer.contains("修饰语"))
+        state.restoreSentence()
+        precondition(state.displayedTopic == phrase && state.card?.sections == entry.sections && !state.needsRetry)
+        state.lookup(hits[0].target)
+        state.restoreSentence()
+        await Task.yield()
+        precondition(!state.busy && state.displayedTopic == phrase)
+        precondition(requests == ["cold", "cold", "feet", "cold"])
+
+        // A lookup may interrupt the original stream before its details arrive.
+        var interrupted = false
+        state.explain = { _, _, _, focus, _, _, event in
+            if !focus.isEmpty { return "feet\n脚\n本句用法\n习语中固定用复数。" }
+            event("", sentence + "\n")
+            interrupted = true
+            try await Task.sleep(for: .seconds(5))
+            return sentence + "\n" + detail
+        }
+        state.submit()
+        while !interrupted && state.busy { await Task.yield() }
+        precondition(state.busy && state.expressionTopic == phrase)
+        state.lookup(feet)
+        await finish()
+        precondition(state.wordMode && state.canRestoreSentence)
+        state.restoreSentence()
+        precondition(state.displayedTopic == phrase && state.needsRetry && !state.busy)
+        state.line = "They left."
+        state.lookup(feet)
+        precondition(!state.wordMode && !state.busy && state.card == nil)
+        print("PASS inline lookup, template mapping, repeated words, independent bookmarks, retries and restore")
+    }
+
     @MainActor private static func checkMissingDetail() async throws {
         let state = Controller()
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
@@ -327,7 +437,7 @@ import Foundation
         var sentenceReply = brief
         var detailReply = detail
         var lookupReply = "regulations\n法规\n本句用法\n指要查阅的各项规定。"
-        state.explain = { _, _, _, focus, topic, event in
+        state.explain = { _, _, _, focus, topic, _, event in
             if !focus.isEmpty {
                 requests.append(focus)
                 return lookupReply
