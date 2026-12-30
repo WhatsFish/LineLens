@@ -21,7 +21,7 @@ public partial class MainWindow
     internal void OnFollowShortcut(VideoWindow? foregroundWindow)
     {
         if (Follow.Live) Follow.Stop();
-        else if (!configuring && operation == null) StartFollow(foregroundWindow, settings);
+        else if (!Configuring && operation == null) StartFollow(foregroundWindow, settings);
     }
 
     private void ToggleFollow(object sender, RoutedEventArgs e)
@@ -116,7 +116,7 @@ public partial class MainWindow
 
     private async void StudyCaption(Caption caption, bool inEditor)
     {
-        if (configuring || Follow.Target == null) return;
+        if (Configuring || Follow.Target == null) return;
         if (!Follow.History.Lines.Contains(caption)) return;
         if (selected == Follow.Target && historySelection == caption && Result.Text == caption.Text &&
             studySession != null && (operation != null || studySession.HasSentence))

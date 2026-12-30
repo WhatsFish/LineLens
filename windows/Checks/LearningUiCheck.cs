@@ -462,7 +462,7 @@ internal static class LearningUiCheck
         window.EnableTray();
         window.Show();
         await Until(() => window.Tray != null && window.ModelName.Text.Contains(model.Model), "test tray loaded");
-        SetPermission(window, true);
+        await SetPermission(window, true);
         await CheckCaptureAsync(window, model, mock);
     }
 
@@ -475,17 +475,12 @@ internal static class LearningUiCheck
         learning.Enable(model, window.Follow.History.Current);
         await Until(() => mock.Batches.Count == 1, "authorized current before model change");
         learning.Observe(new Caption("Queued only.", DateTimeOffset.Now));
-        _ = window.Dispatcher.InvokeAsync(() =>
-        {
-            var dialog = window.OwnedWindows.OfType<SettingsWindow>().Single();
-            dialog.Opacity = 0;
-            dialog.Service.SelectedIndex = (int)Provider.Custom;
-            dialog.Address.Text = mock.Address;
-            dialog.Model.Text = "local-mock";
-            Click(dialog.Enable);
-            if (dialog.IsVisible) dialog.Close();
-        });
         Click(window.Settings);
+        var page = window.Preferences!;
+        page.Service.SelectedIndex = (int)Provider.Custom;
+        page.Address.Text = mock.Address;
+        page.Model.Text = "local-mock";
+        Click(page.Enable);
         Require(!learning.Enabled && window.ModelName.Text.Contains("local-mock") && window.Follow.Extraction.Enabled,
             "Model change restarted extraction or overwrote the preference");
         window.Follow.Stop();

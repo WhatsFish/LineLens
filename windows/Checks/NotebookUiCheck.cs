@@ -32,7 +32,7 @@ internal static class NotebookUiCheck
         {
             main.Show();
             await Until(() => main.ModelName.Text.Contains(ModelSettings.DefaultModel), "mock ready");
-            SetPermission(main, true);
+            await SetPermission(main, true);
             main.Result.Text = source;
             Click(main.Study);
             await Until(() => main.Answer.Star.IsVisible, "draft");

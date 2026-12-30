@@ -24,39 +24,39 @@ internal static class ModelSettingsCheck
         var store = new SettingsStore(path);
         try
         {
-            if (directory != null) Screenshot(store, directory);
-            var draft = new SettingsWindow(store, ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address));
+            if (directory != null) await Screenshot(store, directory, folder.FullName);
+            var draft = new SettingsPage(store, ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address));
             Require(!draft.Test.IsEnabled && draft.ShareText.IsChecked == false, "Discovery granted consent");
             Click(draft.Refresh);
             await Until(() => draft.Refresh.IsEnabled, "refresh models");
             Require(draft.Models.Length == 2 && mock.Validations == 0 && mock.Requests.IsEmpty, "Refresh sent text");
-            Save(draft);
+            await Save(draft);
             Require(store.Load() is { AllowText: false, NeedsValidation: true } && mock.Validations == 0,
                 "Local-only save bypassed onboarding or sent text");
-            draft = new SettingsWindow(store, store.Load());
+            draft = new SettingsPage(store, store.Load());
             draft.ShareText.IsChecked = true;
             Require(draft.Test.IsEnabled && Equals(draft.Enable.Content, "验证并保存"), "Missing explicit onboarding");
-            Save(draft);
+            await Save(draft);
             Require(store.Load() is { AllowText: true, NeedsValidation: false } && mock.Validations == 1 &&
                 mock.Requests.IsEmpty && mock.Batches.IsEmpty, "First save did not send only the sample");
-            draft = new SettingsWindow(store, store.Load());
+            draft = new SettingsPage(store, store.Load());
             draft.Protocol.SelectedIndex = 0;
             Require(draft.ShareText.IsChecked == false, "Changed protocol retained permission");
             draft.Streaming.IsChecked = false;
             draft.Secret.Password = mock.Key;
             draft.ShareText.IsChecked = true;
-            Save(draft);
+            await Save(draft);
             var saved = store.Load();
             Require(saved is { AllowText: true, Streaming: false, Chat: true } && saved.Key == mock.Key
                 && File.ReadAllBytes(path).AsSpan().IndexOf(Encoding.UTF8.GetBytes(mock.Key)) < 0 && mock.Validations == 1,
                 "Direct save, DPAPI or streaming option failed");
-            draft = new SettingsWindow(store, saved);
+            draft = new SettingsPage(store, saved);
             draft.ShareText.IsChecked = false;
-            Save(draft);
+            await Save(draft);
             Require(store.Load()?.AllowText == false && mock.Validations == 1, "Revocation transmitted text");
             store.Save(null);
 
-            draft = new SettingsWindow(store, ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address));
+            draft = new SettingsPage(store, ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address));
             draft.ShareText.IsChecked = true;
             foreach (string text in new[] { "OK", "我喜欢温咖啡。\n词汇｜lukewarm｜微温的", "我喜欢温咖啡。\n词汇｜iced｜冰的\n本句用法｜这里讲温度。" })
             {
@@ -83,14 +83,14 @@ internal static class ModelSettingsCheck
             release.SetResult();
             await Task.Delay(150);
             Require(!store.Exists && draft.Error.Text == "", "Late validation saved a changed draft");
-            draft.Close();
+            draft.Dispose();
             mock.Respond = null;
-            draft = new SettingsWindow(store, ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address));
+            draft = new SettingsPage(store, ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address));
             draft.ShareText.IsChecked = true;
             Click(draft.Test);
             await Until(() => draft.Test.IsEnabled, "test only");
             Require(!store.Exists && draft.Error.Text.Contains("精读通过"), "Test persisted a profile");
-            Save(draft);
+            await Save(draft);
             Require(mock.Validations == 2 && store.Load()?.AllowText == true, "Reposted after explicit test");
             Console.WriteLine("PASS WPF first validation, invalid and stale responses, test reuse, refresh, DPAPI, save and revoke");
             await CheckDeepSeekPreview(mock);
@@ -100,7 +100,7 @@ internal static class ModelSettingsCheck
         finally
         {
             store.Save(null);
-            folder.Delete();
+            folder.Delete(true);
         }
     }
 
@@ -213,7 +213,7 @@ internal static class ModelSettingsCheck
             var key = preset?.Local == true || id == "magpie" ? "" : Guid.NewGuid().ToString("N");
             var api = new SampleApi(address, model, key, chat, id == "moonshotai-cn");
             using var client = new HttpClient(api);
-            var dialog = new SettingsWindow(store, null, transport: client);
+            var dialog = new SettingsPage(store, null, transport: client);
             if (provider == Provider.Catalog)
                 dialog.Service.SelectedItem = dialog.Service.Items.OfType<ComboBoxItem>().Single(i => i.Tag as string == id);
             else dialog.Service.SelectedIndex = (int)provider;
@@ -225,7 +225,7 @@ internal static class ModelSettingsCheck
             Require(dialog.Models.SequenceEqual([model]) && dialog.Model.Text == "manual" && api.Calls.Count == 0, id + " manual/list");
             dialog.Model.SelectedItem = model;
             dialog.ShareText.IsChecked = true;
-            Save(dialog);
+            await Save(dialog);
             var saved = store.Load()!;
             Require(saved.Model == model && saved.Provider == provider && saved.Address == address && saved.Key == key &&
                 saved.Chat == chat && saved.AllowText && saved.Streaming && api.Calls.SequenceEqual(["study"]), id + " first save");
@@ -252,7 +252,7 @@ internal static class ModelSettingsCheck
             await learning.Completion.WaitAsync(TimeSpan.FromSeconds(2));
             Require(learning.Review.Single() is { Source: "I like lukewarm coffee.", Point.Quote: "lukewarm", Point.Meaning: "微温的" }
                 && api.Calls.SequenceEqual(["study", "study", "lookup", "follow"]), id + " follow");
-            var restored = new SettingsWindow(store, saved, transport: client);
+            var restored = new SettingsPage(store, saved, transport: client);
             Require(restored.ShareText.IsChecked == true && restored.Model.Text == model && restored.Secret.Password == key,
                 id + " restart");
             if (saved.IsKimi)
@@ -266,13 +266,13 @@ internal static class ModelSettingsCheck
             }
             int before = api.Calls.Count;
             restored.ShareText.IsChecked = false;
-            Save(restored);
+            await Save(restored);
             Require(store.Load() is { AllowText: false } revoked && (!revoked.IsKimi || !revoked.FastStudy)
                 && api.Calls.Count == before, id + " revocation");
-            var changed = new SettingsWindow(store, saved, transport: client);
+            var changed = new SettingsPage(store, saved, transport: client);
             changed.Service.SelectedIndex = (int)(provider == Provider.OpenAI ? Provider.Custom : Provider.OpenAI);
             Require(changed.ShareText.IsChecked == false && changed.Secret.Password == "", id + " receiver isolation");
-            changed.Close();
+            changed.Dispose();
             Console.WriteLine($"PASS simulated {id}/{model} {(chat ? "Chat" : "Responses")} list/manual, sample, study/lookup/follow, restart, revoke");
         }
     }
@@ -384,40 +384,45 @@ internal static class ModelSettingsCheck
         }
     }
 
-    private static void Save(SettingsWindow dialog)
+    private static async Task Save(SettingsPage dialog)
     {
-        dialog.ShowActivated = false;
-        dialog.Opacity = 0;
-        var timeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
-        timeout.Tick += (_, _) => dialog.Close();
-        timeout.Start();
-        var click = dialog.Dispatcher.InvokeAsync(() => Click(dialog.Enable), DispatcherPriority.ApplicationIdle);
-        bool? saved = dialog.ShowDialog();
-        timeout.Stop();
-        click.Task.GetAwaiter().GetResult();
-        Require(saved == true, "Settings failed: " + dialog.Error.Text);
+        Click(dialog.Enable);
+        await Until(() => dialog.Enable.IsEnabled, "save model draft");
+        Require(dialog.Value != null, "Settings failed: " + dialog.Error.Text);
+        dialog.Dispose();
     }
 
-    private static void Screenshot(SettingsStore store, string directory)
+    private static async Task Screenshot(SettingsStore store, string directory, string folder)
     {
-        var dialog = new SettingsWindow(store, ModelSettings.Magpie("English"));
-        var root = (FrameworkElement)dialog.Content;
-        root.Width = dialog.Width - 16;
-        foreach (int dpi in new[] { 96, 120, 144 })
+        var main = new MainWindow(store, null, dataFolder: folder)
+            { Width = 492, Height = 610, ShowActivated = false, ShowInTaskbar = false, Opacity = 0 };
+        main.Show();
+        try
         {
-            VisualTreeHelper.SetRootDpi(root, new DpiScale(dpi / 96d, dpi / 96d));
-            root.InvalidateMeasure();
-            root.Measure(new Size(root.Width, double.PositiveInfinity));
-            root.Arrange(new Rect(root.DesiredSize));
-            root.UpdateLayout();
-            Require(VisualTreeHelper.GetDpi(dialog.Model).PixelsPerInchX == dpi, $"Model did not inherit {dpi} dpi");
-            Require(Math.Abs(root.ActualWidth - root.Width) < 1 &&
-                dialog.SettingsScroll.ScrollableWidth == 0 && dialog.SettingsScroll.ScrollableHeight < 1 &&
-                dialog.ShareText.DesiredSize.Width <= dialog.ShareText.ActualWidth + 1 &&
-                dialog.Model.ActualWidth > 200, $"Settings clipped at {dpi} dpi");
-            string name = dpi == 96 ? "model-settings.png" : $"model-settings-{dpi}.png";
-            UiCapture.Save(UiCapture.Render(root, dialog.Background, dpi), Path.Combine(directory, name));
+            await main.Book.InitializeAsync();
+            Click(main.ModelButton);
+            var page = main.Preferences!;
+            page.Model.Text = "English";
+            page.ShareText.IsChecked = true;
+            foreach (int dpi in new[] { 96, 120, 144 })
+            {
+                main.ApplyTheme(dpi == 144);
+                await main.Dispatcher.InvokeAsync(main.UpdateLayout, DispatcherPriority.ApplicationIdle);
+                VisualTreeHelper.SetRootDpi(main, new DpiScale(dpi / 96d, dpi / 96d));
+                main.InvalidateMeasure();
+                await main.Dispatcher.InvokeAsync(main.UpdateLayout, DispatcherPriority.ApplicationIdle);
+                var actual = VisualTreeHelper.GetDpi(page.Model).PixelsPerDip;
+                Require(actual == dpi / 96d, $"Model scale {actual} did not inherit {dpi} dpi");
+                var bottom = page.Enable.TranslatePoint(new Point(0, page.Enable.ActualHeight), page).Y;
+                string name = dpi == 96 ? "model-settings.png" : $"model-settings-{dpi}.png";
+                UiCapture.Save(UiCapture.Render((FrameworkElement)main.Content, main.Background, dpi), Path.Combine(directory, name));
+                Require(page.SettingsScroll.ScrollableWidth == 0 && page.Model.ActualWidth > 200 && bottom <= page.ActualHeight &&
+                    page.ShareText.IsChecked == true && page.Model.Text == "English" && main.SettingsActivity.Text == "未保存",
+                    $"Settings at {dpi} dpi: save bottom {bottom} / {page.ActualHeight}, model width {page.Model.ActualWidth}, consent {page.ShareText.IsChecked}");
+            }
+            Click(main.ReturnToStudy);
+            Click(page.Discard);
         }
-        dialog.Close();
+        finally { main.Close(); }
     }
 }

@@ -28,7 +28,10 @@ public partial class MainWindow : Window
     private bool settingCaption;
     private CancellationTokenSource? discovery;
     private string[] models = [];
-    private bool configuring;
+    internal SettingsPage? Preferences => SettingsHost.Content as SettingsPage;
+    private bool Configuring => Preferences != null;
+    private UIElement? settingsOrigin;
+    private double readingOffset;
     private bool quitting;
     private AppUpdates? updates;
     internal TrayIcon? Tray { get; private set; }
@@ -101,12 +104,7 @@ public partial class MainWindow : Window
     {
         if (quitting) return;
         Standby?.Hide();
-        if (configuring)
-        {
-            OwnedWindows.OfType<SettingsWindow>().FirstOrDefault()?.Activate();
-            return;
-        }
-        CloseReading();
+        if (!Configuring) CloseReading();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         if (!IsVisible) Show();
         Activate();
@@ -130,6 +128,15 @@ public partial class MainWindow : Window
         this.availableWindows = availableWindows ?? VideoWindow.Available;
         this.writeNotes = writeNotes ?? Clipboard.SetText;
         InitializeComponent();
+        KeyDown += (_, e) =>
+        {
+            // Let an open ComboBox consume Escape before navigating back.
+            if (Configuring && e.Key == Key.Escape && !e.IsRepeat)
+            {
+                e.Handled = true;
+                BackFromSettings(this, e);
+            }
+        };
         var theme = new Windows.UI.ViewManagement.UISettings();
         void RefreshTheme() => ApplyTheme(theme.GetColorValue(Windows.UI.ViewManagement.UIColorType.Background).R < 128);
         void ColorsChanged(Windows.UI.ViewManagement.UISettings sender, object args) => Dispatcher.InvokeAsync(RefreshTheme);
@@ -165,7 +172,7 @@ public partial class MainWindow : Window
             UpdateFollowControls();
         };
         Activated += (_, _) => { if (FollowPanel != null) FollowPanel.Topmost = false; };
-        Deactivated += (_, _) => { if (!configuring && FollowPanel != null) FollowPanel.Topmost = true; };
+        Deactivated += (_, _) => { if (!Configuring && FollowPanel != null) FollowPanel.Topmost = true; };
         if (foreground != null) SourceInitialized += (_, _) =>
         {
             Bindings = new VideoBindings(dataFolder, register ?? ((chord, action) =>
@@ -195,6 +202,7 @@ public partial class MainWindow : Window
         Resources["ButtonSurface"] = dark ? new SolidColorBrush(Color.FromRgb(59, 65, 75)) : new SolidColorBrush(Color.FromRgb(239, 239, 239));
         Resources["Warning"] = dark ? Brushes.LightSalmon : Brushes.Firebrick;
         Answer.DarkTheme = dark;
+        Preferences?.ApplyTheme(dark);
         ApplyCaption();
     }
 
@@ -288,6 +296,15 @@ public partial class MainWindow : Window
     {
         base.OnClosing(e);
         if (e.Cancel) return;
+        if (Preferences is { } page)
+        {
+            if (!quitting && page.ConfirmDiscard())
+            {
+                e.Cancel = true;
+                return;
+            }
+            LeaveSettings(false);
+        }
         standbyHidden = true;
         Standby?.Hide();
         CloseReading();
@@ -320,7 +337,7 @@ public partial class MainWindow : Window
 
     internal async void OnShortcut(Func<VideoWindow?> resolve)
     {
-        if (configuring) return;
+        if (Configuring) return;
         var target = resolve();
         if (target == null)
         {
@@ -344,7 +361,7 @@ public partial class MainWindow : Window
 
     internal bool HandleShortcut(Key key, ModifierKeys modifiers)
     {
-        if (configuring) return false;
+        if (Configuring) return false;
         if (key == Key.Escape)
         {
             if (Lookup.ContextMenu is { IsOpen: true } menu) menu.IsOpen = false;
@@ -380,26 +397,53 @@ public partial class MainWindow : Window
 
     private void Configure(object sender, RoutedEventArgs e)
     {
-        configuring = true;
-        try
+        if (Configuring) return;
+        settingsOrigin = sender as UIElement;
+        readingOffset = Page.VerticalOffset;
+        var page = new SettingsPage(store, settings, models, Timings);
+        page.ApplyTheme(Answer.DarkTheme);
+        page.Resources[typeof(Button)] = Resources[typeof(Button)];
+        page.Saved += () => LeaveSettings(true);
+        page.Discarded += () => LeaveSettings(false);
+        page.ActivityChanged += text => SettingsActivity.Text = text;
+        page.InstallerLaunched += Quit;
+        if (updates != null) page.EnableUpdates(updates, sender == Settings);
+        Page.Visibility = ReadingFooter.Visibility = ReadingActions.Visibility = Visibility.Collapsed;
+        SettingsActions.Visibility = SettingsHost.Visibility = Visibility.Visible;
+        SettingsHost.Content = page;
+        if (sender == ShortcutError || sender == FollowError) page.Shortcuts.IsExpanded = true;
+    }
+
+    private void BackFromSettings(object sender, RoutedEventArgs e)
+    {
+        if (Preferences is { } page && !page.ConfirmDiscard()) LeaveSettings(false);
+    }
+
+    private void LeaveSettings(bool saved)
+    {
+        if (Preferences is not { } page) return;
+        page.Dispose();
+        SettingsHost.Content = null;
+        SettingsActivity.Text = "";
+        SettingsActions.Visibility = SettingsHost.Visibility = Visibility.Collapsed;
+        Page.Visibility = ReadingFooter.Visibility = ReadingActions.Visibility = Visibility.Visible;
+        if (saved)
         {
-            var dialog = new SettingsWindow(store, settings, models, Timings) { Owner = this };
-            if (updates != null) dialog.EnableUpdates(updates, sender == Settings);
-            if (sender == ShortcutError || sender == FollowError) dialog.Shortcuts.IsExpanded = true;
-            var saved = dialog.ShowDialog();
-            if (dialog.InstallerStarted) { Quit(); return; }
-            if (saved != true) return;
             CancelOperation();
             Follow.Learning.Disable();
             discovery?.Cancel();
-            models = dialog.Models;
-            settings = dialog.Value;
+            models = page.Models;
+            settings = page.Value;
             ClearContext();
             UpdateModel();
             Notice(settings == null ? "已清除设置，仅本地识别。" : !settings.AllowText ? "已保存，仅本地识别。"
                 : Follow.Live ? "已保存。在跟看浮窗打开「AI 提取」即可从当前句开始。" : "已启用模型。");
         }
-        finally { configuring = false; }
+        UpdateLayout();
+        if (settingsOrigin?.IsVisible == true) settingsOrigin.Focus();
+        else Settings.Focus();
+        if (!saved) Page.ScrollToVerticalOffset(readingOffset);
+        settingsOrigin = null;
     }
 
     private void UpdateModel()
@@ -744,7 +788,7 @@ public partial class MainWindow : Window
     private void Notice(string message, bool showOnHome = true)
     {
         Feedback.Visibility = showOnHome && message.Length != 0 ? Visibility.Visible : Visibility.Collapsed;
-        Status.Foreground = (Brush)FindResource("Secondary");
+        Status.SetResourceReference(ForegroundProperty, "Secondary");
         Status.Text = message;
         RefreshReading();
     }
@@ -752,7 +796,7 @@ public partial class MainWindow : Window
     private void ShowError(string message)
     {
         Feedback.Visibility = Visibility.Visible;
-        Status.Foreground = (Brush)FindResource("Warning");
+        Status.SetResourceReference(ForegroundProperty, "Warning");
         Status.Text = message;
         RefreshReading();
     }

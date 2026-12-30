@@ -70,18 +70,31 @@
             <DockPanel>
                 <Image Source="/LineLens;component/Icon.png" Height="42" Width="42" Margin="0,0,7,0"/>
                 <TextBlock Text="LineLens" FontWeight="Bold" FontSize="21" VerticalAlignment="Center"/>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <Button x:Name="OpenBook" Click="ShowNotebook" Content="单词本" Padding="8,5" Margin="0,0,6,0"/>
-                    <Button x:Name="History" Click="ShowHistory" Padding="7,5" Margin="0,0,6,0" Visibility="Collapsed"/>
-                    <Button x:Name="FollowToggle" Click="ToggleFollow" Content="跟看视频"/>
-                    <Button x:Name="Settings" Click="Configure" Margin="8,0,0,0" AutomationProperties.Name="设置">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
-                                       Text="&#xE713;" VerticalAlignment="Center" Margin="0,0,7,0"/>
-                            <TextBlock x:Name="SettingsLabel" Text="设置"/>
-                        </StackPanel>
-                    </Button>
-                </StackPanel>
+                <Grid HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <StackPanel x:Name="ReadingActions" Orientation="Horizontal">
+                        <Button x:Name="OpenBook" Click="ShowNotebook" Content="单词本" Padding="8,5" Margin="0,0,6,0"/>
+                        <Button x:Name="History" Click="ShowHistory" Padding="7,5" Margin="0,0,6,0" Visibility="Collapsed"/>
+                        <Button x:Name="FollowToggle" Click="ToggleFollow" Content="跟看视频"/>
+                        <Button x:Name="Settings" Click="Configure" Margin="8,0,0,0" AutomationProperties.Name="设置">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
+                                           Text="&#xE713;" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                <TextBlock x:Name="SettingsLabel" Text="设置"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                    <StackPanel x:Name="SettingsActions" Orientation="Horizontal" Visibility="Collapsed">
+                        <TextBlock x:Name="SettingsActivity" Foreground="{DynamicResource Secondary}" FontSize="13"
+                                   VerticalAlignment="Center" Margin="0,0,12,0" AutomationProperties.LiveSetting="Polite"/>
+                        <Button x:Name="ReturnToStudy" Click="BackFromSettings" AutomationProperties.AcceleratorKey="Esc">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M6,0 L1,5 L6,10" Stroke="{DynamicResource Ink}" StrokeThickness="1.5"
+                                      VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBlock Text="返回精读"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
             </DockPanel>
         </Border>
         <ScrollViewer x:Name="Page" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
@@ -213,7 +226,9 @@
                 <local:StudyView x:Name="Answer" Visibility="Collapsed" Foreground="{DynamicResource Ink}"/>
             </StackPanel>
         </ScrollViewer>
-        <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Divider}" Padding="15,13">
+        <ContentControl x:Name="SettingsHost" Grid.Row="1" Visibility="Collapsed" Focusable="False"
+                        HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+        <Border x:Name="ReadingFooter" Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Divider}" Padding="15,13">
             <DockPanel>
                 <Button Content="返回视频   Esc" Click="Dismiss" AutomationProperties.AcceleratorKey="Esc"/>
                 <Button x:Name="CopyNotes" DockPanel.Dock="Right" Content="复制笔记" Click="Copy"

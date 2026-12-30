@@ -167,14 +167,14 @@ internal static class ViewingCheck
         {
             main.Show();
             await Until(() => main.ModelName.Text.Contains(ModelSettings.DefaultModel), "model discovery");
-            SetPermission(main, true);
+            await SetPermission(main, true);
             var keys = main.Bindings!;
             Require(keys.Study == new VideoChord(1, '1') && keys.Follow == new VideoChord(1, '2') &&
                 bindings.Count == 2 && main.ShortcutLabel.Text == "Alt+1" && main.FollowHint.Text == "Alt+2", "Default shortcuts");
             var study = new VideoChord(2, '1');
             var follow = new VideoChord(2, '2');
-            var dialog = new SettingsWindow(new SettingsStore(Path.Combine(folder.FullName, "dialog.dat")), null) { Owner = main };
-            dialog.Show();
+            Click(main.Settings);
+            var dialog = main.Preferences!;
             dialog.Shortcuts.IsExpanded = true;
             await Until(() => dialog.ShortcutRows.Children.Count == 2, "shortcut picker");
             foreach (var chord in new[] { study, follow })
@@ -184,8 +184,15 @@ internal static class ViewingCheck
                 ((ComboBox)row.Children[2]).SelectedItem = chord.Key;
                 Click((Button)row.Children[3]);
             }
-            await Shot(dialog, "Shortcuts");
-            dialog.Close();
+            await Shot(main, "Shortcuts");
+            main.WindowState = WindowState.Minimized;
+            await Until(() => main.Standby is { IsVisible: true }, "standby in settings");
+            Click(main.Standby!.Home);
+            Require(main.Preferences == dialog && dialog.Shortcuts.IsExpanded, "Minimizing lost settings");
+            main.WindowState = WindowState.Minimized;
+            await Until(() => main.Standby.IsVisible, "standby before returning");
+            Click(main.Standby.Expand);
+            Require(main.Preferences == null && main.Page.IsVisible, "Expand did not return to reading");
             foreach (var conflict in new[] { follow, new VideoChord(1, '9') })
             {
                 try { keys.Change(true, conflict); throw new Exception("Conflict accepted"); }

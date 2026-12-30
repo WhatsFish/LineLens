@@ -67,7 +67,7 @@ internal static class WordCheck
         {
             main.Show();
             await Until(() => main.ModelName.Text.Contains(ModelSettings.DefaultModel), "mock discovery");
-            SetPermission(main, true);
+            await SetPermission(main, true);
             Click(main.Sample);
             var sample = Application.Current.Windows.OfType<SampleWindow>().Single();
             await Task.Delay(400);

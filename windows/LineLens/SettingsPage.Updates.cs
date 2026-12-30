@@ -3,19 +3,17 @@ using System.Windows;
 
 namespace LineLens;
 
-public partial class SettingsWindow
+public partial class SettingsPage
 {
     private bool edited;
     private AppUpdates? updates;
     private CancellationTokenSource? download;
-    internal bool InstallerStarted { get; private set; }
 
     internal void EnableUpdates(AppUpdates service, bool fromSettings)
     {
         updates = service;
         CheckUpdate.Visibility = Visibility.Visible;
         UpdatePanel.Visibility = Visibility.Visible;
-        Closed += (_, _) => download?.Cancel();
         if (service.Store)
         {
             Automatic.Visibility = Visibility.Collapsed;
@@ -25,12 +23,12 @@ public partial class SettingsWindow
         }
         Automatic.IsChecked = service.Automatic;
         service.Changed += ShowRelease;
-        Closed += (_, _) => service.Changed -= ShowRelease;
         if (service.Available != null)
         {
             ShowRelease();
             if (fromSettings) Loaded += (_, _) =>
             {
+                if (disposed) return;
                 CheckUpdate.Focus();
                 UpdatePanel.BringIntoView();
             };
@@ -52,13 +50,14 @@ public partial class SettingsWindow
     {
         if (updates == null) return;
         CheckUpdate.IsEnabled = false;
+        UpdateActivity();
         Offer.Visibility = Visibility.Collapsed;
         try
         {
             if (updates.Store) { updates.OpenStore(); return; }
             UpdateStatus.Text = "正在检查更新…";
             await updates.CheckAsync();
-            ShowRelease();
+            if (!disposed) ShowRelease();
         }
         catch (Exception ex) when (AppUpdates.IsFailure(ex))
         {
@@ -67,7 +66,8 @@ public partial class SettingsWindow
         finally
         {
             CheckUpdate.IsEnabled = true;
-            UpdatePanel.BringIntoView();
+            UpdateActivity();
+            if (!disposed) UpdatePanel.BringIntoView();
         }
     }
 
@@ -93,7 +93,7 @@ public partial class SettingsWindow
     private async void InstallUpdate(object sender, RoutedEventArgs e)
     {
         if (download != null) { download.Cancel(); return; }
-        if (Owner is not MainWindow main || updates?.Available is not { } release) return;
+        if (Window.GetWindow(this) is not MainWindow main || updates?.Available is not { } release) return;
         if (edited || pending != null)
         {
             UpdateStatus.Text = "请先保存设置或重新打开设置，再升级。";
@@ -101,14 +101,14 @@ public partial class SettingsWindow
         }
         using var operation = new CancellationTokenSource();
         download = operation;
+        UpdateActivity();
         CheckUpdate.IsEnabled = Configuration.IsEnabled = Diagnostics.IsEnabled = false;
         Install.Content = "取消下载";
         UpdateStatus.Text = "正在下载并校验安装程序…";
         try
         {
             await updates.InstallAsync(release, main.EnsureIdleForUpdate, operation.Token);
-            InstallerStarted = true;
-            Close();
+            InstallerLaunched?.Invoke();
         }
         catch (Exception ex) when (AppUpdates.IsFailure(ex))
         {
@@ -120,6 +120,7 @@ public partial class SettingsWindow
             download = null;
             Install.Content = "下载并退出升级";
             CheckUpdate.IsEnabled = Configuration.IsEnabled = Diagnostics.IsEnabled = true;
+            UpdateActivity();
         }
     }
 }

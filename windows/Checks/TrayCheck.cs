@@ -48,7 +48,7 @@ internal static class TrayCheck
             main.Show();
             video.Show();
             await Until(() => main.Tray != null && main.ModelName.Text.Contains(ModelSettings.DefaultModel), "tray loaded");
-            SetPermission(main, true);
+            await SetPermission(main, true);
             var tray = main.Tray!;
             var hwnd = new WindowInteropHelper(main).Handle;
             var id = new IconIdentifier { Size = Marshal.SizeOf<IconIdentifier>(), Window = hwnd, Id = TrayIcon.Id };

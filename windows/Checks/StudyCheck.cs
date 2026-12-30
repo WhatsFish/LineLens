@@ -76,7 +76,7 @@ internal static class StudyCheck
             main.Show();
             await Until(() => main.ModelName.Text.Contains(ModelSettings.DefaultModel), "automatic model");
             Require(mock.CatalogRequests == 1 && !File.Exists(path), "Auto discovery must not change settings.");
-            SetPermission(main, true);
+            await SetPermission(main, true);
             main.ShowStudyShortcut(VideoChord.AlternateStudy);
             main.ShowFollowShortcut(VideoChord.AlternateFollow);
             Require(main.Guide.IsVisible && main.Placeholder.Text.Contains("Ctrl+1") && main.FollowHint.Text == "Ctrl+2" &&
@@ -156,8 +156,7 @@ internal static class StudyCheck
             await InspectHome("Failure");
             Console.WriteLine("PASS Magpie discovery -> local capture -> Responses SSE delta and completion; cancel, JSON, failure and truncation");
 
-            var dialog = new SettingsWindow(store, ModelSettings.Magpie(address: mock.Address + "/gated"));
-            dialog.Show();
+            var dialog = new SettingsPage(store, ModelSettings.Magpie(address: mock.Address + "/gated"));
             Click(dialog.Refresh);
             await Until(() => dialog.Error.Text.Contains("API Key"), "gated catalog");
             dialog.Secret.Password = mock.Key;
@@ -175,7 +174,7 @@ internal static class StudyCheck
             Click(dialog.Refresh);
             await Until(() => dialog.Refresh.IsEnabled, "manual ID refresh");
             Require(dialog.Model.Text == "manual", "Refresh changed manual model");
-            dialog.Close();
+            dialog.Dispose();
             store.Save(null);
             foreach (var (suffix, error) in new[] { ("empty", "没有可用"), ("denied", "API Key"), ("redirect", "重定向") })
             {
@@ -262,13 +261,13 @@ internal static class StudyCheck
             await Until(() => main.Status.Text.Contains("请先连接模型") && main.Result.Text.Length > 0, "unconfigured OCR");
             Require(mock.Lines.IsEmpty && main.Result.Text == "We decided to call it a day.", "Unconfigured study");
             Click(main.Reading!.Full);
-            Configure(main, mock);
+            await Configure(main, mock);
             Require(store.Load()?.Key == mock.Key && File.ReadAllBytes(path).AsSpan().IndexOf(Encoding.UTF8.GetBytes(mock.Key)) < 0,
                 "DPAPI round-trip or key protection failed.");
-            var draft = new SettingsWindow(store, store.Load());
+            var draft = new SettingsPage(store, store.Load());
             draft.Address.Text = mock.Address + "/changed";
             Require(draft.Secret.Password.Length == 0, "A different endpoint must not inherit the API key.");
-            draft.Close();
+            draft.Dispose();
             await main.ReadCaptionAsync();
             Require(mock.Lines.IsEmpty, "Local OCR or settings unexpectedly contacted the model.");
             Console.WriteLine("PASS conflict, unconfigured OCR, settings, DPAPI and local-only capture");
@@ -315,7 +314,7 @@ internal static class StudyCheck
             main.Show();
             Require(!main.ShortcutError.IsVisible && (main.Bindings!.Study == VideoChord.AlternateStudy) == alternate, "Hotkey not released");
             await Until(() => main.ModelName.Text.Contains(ModelSettings.DefaultModel), "Magpie ready");
-            SetPermission(main, true);
+            await SetPermission(main, true);
             await HotkeyAsync(target!, alternate);
             await Until(() => Answer(main).Contains("正在模拟"), "hotkey stream");
             mock.ContinueStream.TrySetResult();
@@ -353,10 +352,10 @@ internal static class StudyCheck
     internal static bool HasPhrase(MainWindow main) =>
         Answer(main).Contains("短语｜call it a day");
 
-    internal static void SetPermission(MainWindow main, bool allowed) =>
+    internal static Task SetPermission(MainWindow main, bool allowed) =>
         SaveModel(main, dialog => dialog.ShareText.IsChecked = allowed);
 
-    internal static void Configure(MainWindow main, MockTutor mock) => SaveModel(main, dialog =>
+    internal static Task Configure(MainWindow main, MockTutor mock) => SaveModel(main, dialog =>
     {
         dialog.Service.SelectedIndex = (int)Provider.Custom;
         dialog.Address.Text = mock.Address;
@@ -365,22 +364,14 @@ internal static class StudyCheck
         dialog.ShareText.IsChecked = true;
     });
 
-    private static void SaveModel(MainWindow main, Action<SettingsWindow> configure)
+    private static async Task SaveModel(MainWindow main, Action<SettingsPage> configure)
     {
-        var timeout = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
-        SettingsWindow? dialog = null;
-        var action = main.Dispatcher.InvokeAsync(() =>
-        {
-            dialog = main.OwnedWindows.OfType<SettingsWindow>().Single();
-            timeout.Tick += (_, _) => dialog.Close();
-            timeout.Start();
-            configure(dialog);
-            Click(dialog.Enable);
-        });
         Click(main.Settings);
-        timeout.Stop();
-        action.Task.GetAwaiter().GetResult();
-        Require(dialog?.DialogResult == true, $"Model settings did not save: {dialog?.Error.Text}");
+        var page = main.Preferences!;
+        configure(page);
+        Click(page.Enable);
+        await Until(() => main.Preferences == null || page.Enable.IsEnabled, "save model");
+        Require(main.Preferences == null && page.Value != null, $"Model settings did not save: {page.Error.Text}");
     }
 
     internal static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

@@ -75,7 +75,7 @@ internal static class CardUiCheck
         {
             main.Show();
             await Until(() => main.ModelName.Text.Contains(ModelSettings.DefaultModel), "mock ready");
-            SetPermission(main, true);
+            await SetPermission(main, true);
             Click(main.TryLine);
             Click(main.Study);
             await Until(() => main.CopyNotes.IsEnabled, "first topic");
@@ -163,9 +163,12 @@ internal static class CardUiCheck
             Require(Answer(main).Contains("派生词") && mock.Requests.Count == 10, "Lookup lost the selected page");
             Click(panel.Full);
             Require(main.Reading == null && Answer(main).Contains("派生词") && mock.Requests.Count == 10, "Lost page on full view");
-            var report = new SettingsWindow(store, null, timings: main.Timings) { Owner = main };
-            report.MaxHeight = Math.Min(620, report.MaxHeight);
-            report.Show();
+            main.Page.ScrollToEnd();
+            await main.Dispatcher.InvokeAsync(main.UpdateLayout, DispatcherPriority.ApplicationIdle);
+            var offset = main.Page.VerticalOffset;
+            var size = main.RenderSize;
+            Click(main.Settings);
+            var report = main.Preferences!;
             await report.Dispatcher.InvokeAsync(report.UpdateLayout, DispatcherPriority.ApplicationIdle);
             var settingsHeight = report.ActualHeight;
             report.Diagnostics.IsExpanded = true;
@@ -175,20 +178,24 @@ internal static class CardUiCheck
                 new[] { "首译", "首个重点", "首段详解", "切换重点", "缓存复用", "已取消", "截图精读" }.All(entries.Contains) &&
                 !new[] { "coffee", "lukewarm", mock.Address, mock.Key, "派生词" }.Any(entries.Contains),
                 "Missing or sensitive timing fields");
-            if (directory != null) await Program.ScreenshotAsync(report, Path.Combine(directory, "Timing.png"));
+            if (directory != null) await Program.ScreenshotAsync(main, Path.Combine(directory, "Timing.png"));
             Require(report.ActualHeight <= settingsHeight + 1 && report.SettingsScroll.ScrollableHeight > 0,
                 "Diagnostics expanded past settings");
             report.SettingsScroll.ScrollToEnd();
             await Until(() => report.SettingsScroll.VerticalOffset >= report.SettingsScroll.ScrollableHeight - 1, "last timing reachable");
             report.Diagnostics.IsExpanded = false;
             await Until(() => !report.Entries.IsVisible && report.Configuration.IsVisible, "collapse diagnostics");
-            report.Close();
+            Click(main.ReturnToStudy);
+            await main.Dispatcher.InvokeAsync(main.UpdateLayout, DispatcherPriority.ApplicationIdle);
+            Require(main.Preferences == null && main.Page.IsVisible && main.RenderSize == size &&
+                Math.Abs(main.Page.VerticalOffset - offset) < 1 && Answer(main).Contains("派生词") &&
+                mock.Requests.Count == 10, "Settings lost reading state");
             Console.WriteLine("PASS owned sample OCR, shared panel and home state, overflow, Esc and cached return");
             await CheckLongHome(main, mock, directory);
             await CheckPanelStreams(main, mock, video, directory);
             main.WindowState = WindowState.Normal;
             int sent = mock.Requests.Count;
-            Configure(main, mock);
+            await Configure(main, mock);
             Require(main.Study.IsEnabled && !main.CopyNotes.IsEnabled && !home.IsVisible && mock.Requests.Count == sent,
                 "Switching service retained or submitted a study");
             Click(main.Study);

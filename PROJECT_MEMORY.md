@@ -95,7 +95,7 @@ macOS 0.7.0（Build 43）优先支持看剧时收藏、在本地整理和通过�
 - **Windows · 字幕去重** [先对齐相邻整屏](windows/LineLens/CaptionHistory.cs)再拼接滚动字幕，单靠放宽相似度会误合并新句。[回放](windows/Checks/FollowCheck.cs) A+B → A → A+B，或模拟首词、连字符抖动，应原位保留记录；12 → 13、can → can't 和间隔后的重说应另记。只读到句尾或连字符变化会使逐词重叠失效；整句恢复并带下一句或行末换人标记时，先核对首句与历史末句。`--learning` 回放 and could use someone like you. → someone like you. → 原句加行末 `-`，应只提取一次；换人标记在句首或已跳过重叠部分时保留重说。
 - **Windows · 学习提取** [在空帧开启](windows/Checks/LearningUiCheck.cs)后只读到旧句尾，历史可保留整句，但不能补发开启前的内容。请求期间若标点或连字符变化，按修正后的原句[重新匹配重点](windows/Checks/LearningCheck.cs)。同批保留已匹配的结果，未匹配的重点清除预标并跳过。服务或响应格式错误暂停并允许手动重试；来源暂时不可用时暂停，已中断的请求可在恢复后重试，来源关闭则取消剩余队列。
 - **Windows · 托盘** 跟看时点主窗口 × [收进托盘](windows/Checks/TrayCheck.cs)，应停止取帧、取消未完成的精读和提取，已注册的快捷键仍可唤回。
-- **Windows · 观影窗口** `--watch-ui` 区分就绪条恢复单词本与箭头回主页，设置保留模态窗口。隔离桌面没有 WGC 帧时按[复现检查](windows/README.md#复现检查)直接渲染 WPF 客户区。共享场景在暂停精读时保留整行，跟看时第一句进入历史、第二句为当前句；不要为截图跳过分句或把 WPF 激活当作系统前台焦点。
+- **Windows · 观影窗口** `--watch-ui` 区分就绪条恢复单词本、设置与箭头回主页。0.8.5 之后的源码与 Mac 一样在主窗内切换设置，避免独立浅色弹窗打断阅读。`--controls-ui` 核对深浅主题、未保存提示与取消，`--cards-ui` 验证返回保留讲解及滚动，主动保存模型仍清除旧上下文。隔离桌面没有 WGC 帧时按[复现检查](windows/README.md#复现检查)直接渲染 WPF 客户区。共享场景在暂停精读时保留整行，跟看时第一句进入历史、第二句为当前句；不要为截图跳过分句或把 WPF 激活当作系统前台焦点。
 - **Windows · 就绪条点击** 仅拦截 `WM_MOUSEACTIVATE` 和 WPF 键盘焦点请求仍可能在 `PreviewMouseDown` 前丢失视频前台。就绪条 HWND 还需 `WS_EX_NOACTIVATE`；点击时和热键一样重新查前台，不缓存历史窗口。`--watch-ui` 检查首次显示与重显后的窗口样式，但路由点击不经过鼠标按下阶段。交互桌面用独立 `--source` 样例窗口，分别点击精读、跟看并与热键对照，核对按下、抬起、解析目标时的前台句柄与 WGC 字幕。
 - **Windows · 分发** 0.7.1 起默认用 PP-OCRv6 Tiny 检测、Small 识别，保留手动切回系统 OCR。用 `--ocr` 和 `--ocr-eval` 对照完整帧及滚动历史，`--learning` 检查缩写误读的历史身份、重点归属与实际提取次数。解压后还要核对包内推理库、VC++ 依赖、取帧和热键。缺少包内 ONNX Runtime 时不能搜索系统同名 DLL，版本不匹配曾使进程退出。参见 [Windows 打包说明](windows/packaging/README.md)。
 

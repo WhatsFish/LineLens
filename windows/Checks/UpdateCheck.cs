@@ -64,6 +64,7 @@ internal sealed class UpdateCheck : HttpMessageHandler
         }
         const string cdn = "https://release-assets.githubusercontent.com/github-production-release-asset/1508436872/setup";
         Require(url == Root + name || url == Root + name + ".sha256" || url == cdn, "Untrusted download request");
+        if (mode == "hold") return new TaskCompletionSource<HttpResponseMessage>().Task.WaitAsync(token);
         if (mode == "redirect") return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Found)
         { Headers = { Location = new Uri("https://example.org/file") } });
         if (url == Root + name) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Found)
@@ -152,44 +153,52 @@ internal sealed class UpdateCheck : HttpMessageHandler
         });
         var store = new SettingsStore(Path.Combine(folder, "updates.dat"));
         store.Save(ModelSettings.Magpie(ModelSettings.DefaultModel, allowText: true));
+        using (var storePage = new SettingsPage(store, store.Load()))
+        {
+            storePage.EnableUpdates(new AppUpdates(true, client, folder, new(0, 8, 5)), true);
+            Require(storePage.Automatic.Visibility == Visibility.Collapsed && Equals(storePage.CheckUpdate.Content, "打开商店") &&
+                storePage.Offer.Visibility == Visibility.Collapsed && handler.requests == 0, "Store showed GitHub controls");
+        }
         var main = new MainWindow(store, null, dataFolder: folder) { ShowActivated = false, ShowInTaskbar = false };
         main.EnableUpdates(updates);
         main.Show();
         await main.Book.InitializeAsync();
         await Until(() => main.SettingsLabel.Text == "有更新", "silent update check");
         Require(handler.requests == 1 && main.OwnedWindows.Count == 0, "Startup interrupted user");
-        var action = main.Dispatcher.InvokeAsync(async () =>
-        {
-            var dialog = main.OwnedWindows.OfType<SettingsWindow>().Single();
-            try
-            {
-                handler.mode = "zip";
-                Click(dialog.CheckUpdate);
-                await Until(() => dialog.CheckUpdate.IsEnabled, "ZIP response");
-                Require(dialog.Install.Visibility == Visibility.Collapsed && dialog.InstallHint.Text.Contains("ZIP"), "ZIP fallback");
-                handler.mode = "";
-                Click(dialog.CheckUpdate);
-                await Until(() => dialog.Install.IsVisible, "setup available");
-                if (directory != null)
-                {
-                    dialog.UpdateLayout();
-                    UiCapture.Save(UiCapture.Render((FrameworkElement)dialog.Content, dialog.Background),
-                        Path.Combine(directory, "Updates.png"));
-                }
-                handler.mode = "broken";
-                Click(dialog.Install);
-                await Until(() => dialog.CheckUpdate.IsEnabled, "rejected installer");
-                Require(dialog.UpdateStatus.Text.Contains("校验失败") && launched == null && main.IsLoaded,
-                    "Failed installer closed app or launched: " + dialog.UpdateStatus.Text);
-                handler.mode = "";
-                Click(dialog.Install);
-                await Until(() => !dialog.IsLoaded || dialog.CheckUpdate.IsEnabled, "installer handoff");
-                Require(dialog.InstallerStarted && launched != null, "Installer not started: " + dialog.UpdateStatus.Text);
-            }
-            finally { if (dialog.IsVisible) dialog.Close(); }
-        });
         Click(main.Settings);
-        await action.Task.Unwrap();
+        var dialog = main.Preferences!;
+        await Until(() => dialog.Install.IsVisible && dialog.SettingsScroll.VerticalOffset > 0, "update entry");
+        handler.mode = "hold";
+        Click(dialog.Install);
+        Require(main.SettingsActivity.Text.Contains("下载"), "No download status");
+        Click(main.ReturnToStudy);
+        await Until(() => dialog.CheckUpdate.IsEnabled, "navigation cancelled download");
+        Require(launched == null && main.Page.IsVisible && main.SettingsActivity.Text == "", "Download outlived settings");
+        Click(main.Settings);
+        dialog = main.Preferences!;
+        await Until(() => dialog.Install.IsVisible, "reopen update");
+        handler.mode = "zip";
+        Click(dialog.CheckUpdate);
+        await Until(() => dialog.CheckUpdate.IsEnabled, "ZIP response");
+        Require(dialog.Install.Visibility == Visibility.Collapsed && dialog.InstallHint.Text.Contains("ZIP"), "ZIP fallback");
+        handler.mode = "";
+        Click(dialog.CheckUpdate);
+        await Until(() => dialog.Install.IsVisible, "setup available");
+        if (directory != null)
+        {
+            dialog.UpdateLayout();
+            UiCapture.Save(UiCapture.Render((FrameworkElement)main.Content, main.Background),
+                Path.Combine(directory, "Updates.png"));
+        }
+        handler.mode = "broken";
+        Click(dialog.Install);
+        await Until(() => dialog.CheckUpdate.IsEnabled, "rejected installer");
+        Require(dialog.UpdateStatus.Text.Contains("校验失败") && launched == null && main.IsLoaded,
+            "Failed installer closed app or launched: " + dialog.UpdateStatus.Text);
+        handler.mode = "";
+        Click(dialog.Install);
+        await Until(() => !dialog.IsLoaded || dialog.CheckUpdate.IsEnabled, "installer handoff");
+        Require(launched != null, "Installer not started: " + dialog.UpdateStatus.Text);
         Require(!main.IsVisible && store.Load()?.AllowText == true, "Did not quit or lost settings");
         File.Delete(launched!);
         Directory.Delete(Path.GetDirectoryName(launched!)!);

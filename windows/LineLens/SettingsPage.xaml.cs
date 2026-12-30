@@ -8,8 +8,16 @@ using System.Windows.Navigation;
 
 namespace LineLens;
 
-public partial class SettingsWindow : Window
+public partial class SettingsPage : UserControl, IDisposable
 {
+    internal event Action? Saved;
+    internal event Action? Discarded;
+    internal event Action? InstallerLaunched;
+    internal event Action<string>? ActivityChanged;
+    private readonly DependencyPropertyDescriptor modelText;
+    private readonly EventHandler resetPermission;
+    private bool disposed;
+    private string modelActivity = "";
     private readonly SettingsStore store;
     internal ModelSettings? Value { get; private set; }
     internal string[] Models { get; private set; } = [];
@@ -18,12 +26,11 @@ public partial class SettingsWindow : Window
     private bool validated;
     private CancellationTokenSource? pending;
 
-    internal SettingsWindow(SettingsStore store, ModelSettings? current, string[]? models = null, StudyTimings? timings = null,
+    internal SettingsPage(SettingsStore store, ModelSettings? current, string[]? models = null, StudyTimings? timings = null,
         HttpClient? transport = null)
     {
         InitializeComponent();
-        MaxHeight = SystemParameters.WorkArea.Height - 20;
-        var assembly = typeof(SettingsWindow).Assembly;
+        var assembly = typeof(SettingsPage).Assembly;
         var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+', 2);
         var revision = version.Length == 2 ? version[1] : assembly.ManifestModule.ModuleVersionId.ToString("N");
         Build.Text = $"LineLens · Windows {version[0]} · 构建 {revision[..Math.Min(10, revision.Length)]}";
@@ -34,10 +41,10 @@ public partial class SettingsWindow : Window
         if (firstConnection) SectionTitle.Text = "连接你的第一个模型";
         Loaded += (_, _) =>
         {
-            if (Shortcuts.IsExpanded) Shortcuts.BringIntoView();
+            if (disposed) return;
+            if (Shortcuts.IsExpanded) LoadShortcuts(Shortcuts, new RoutedEventArgs());
             else Service.Focus();
         };
-        Closed += (_, _) => pending?.Cancel();
         Address.TextChanged += (_, _) =>
         {
             Secret.Clear();
@@ -84,11 +91,62 @@ public partial class SettingsWindow : Window
             option.Unchecked += (_, _) => Changed();
         }
         // ComboBox.Text can change on typing, selection or a catalog refresh.
-        var text = DependencyPropertyDescriptor.FromProperty(ComboBox.TextProperty, typeof(ComboBox));
-        EventHandler resetPermission = (_, _) => Changed(recipient: true);
-        text.AddValueChanged(Model, resetPermission);
-        Closed += (_, _) => text.RemoveValueChanged(Model, resetPermission);
+        modelText = DependencyPropertyDescriptor.FromProperty(ComboBox.TextProperty, typeof(ComboBox));
+        resetPermission = (_, _) => Changed(recipient: true);
+        modelText.AddValueChanged(Model, resetPermission);
         UpdateOptions();
+    }
+
+    internal void ApplyTheme(bool dark)
+    {
+        var theme = dark ? "Dark" : "Light";
+        Resources.MergedDictionaries.Clear();
+        Resources.MergedDictionaries.Add(new ResourceDictionary
+        {
+            Source = new Uri($"/PresentationFramework.Fluent;component/Themes/Fluent.{theme}.xaml", UriKind.Relative)
+        });
+    }
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        modelText.RemoveValueChanged(Model, resetPermission);
+        if (updates != null) updates.Changed -= ShowRelease;
+        pending?.Cancel();
+        download?.Cancel();
+    }
+
+    internal bool ConfirmDiscard()
+    {
+        if (!edited) return false;
+        if (pending != null)
+        {
+            pending.Cancel();
+            pending = null;
+            Error.Text = "";
+            UpdateOptions();
+        }
+        Enable.IsDefault = false;
+        DiscardPrompt.Visibility = Visibility.Visible;
+        KeepEditing.Focus();
+        return true;
+    }
+
+    private void DiscardChanges(object sender, RoutedEventArgs e) => Discarded?.Invoke();
+
+    private void ContinueEditing(object sender, RoutedEventArgs e)
+    {
+        DiscardPrompt.Visibility = Visibility.Collapsed;
+        Enable.IsDefault = true;
+        Enable.Focus();
+    }
+
+    private void UpdateActivity()
+    {
+        if (!disposed)
+            ActivityChanged?.Invoke(download != null ? "下载并校验中…" : pending != null ? modelActivity :
+                !CheckUpdate.IsEnabled ? "检查更新中…" : edited ? "未保存" : "");
     }
 
     private void OpenLink(object sender, RequestNavigateEventArgs e)
@@ -119,7 +177,7 @@ public partial class SettingsWindow : Window
     private void LoadShortcuts(object sender, RoutedEventArgs e)
     {
         RevealSection(sender, e);
-        if (Owner is not MainWindow { Bindings: { } keys } main || ShortcutRows.Children.Count > 0) return;
+        if (Window.GetWindow(this) is not MainWindow { Bindings: { } keys } main || ShortcutRows.Children.Count > 0) return;
         foreach (bool reading in new[] { true, false })
         {
             var chord = reading ? keys.Study : keys.Follow;
@@ -139,7 +197,7 @@ public partial class SettingsWindow : Window
                         (char)key.SelectedItem);
                     keys.Change(reading, candidate);
                     main.UpdateShortcuts();
-                    ShortcutStatus.Foreground = System.Windows.Media.Brushes.DarkSlateGray;
+                    ShortcutStatus.SetResourceReference(ForegroundProperty, "Accent");
                     ShortcutStatus.Text = $"已应用 {candidate}";
                 }
                 catch (StudyException ex)
@@ -147,7 +205,7 @@ public partial class SettingsWindow : Window
                     var current = reading ? keys.Study : keys.Follow;
                     modifiers.SelectedItem = VideoChord.Options[current.Modifiers];
                     key.SelectedItem = current.Key;
-                    ShortcutStatus.Foreground = System.Windows.Media.Brushes.Firebrick;
+                    ShortcutStatus.SetResourceReference(ForegroundProperty, "Warning");
                     ShortcutStatus.Text = ex.Message;
                 }
             };
@@ -161,7 +219,7 @@ public partial class SettingsWindow : Window
 
     private void ShowMemo(object sender, RoutedEventArgs e)
     {
-        if (Owner is MainWindow main) new MaiMemoWindow(main.Memo) { Owner = this }.ShowDialog();
+        if (Window.GetWindow(this) is MainWindow main) new MaiMemoWindow(main.Memo) { Owner = main }.ShowDialog();
     }
 
     private string? SelectedId => (Service.SelectedItem as ComboBoxItem)?.Tag as string;
@@ -170,6 +228,8 @@ public partial class SettingsWindow : Window
     private void Changed(bool recipient = false)
     {
         edited = true;
+        DiscardPrompt.Visibility = Visibility.Collapsed;
+        Enable.IsDefault = true;
         pending?.Cancel();
         pending = null;
         validated = false;
@@ -187,6 +247,7 @@ public partial class SettingsWindow : Window
         Enable.Content = firstConnection && allowed && !validated ? "验证并保存" : "保存模型设置";
         Refresh.IsEnabled = Enable.IsEnabled = pending == null;
         Test.IsEnabled = allowed && pending == null;
+        UpdateActivity();
     }
 
     private void ResetModels()
@@ -202,12 +263,13 @@ public partial class SettingsWindow : Window
 
     private async void CheckConnection(bool list, bool save = false)
     {
-        if (pending != null) return;
+        if (disposed || pending != null) return;
         var draft = Draft();
         using var current = new CancellationTokenSource();
         pending = current;
+        modelActivity = list ? "获取模型中…" : "验证精读中…";
         UpdateOptions();
-        Error.Foreground = System.Windows.Media.Brushes.DarkSlateGray;
+        Error.SetResourceReference(ForegroundProperty, "Accent");
         Error.Text = list ? "正在获取模型列表…" : "正在验证例句…";
         try
         {
@@ -247,7 +309,7 @@ public partial class SettingsWindow : Window
             if (pending == current)
             {
                 pending = null;
-                UpdateOptions();
+                if (!disposed) UpdateOptions();
             }
         }
     }
@@ -278,18 +340,19 @@ public partial class SettingsWindow : Window
 
     private void Apply(ModelSettings? settings)
     {
+        if (disposed) return;
         try
         {
             store.Save(settings);
             Value = settings;
-            DialogResult = true;
+            Saved?.Invoke();
         }
         catch (StudyException ex) { ShowError(ex.Message); }
     }
 
     private void ShowError(string message)
     {
-        Error.Foreground = System.Windows.Media.Brushes.Firebrick;
+        Error.SetResourceReference(ForegroundProperty, "Warning");
         Error.Text = message;
     }
 }
