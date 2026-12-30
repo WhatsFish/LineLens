@@ -294,7 +294,8 @@ enum FollowError: Error { case closed, changed, hidden }
         current = nil; usedExtraction = false; showReview = false
         stream = CaptionStream()
         lines = []; expanded = true; source = target
-        setExtraction(UserDefaults.standard.object(forKey: Self.extractionKey) as? Bool ?? true)
+        self.controller = controller
+        setExtraction(!controller.onboarding && (UserDefaults.standard.object(forKey: Self.extractionKey) as? Bool ?? true))
         status = "正在识别字幕…"
         present(controller: controller)
         controller.updateIcon()
@@ -362,6 +363,11 @@ enum FollowError: Error { case closed, changed, hidden }
     }
     func explain(_ caption: Caption) { controller?.study(caption) }
     func chooseExtraction(_ enabled: Bool) {
+        if enabled, let controller, controller.onboarding {
+            controller.connectModel()
+            controller.show()
+            return
+        }
         UserDefaults.standard.set(enabled, forKey: Self.extractionKey)
         setExtraction(enabled)
     }
@@ -394,7 +400,8 @@ enum FollowError: Error { case closed, changed, hidden }
         processPending()
     }
     private func processPending() {
-        guard extracting, worker == nil, lines.contains(where: \.pending), let service = controller?.service else { return }
+        guard extracting, worker == nil, lines.contains(where: \.pending), let controller, !controller.onboarding else { return }
+        let service = controller.service
         worker = Task {
             defer {
                 if !Task.isCancelled {

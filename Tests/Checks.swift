@@ -231,6 +231,7 @@ import Foundation
         print("PASS paragraph recovery, phrase boundaries and independent topic selection")
 
         try await checkMissingDetail()
+        try await checkFirstRun()
         try await checkInlineLookup()
         try checkNotebook()
         try await checkMaiMemo()
@@ -337,6 +338,54 @@ import Foundation
         let review = ReviewItem(point: point, caption: caption)
         precondition(review.topic == topic && review.entry.expression == topic?.label && review.entry.sentence == source)
         print("PASS reusable phrase headings, grounded quotes and follow bookmarks")
+    }
+
+    @MainActor private static func checkFirstRun() async throws {
+        let domain = UUID().uuidString
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let state = Controller()
+        state.prepareLaunch(defaults: defaults)
+        guard case .welcome = state.setupPage else { preconditionFailure("Missing welcome") }
+        state.useLocalFollow(defaults: defaults)
+        state.prepareLaunch(defaults: defaults)
+        precondition(state.onboarding && state.setupPage == nil)
+        state.line = "Keep this caption."
+        state.submit()
+        guard case .services = state.setupPage else { preconditionFailure("Expected service choice") }
+        precondition(!state.busy && state.line == "Keep this caption.")
+        defaults.removeObject(forKey: "localFollowOnly")
+        for (key, value) in ["provider": "DeepSeek", "model": "legacy", "modelCache": ["ids": ["legacy"]]] as [String: Any] {
+            defaults.set(value, forKey: key)
+            state.prepareLaunch(defaults: defaults)
+            precondition(!state.onboarding && state.setupPage == nil)
+            defaults.removeObject(forKey: key)
+        }
+        let scene = try StudyScene.load()
+        let validated = try Tutor.validatedSample(scene.answer, source: scene.line)
+        state.showValidatedLesson(line: scene.line, reply: scene.answer, card: validated)
+        precondition(state.line == "Keep this caption." && state.card == nil)
+        let sample = try Controller.sampleLesson()
+        sample.explain = { _, _, _, _, _, _, _ in preconditionFailure("Offline example issued a request") }
+        let phrase = sample.currentEntry!
+        precondition(phrase.expression == "call it a day" && !phrase.sections.isEmpty)
+        try sample.notebook.save(phrase)
+        for token in LookupWords.tokens(in: sample.line) {
+            sample.lookup(token)
+            precondition(!sample.busy && sample.selectedWord == token && sample.currentEntry?.originalWord == token.word)
+            if token.word == "call" { try sample.notebook.save(sample.currentEntry!) }
+        }
+        sample.restoreSentence()
+        precondition(sample.currentEntry?.key == phrase.key && sample.notebook.entries.count == 2)
+        let another = try Controller.sampleLesson()
+        precondition(another.notebook.entries.isEmpty)
+        let found = await Service.discoverLocal { service in
+            precondition(service.provider.local && service.address == service.provider.address)
+            if service.provider == .magpie { return ["sample"] }
+            throw URLError(.cannotConnectToHost)
+        }
+        precondition(found == [.magpie: ["sample"]])
+        print("PASS first launch, legacy profiles, local-only restart, offline word lookup and isolated stars, local discovery")
     }
 
     @MainActor private static func checkInlineLookup() async throws {

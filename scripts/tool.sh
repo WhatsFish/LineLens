@@ -11,6 +11,6 @@ case "${1:-test}" in
     *) echo 'Use test, model or screenshots'; exit 2 ;;
 esac
 swiftc "${flags[@]}" -swift-version 5 -module-cache-path "${TMPDIR:-/tmp}/LineLensSwiftCache" \
-    App.swift Engine.swift Service.swift Follow.swift Study.swift Pronunciation.swift Notebook.swift NotebookView.swift MaiMemo.swift Settings.swift "$source" -o "$folder/tool"
+    App.swift FirstRun.swift Engine.swift Service.swift Follow.swift Study.swift Pronunciation.swift Notebook.swift NotebookView.swift MaiMemo.swift Settings.swift "$source" -o "$folder/tool"
 if [[ $# -gt 0 ]]; then shift; fi
 "$folder/tool" "$@"

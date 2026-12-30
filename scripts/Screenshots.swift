@@ -1,18 +1,12 @@
 import SwiftUI
 
-private struct Scene: Decodable {
-    let line, translation, phrase, meaning, word: String
-    let detail, definition: [String]
-    let history: [[String]]
-}
-
 // Offscreen production views. No player, Keychain, screen capture or live service.
 @MainActor @main enum Screenshots {
     static func main() async throws {
         let app = NSApplication.shared
         app.appearance = NSAppearance(named: .aqua)
         app.applicationIconImage = NSImage(contentsOfFile: "Icon.png")
-        let scene = try JSONDecoder().decode(Scene.self, from: Data(contentsOf: URL(fileURLWithPath: "design/scene.json")))
+        let scene = try StudyScene.load()
         let output = CommandLine.arguments.dropFirst().first
         let destination = URL(fileURLWithPath: output ?? ".build/ui")
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
@@ -25,8 +19,7 @@ private struct Scene: Decodable {
         state.service = Service(provider: .magpie, address: Provider.magpie.address, model: "English", chat: false)
         state.line = scene.line
         state.explain = { _, _, _, focus, _, _, _ in
-            let sentence = [scene.translation, "短语｜" + scene.phrase + "｜" + scene.meaning] + scene.detail
-            return (focus.isEmpty ? sentence : [scene.word] + scene.definition).joined(separator: "\n")
+            focus.isEmpty ? scene.answer : ([scene.word] + scene.definition).joined(separator: "\n")
         }
         func finish() async throws {
             let deadline = ContinuousClock.now + .seconds(5)
@@ -51,6 +44,23 @@ private struct Scene: Decodable {
             try png.write(to: destination.appending(path: name + ".png"), options: .atomic)
         }
         let home = StudyView(state: state)
+        state.onboarding = true
+        state.setupPage = .welcome
+        try render("welcome", 520, 680, home)
+        let lesson = try Controller.sampleLesson()
+        state.setupPage = .sample(lesson)
+        try render("offline", 520, 680, home)
+        lesson.lookup(LookupWords.tokens(in: lesson.line).first { $0.word == scene.word }!)
+        try render("offline-word", 465, 540, home, dark: true)
+        state.setupPage = .services
+        try render("services", 520, 680, home)
+        guard let provider = Provider.presets.first else { throw Issue("Missing model catalog") }
+        state.setupPage = .connect(provider, [])
+        try render("connect", 520, 680, home)
+        state.setupPage = .connect(.magpie, ["English"])
+        try render("connect-local", 465, 540, home, dark: true)
+        state.onboarding = false
+        state.setupPage = nil
         try render("home", 520, 680, home)
         try render("standby", 320, 60, StandbyView(state: state))
         state.settings = true

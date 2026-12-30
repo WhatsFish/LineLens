@@ -136,12 +136,14 @@ struct NotebookData: Codable, Equatable {
     private let decoder = JSONDecoder()
     private var revision: Int32 = 0
 
-    init(url: URL = URL.applicationSupportDirectory.appending(path: "LineLens/Notebook.sqlite")) {
+    init(url: URL? = URL.applicationSupportDirectory.appending(path: "LineLens/Notebook.sqlite")) {
         encoder.dateEncodingStrategy = .iso8601
         decoder.dateDecodingStrategy = .iso8601
         do {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            guard sqlite3_open(url.path, &db) == SQLITE_OK else { throw databaseError }
+            if let url {
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            }
+            guard sqlite3_open(url?.path ?? ":memory:", &db) == SQLITE_OK else { throw databaseError }
             sqlite3_busy_timeout(db, 500)
             try execute("CREATE TABLE IF NOT EXISTS entries_v1 (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
             try execute("CREATE TABLE IF NOT EXISTS maimemo (term TEXT PRIMARY KEY)")

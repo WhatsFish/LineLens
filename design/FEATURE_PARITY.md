@@ -8,6 +8,7 @@
 
 | 能力 | 两端共同验收 | 当前差异或证据入口 |
 |---|---|---|
+| 首次启动与离线体验 | 无密钥时体验 [固定例句](scene.json)，点 call、返回短语、试听和分别收藏。退出示例后单词本干净。仅本地跟看时禁止发送字幕 | Mac 开发分支可用，运行 bash scripts/tool.sh screenshots 查看 welcome、offline、offline-word、services、connect 和 connect-local。Windows 待对齐，保留发送文字授权 |
 | 多模型 API | 配置后完成精读、查词、跟看；取消和恢复行为可验证 | [Windows PR #33](https://github.com/WhatsFish/LineLens/pull/33) 随 [0.8.0](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.8.0) 发布；[分项检查](#多模型-api)九类服务模拟通过，真实服务待测。DeepSeek 首译优化仅在后续 Windows 源码 |
 | 字幕识别与上下文 | 同一段 A+B → B+C 只记一次 B，历史点读只发送当时前文 | [跨端样例](../PROJECT_MEMORY.md#反复出现的问题)，分别记录 OCR 后端和测试输入 |
 | 学习与收藏 | 原句保留 looked up to、wonders，收藏为 look up to、wonder；重复点击与查词返回可复用 | [Windows 源码 PR #34](https://github.com/WhatsFish/LineLens/pull/34)：`--notebook-ui` 停止后在[小结](https://github.com/user-attachments/assets/0301f3b3-4dfc-44a2-a75e-1e65e2852eaa)收藏两项，核对原句和词形，无额外请求；`--cards` 验证词位缓存。待 Mac 同例复核 |

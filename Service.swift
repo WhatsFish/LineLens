@@ -221,8 +221,25 @@ struct Service: Equatable {
         let cleaned = ids.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         return Set(cleaned.filter { !$0.isEmpty && !$0.contains(excluded) }).sorted()
     }
-    func models(key: String, cache: Bool = true) async throws -> [String] {
-        let request = try makeRequest("models", key: key, body: nil)
+    // Only probe shipped loopback endpoints. Never use a saved address, credential or subtitle.
+    static func discoverLocal(probe: @escaping @Sendable (Service) async throws -> [String] = {
+        try await $0.models(key: "", cache: false, timeout: 2)
+    }) async -> [Provider: [String]] {
+        await withTaskGroup(of: (Provider, [String]).self) { group in
+            for provider in Provider.allCases where provider.local {
+                let service = Service(provider: provider, address: provider.address, model: "", chat: provider.protocol == .chat)
+                guard (try? service.url()) != nil else { continue }
+                group.addTask { (provider, (try? await probe(service)) ?? []) }
+            }
+            var found: [Provider: [String]] = [:]
+            for await (provider, models) in group where !models.isEmpty { found[provider] = models }
+            return found
+        }
+    }
+
+    func models(key: String, cache: Bool = true, timeout: TimeInterval = 12) async throws -> [String] {
+        var request = try makeRequest("models", key: key, body: nil)
+        request.timeoutInterval = timeout
         let (data, response) = try await Self.session.data(for: request)
         try validate(response, body: data)
         guard let result = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw Issue("无法读取模型响应。") }

@@ -13,6 +13,13 @@ import Foundation
 
     @MainActor static func run() async throws {
         let args = CommandLine.arguments
+        if args.dropFirst() == ["--discover"] {
+            let found = await Service.discoverLocal()
+            for provider in Provider.allCases where provider.local {
+                print(provider.name, found[provider]?.count ?? 0, "text models")
+            }
+            return
+        }
         guard (2...3).contains(args.count), let provider = Provider.allCases.first(where: { $0.id == args[1] && $0 != .custom }) else {
             throw Issue("请指定内置服务 ID 和可选的模型 ID。")
         }

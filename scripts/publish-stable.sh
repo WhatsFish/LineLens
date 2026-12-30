@@ -22,7 +22,7 @@ python3 scripts/appcast.py "$folder"
 if [[ "${1:-}" == --joint ]]; then
     python3 scripts/joint_release.py --publish
 elif ! gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
-    gh release create "$tag" -R "$repo" --target "$(git rev-parse HEAD)" --title "LineLens $version" \
+    gh release create "$tag" -R "$repo" --target "$(git rev-parse HEAD)" --latest=false --title "LineLens $version · macOS" \
         --notes-file "$folder/release.md" "$folder/$name" "$folder/$name.sha256"
 fi
 url="https://github.com/$repo/releases/download/$tag/$name"

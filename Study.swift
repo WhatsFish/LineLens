@@ -214,7 +214,9 @@ struct StudyView: View {
     @State private var previousSection: String?
     @State private var wordPage = "释义与用法"
     let compact: Bool
-    init(state: Controller, compact: Bool = false) {
+    private let sampleOwner: Controller?
+    init(state: Controller, compact: Bool = false, sampleOwner: Controller? = nil) {
+        self.sampleOwner = sampleOwner
         self.compact = compact
         self.state = state
         self.follow = state.follow
@@ -226,7 +228,9 @@ struct StudyView: View {
     }
     var body: some View {
         Group {
-            if compact { readingCard } else { home }
+            if compact { readingCard }
+            else if let sampleOwner { sampleLesson(owner: sampleOwner) }
+            else { home }
         }
         .onChange(of: state.lookupParent?.topic?.id ?? state.displayedTopic?.id) { _, _ in
             page = "释义与用法"
@@ -490,7 +494,50 @@ struct StudyView: View {
         } else { notes = state.answer }
         NSPasteboard.general.setString(state.line + "\n\n" + notes, forType: .string)
     }
+    private func sampleLesson(owner: Controller) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button { owner.setupPage = .welcome } label: {
+                    Label("返回", systemImage: "chevron.left")
+                }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Text("离线示例").foregroundStyle(.secondary)
+            }.padding(.horizontal, 20).padding(.vertical, 16)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 15) {
+                    original.padding(14).background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
+                    if state.canRestoreSentence { backButton }
+                    else { Text("点英文单词，看看它在这句话里的意思。").font(.callout).foregroundStyle(.secondary) }
+                    studyHeader
+                    if let card = state.card { detail(card) }
+                }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Divider()
+            HStack {
+                Text("示例收藏仅在本次体验中保留").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("连接 AI 模型") { owner.connectModel() }.buttonStyle(.borderedProminent).controlSize(.large)
+            }.padding(16)
+        }.onDisappear { PronunciationPlayer.shared.stop() }
+    }
+
     private var home: some View {
+        Group {
+            if let page = state.setupPage {
+                FirstRunView(state: state, page: page)
+            } else {
+                workspace
+            }
+        }
+        .sheet(isPresented: $state.picking, onDismiss: { state.sources = [] }) {
+            WindowPicker(state: state)
+        }
+        .sheet(isPresented: $reviewing) { previousCaptions }
+        .frame(minWidth: 465, idealWidth: 520, minHeight: 540, idealHeight: 680).tint(accent)
+    }
+
+    private var workspace: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(nsImage: NSApplication.shared.applicationIconImage).resizable().frame(width: 40, height: 40)
@@ -530,11 +577,6 @@ struct StudyView: View {
                 studyBody
             }
         }
-        .sheet(isPresented: $state.picking, onDismiss: { state.sources = [] }) {
-            WindowPicker(state: state)
-        }
-        .sheet(isPresented: $reviewing) { previousCaptions }
-        .frame(minWidth: 465, idealWidth: 520, minHeight: 540, idealHeight: 680).tint(accent)
     }
 
     @ViewBuilder private var studyBody: some View {
@@ -546,7 +588,7 @@ struct StudyView: View {
                     HStack {
                         Text("英文台词").font(.headline)
                         Spacer()
-                        Button { state.settings = true } label: {
+                        Button { state.connectModel() } label: {
                             HStack {
                                 Text(state.onboarding ? "连接模型" : state.service.model).lineLimit(1)
                                 Image(systemName: "chevron.down")
@@ -614,7 +656,7 @@ struct StudyView: View {
                         ForEach(VideoAction.allCases, id: \.self) { action in
                             ShortcutRow(state: state, action: action)
                         }
-                        Text("点字幕可精读。「AI 提取」会将字幕发送给所选模型，消耗模型额度，可在跟看窗口关闭。")
+                        Text(state.onboarding ? "当前仅在本机识别字幕。连接模型后可精读和提取重点。" : "点字幕可精读。「AI 提取」会将字幕发送给所选模型，消耗模型额度，可在跟看窗口关闭。")
                             .font(.callout).foregroundStyle(.secondary).lineSpacing(3)
                     } else if let card = state.card {
                         detail(card)
@@ -772,9 +814,13 @@ private struct WindowPicker: View {
                     Label(state.finding ? "刷新中…" : "刷新", systemImage: "arrow.clockwise")
                 }.disabled(state.finding)
             }
-            HStack {
-                Toggle("AI 提取", isOn: $extract).toggleStyle(.switch).controlSize(.small)
-                Text("开启后将字幕发给所选模型，消耗模型额度。").font(.callout).foregroundStyle(.secondary)
+            if state.onboarding {
+                Label("仅在本机识别字幕", systemImage: "macwindow").foregroundStyle(.secondary)
+            } else {
+                HStack {
+                    Toggle("AI 提取", isOn: $extract).toggleStyle(.switch).controlSize(.small)
+                    Text("开启后将字幕发给所选模型，消耗模型额度。").font(.callout).foregroundStyle(.secondary)
+                }
             }
             if !state.notice.isEmpty { Text(state.notice).foregroundStyle(.secondary) }
             ScrollView {
