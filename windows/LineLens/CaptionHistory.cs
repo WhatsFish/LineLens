@@ -176,12 +176,37 @@ internal sealed class CaptionHistory
         Regex.Matches(line, @"[+-]?\d+(?:[.:,]\d+)*").Select(m => m.Value);
 
     internal static bool SameWords(string old, string next) => Numbers(old).SequenceEqual(Numbers(next)) &&
-        Words(old).Select(w => w.Value).SequenceEqual(Words(next).Select(w => w.Value), StringComparer.OrdinalIgnoreCase);
+        (Words(old).Select(w => w.Value).SequenceEqual(Words(next).Select(w => w.Value), StringComparer.OrdinalIgnoreCase)
+            || ContractionRevision(old, next) != null);
+
+    // A single apostrophe can become a space or vertical stroke. Require the
+    // rest of a substantial line to match; never invent a corrected spelling.
+    private static Decision? ContractionRevision(string old, string next)
+    {
+        var a = old.TrimEnd('.', '!', '?');
+        var b = next.TrimEnd('.', '!', '?');
+        if (a.Length != b.Length || a.Length < 16) return null;
+        int index = a.AsSpan().CommonPrefixLength(b);
+        if (index == a.Length || !a.AsSpan(index + 1).SequenceEqual(b.AsSpan(index + 1)) ||
+            !"'’ ilIL|".Contains(b[index])) return null;
+        foreach (Match match in Regex.Matches(a, @"\b(?:you|we|they)(['’ il|])(?:re|ve|ll)\b",
+                     RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+        {
+            if (match.Groups[1].Index != index) continue;
+            var context = Words(a.Remove(match.Index, match.Length));
+            if (context.Count < 3 || context.Sum(word => word.Length) < 10) return null;
+            bool before = a[index] is '\'' or '’', after = b[index] is '\'' or '’';
+            if (before != after) return after ? Decision.Improve : Decision.Keep;
+            return old == a && next != b ? Decision.Improve : Decision.Keep;
+        }
+        return null;
+    }
 
     private static Decision Compare(string old, string next, bool paired = false)
     {
         if (old == next) return Decision.Keep;
         if (!Numbers(old).SequenceEqual(Numbers(next))) return Decision.Append;
+        if (ContractionRevision(old, next) is { } revision) return revision;
 
         var a = Words(old);
         var b = Words(next);

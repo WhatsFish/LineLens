@@ -326,8 +326,17 @@ public partial class MainWindow : Window
 
     private void OpenLocal(object sender, RoutedEventArgs e)
     {
+        SystemReader.IsEnabled = operation == null && !Follow.Live;
+        SystemReader.IsChecked = Follow.UseSystemOcr;
         SourceButton.ContextMenu.PlacementTarget = SourceButton;
         SourceButton.ContextMenu.IsOpen = true;
+    }
+
+    private void ChangeReader(object sender, RoutedEventArgs e)
+    {
+        if (operation != null || Follow.Live) return;
+        Follow.UseSystemOcr = SystemReader.IsChecked;
+        Notice(Follow.UseSystemOcr ? "本次运行使用系统 OCR，需英语（美国）识别组件。" : "已切换到内置离线识别。");
     }
 
     private void CloseLocal(object sender, RoutedEventArgs e) => ResetWindowMenu();
@@ -572,7 +581,7 @@ public partial class MainWindow : Window
             {
                 SetLine("");
                 Notice($"正在{stage}…");
-                using var capture = new WindowCapture(target);
+                using var capture = new WindowCapture(target, Follow.UseSystemOcr);
                 var text = await capture.ReadCaptionAsync(token);
                 token.ThrowIfCancellationRequested();
                 target.Validate();

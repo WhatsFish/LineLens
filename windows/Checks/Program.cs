@@ -53,13 +53,14 @@ internal static class Program
             return 0;
         }
         if (args.Length == 0) return 0;
-        if (args is not (["--live"] or ["--live", _] or ["--video"] or ["--browser", "chrome" or "edge"]
+        if (args is not (["--ocr"] or ["--ocr-eval", "create" or "system" or "tiny" or "en" or "small", _, "development" or "holdout"]
+            or ["--live"] or ["--live", _] or ["--video"] or ["--browser", "chrome" or "edge"]
             or ["--notebook-ui" or "--watch-ui" or "--controls-ui"] or ["--notebook-ui" or "--watch-ui" or "--controls-ui", _]
             or ["--study"] or ["--study", _] or ["--image" or "--image-prefix", _, _] or ["--magpie"] or ["--discover"]
             or ["--words" or "--follow" or "--learning-ui" or "--learning-ui-local" or "--density" or "--cards-ui"]
             or ["--magpie" or "--words" or "--follow" or "--learning-ui" or "--density" or "--cards-ui", _] or ["--tray" or "--tray-local"]))
         {
-            Console.Error.WriteLine("Checks [--live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --image-prefix file.png prefix | --magpie [screenshot directory] | --discover | --words [screenshot directory] | --follow [screenshot directory] | --tray | --tray-local | --learning | --learning-ui [screenshot directory] | --learning-ui-local | --density [screenshot directory] | --cards | --cards-ui [screenshot directory] | --notebook | --notebook-ui [screenshot directory] | --maimemo | --watch-ui [screenshot directory] | --controls-ui [screenshot directory] | --home-ready | --study-replay existing.jsonl | --study-eval new.jsonl (live model)]");
+            Console.Error.WriteLine("Checks [--ocr | --ocr-eval create|system|tiny|en|small directory development|holdout | --live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --image-prefix file.png prefix | --magpie [screenshot directory] | --discover | --words [screenshot directory] | --follow [screenshot directory] | --tray | --tray-local | --learning | --learning-ui [screenshot directory] | --learning-ui-local | --density [screenshot directory] | --cards | --cards-ui [screenshot directory] | --notebook | --notebook-ui [screenshot directory] | --maimemo | --watch-ui [screenshot directory] | --controls-ui [screenshot directory] | --home-ready | --study-replay existing.jsonl | --study-eval new.jsonl (live model)]");
             return 2;
         }
 
@@ -69,6 +70,8 @@ internal static class Program
         {
             run = args[0] switch
             {
+                "--ocr" => OcrCheck.CheckBundledAsync(),
+                "--ocr-eval" => OcrCheck.RunAsync(args[1], args[2], args[3] == "holdout"),
                 "--video" => VideoCheck.PlayAsync(),
                 "--browser" => BrowserCheck.PlayAsync(args[1]),
                 "--study" => StudyCheck.RunAsync(args.ElementAtOrDefault(1)),
@@ -107,7 +110,7 @@ internal static class Program
         using var stream = input.AsRandomAccessStream();
         var decoder = await BitmapDecoder.CreateAsync(stream);
         using var image = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore);
-        var actual = await SystemOcr.ReadAsync(image, "", web: false);
+        var actual = await CaptionOcr.ReadAsync(image, "", web: false, useSystem: false);
         if (prefix ? expected.Length == 0 || !actual.StartsWith(expected, StringComparison.Ordinal) : actual != expected)
             throw new InvalidOperationException($"Caption mismatch: expected {expected.Length} characters; got {actual.Length}.");
         Console.WriteLine($"PASS local image {image.PixelWidth}x{image.PixelHeight}: exact {(prefix ? "prefix" : "caption")} ({actual.Length} characters total)");
@@ -174,7 +177,7 @@ internal static class Program
         var timer = Stopwatch.StartNew();
         using var image = await WindowCapture.SnapshotAsync(target);
         long capture = timer.ElapsedMilliseconds;
-        var result = await SystemOcr.ReadAsync(image, target);
+        var result = await CaptionOcr.ReadAsync(image, target.Title, target.IsBrowser, useSystem: false);
         Console.WriteLine($"{name} {image.PixelWidth}x{image.PixelHeight}: <{result}> " +
             $"(WGC {capture} ms, OCR {timer.ElapsedMilliseconds - capture} ms)");
         return result;

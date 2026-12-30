@@ -18,6 +18,7 @@ internal static class FollowCheck
     public static async Task CheckCoreAsync()
     {
         CheckReadingChanges();
+        CheckContractionRevisions();
         CheckRolling();
         CheckScreenRevisions();
         await CheckLiveCorrectionAsync();
@@ -84,6 +85,51 @@ internal static class FollowCheck
         Require(!session.Live && session.History.Current == null && session.History.Lines.Single().Text == "Second session"
             && pending == 0 && calls == 2, "Stale result or a capture after stop");
         Console.WriteLine("PASS partial and noisy frames, changed numbers, strict context, delayed restart and cancellation");
+    }
+
+    private static void CheckContractionRevisions()
+    {
+        var time = DateTimeOffset.UtcNow;
+        foreach (var (clear, split, stroke, tail) in new[]
+        {
+            ("we're", "we re", "weire", "near the station."),
+            ("they’ve", "they ve", "theyIve", "left the station."),
+            ("you'll", "you ll", "youlll", "catch the train.")
+        })
+        foreach (string[] sequence in new[] { new[] { split, clear, stroke }, [clear, stroke, split], [stroke, split, clear] })
+        {
+            string Line(string word) => $"She thinks {word} {tail}";
+            var history = new CaptionHistory();
+            history.Record("The station is open.", time.AddSeconds(-3));
+            history.Record(Line(sequence[0]), time);
+            var first = history.Current!;
+            history.Record(Line(sequence[1]), time.AddMilliseconds(480));
+            history.Record("", time.AddMilliseconds(960));
+            history.Record(Line(sequence[2]), time.AddMilliseconds(1440));
+            Require(history.Current == first && first.Time == time && first.Text == Line(clear) &&
+                history.Context(first) == "The station is open.", "Lost the observed contraction or original context");
+            history.Record("Please hurry.", time.AddSeconds(2));
+            Require(history.Context(history.Current!) == "The station is open.\n" + Line(clear), "Repeated context after repair");
+        }
+
+        var repeated = new CaptionHistory();
+        repeated.Record("Hold on. Hold on.", time);
+        repeated.Record("Hold on. Hold on.", time.AddMilliseconds(500));
+        Require(repeated.Lines.Select(c => c.Text).SequenceEqual(["Hold on.", "Hold on."]), "Lost a real repeated turn");
+        repeated.Clear();
+        repeated.Record("We heard they re repairing the road. Take the train.", time);
+        var earlier = repeated.Lines[0];
+        repeated.Record("We heard they're repairing the road. Take the train.", time.AddMilliseconds(500));
+        repeated.Record("We heard theyire repairing the road. Take the train.", time.AddMilliseconds(1000));
+        Require(repeated.Lines.Count == 2 && repeated.Lines[0] == earlier &&
+            repeated.Context(repeated.Current!) == "We heard they're repairing the road.", "Duplicated a corrected earlier turn");
+        repeated.Clear();
+        repeated.Record("We think they re still waiting here.", time);
+        repeated.Record("We think they're still waiting here.", time.AddSeconds(4));
+        Require(repeated.Lines.Count == 2, "An old contraction was revised across a gap");
+        repeated.Clear();
+        repeated.Record("We think they're still waiting here.", time);
+        Require(repeated.Lines.Count == 1 && repeated.Current?.Time == time, "Restart retained a previous observation");
     }
 
     private static void CheckScreenRevisions()
@@ -317,7 +363,12 @@ internal static class FollowCheck
             ("The crew saw Lu never deliver all 80 parcels.", "The crew saw u deliver all 80"),
             ("Please bring the blue one.", "Please bring the red one."),
             ("I said yes.", "I said no."), ("Wait.", "Wait here."), ("No.", "Go."),
-            ("We need the lights on.", "We need the lights off.")
+            ("We need the lights on.", "We need the lights off."),
+            ("I think we're waiting near Sam.", "I think weire waiting near Pam."),
+            ("I think we're waiting at 12.", "I think weire waiting at 13."),
+            ("I think we're ready to leave.", "I think we re not ready to leave."),
+            ("I thought we're the only ones.", "I thought were the only ones."),
+            ("I know you've seen the keys.", "I know you'll see the keys.")
         };
         foreach (var (a, b) in pairs)
         {

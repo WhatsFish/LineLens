@@ -148,6 +148,9 @@
                                 </MenuItem>
                                 <MenuItem x:Name="ChooseWindow" Header="选择视频窗口" SubmenuOpened="ChooseSource"/>
                                 <MenuItem x:Name="Sample" Click="ShowSample" Header="打开示例"/>
+                                <Separator/>
+                                <MenuItem x:Name="SystemReader" IsCheckable="True" Click="ChangeReader"
+                                          Header="使用系统 OCR（本次运行）" ToolTip="默认使用内置离线识别。停止跟看后可切换。"/>
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>

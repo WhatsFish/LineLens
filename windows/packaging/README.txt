@@ -1,16 +1,24 @@
-LineLens 0.7.0 for Windows x64 - unsigned trial
+LineLens 0.7.1 for Windows x64 - unsigned offline OCR preview
+https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.7.1
 
 On Windows 11 22H2 or newer, use Extract All, then double-click LineLens.cmd.
 Keep the entire folder together. You can also open app\LineLens.exe directly.
-The .NET 10 desktop runtime is included. No SDK or administrator rights needed.
+The .NET 10 desktop runtime, CPU OCR models and ONNX Runtime are included.
+No SDK, Windows OCR language pack or model download is required.
 Exit any previous copy from its tray menu before starting this one so that
 the video shortcuts are available. Settings shows the version and build ID.
 
-This ZIP has no package identity. Microsoft does not support Windows.Media.Ocr
-in unpackaged desktop apps. Even with English (US) OCR installed, recognition
-may fail. To try it, open the built-in sample from the local capture menu,
-then choose subtitle recognition from the same menu.
+Try the built-in sample from the local capture menu, then choose subtitle
+recognition from the same menu. This step does not contact a model service.
 Expect "We decided to call it a day." You can paste a sentence instead.
+
+CPU inference needs Microsoft Visual C++ x64 v14.44 or newer. If missing,
+download and install the official Microsoft runtime from
+https://aka.ms/vs/17/release/vc_redist.x64.exe then restart LineLens.
+The public ZIP does not include the installer. Setup may require admin rights.
+The local capture menu lets you switch to Windows OCR for this run only.
+That fallback needs English (US) OCR and is not guaranteed to work without
+Windows package identity. Stop following before switching.
 
 The app can reuse saved settings or discover Magpie on this computer.
 Use the home buttons to study a sentence, look up a word or copy the selected

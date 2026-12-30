@@ -35,6 +35,7 @@ Mac 和 Windows 的 [共享预设](shared/models.json) 随包交付。新增 Bea
 | 回归输入 | 应观察的行为 |
 | --- | --- |
 | They love a good audit. | 优先解释 audit 的审计、查账义。懂词即可理解的修饰成分放入用法。 |
+| Like climbing Everest without supplies. | macOS · 地名是理解动作或比喻的关键时，单列为词汇。离线回放模型只列 supplies 的响应，确认仍可点开 Everest，切回时保留 supplies 的详解。普通角色名和仅交代背景的地点不自动补入。 |
 | She has the best interests of the team in mind. | macOS · 分列 best interests 和 have … in mind，保留原句定位及「为团队着想」的整体含义。 |
 | She got cold feet. | 整体解释习语，避免把 cold 和 feet 各列一项。 |
 | We need to get ABC back on its feet. / They took Ben for granted. | macOS · 精读、跟看小结和收藏用 get something back on its feet、take someone for granted。可替换的中间宾语用 something 或 someone，原文定位、译文和本句用法保留具体对象。用离线测试核对流式输出、补问和墨墨待同步词形。 |
@@ -69,7 +70,7 @@ macOS 0.7.0（Build 43）优先支持看剧时收藏、在本地整理和通过�
 - **macOS · 最小化** 主窗口缩为可拖动的就绪条，点击精读或使用热键从原位展开，Esc 收起精读并交还播放器焦点，就绪条回到原位。直接用热键精读后按 Esc 也应出现就绪条。观影时最多同时显示跟看和精读两个面板。跟看、历史或小结面板可见时隐藏就绪条，从跟看进入精读后按 Esc 只留跟看面板。收起最后一个面板后恢复就绪条。用户主动点 × 隐藏后，快捷键仍可用，直到再次最小化才恢复就绪条。
 - **macOS · 浮窗** 首次弹出时直接测各区块内容高度，避免上轮滚动区域与下一轮窗口高度相互影响。验收时从加载到结束先不切换标签，再检查长短页互切和极长内容滚动。
 - **macOS · 授权** 临时签名构建替换后，系统开关即使打开，当前程序也可能无法取帧。曾因从构建目录启动、系统设置却选中 Applications 的旧副本而回退。用 [本机安装脚本](scripts/install-local.sh) 备份旧版并更新固定路径，核对实际运行路径、构建号和签名，再在应用内检测。检查首次安装与升级，分别记录签名、公证和自动更新结果。
-- **Windows · 分发** 从源码运行成功后，还要验证安装环境中的包身份、系统 OCR 语言、捕获和热键。参见 [Windows 打包说明](windows/packaging/README.md)。
+- **Windows · 分发** 0.7.1 起默认用 PP-OCRv6 Tiny 检测、Small 识别，保留手动切回系统 OCR。用 `--ocr` 和 `--ocr-eval` 对照完整帧及滚动历史，`--learning` 检查缩写误读的历史身份、重点归属与实际提取次数。解压后还要核对包内推理库、VC++ 依赖、取帧和热键。缺少包内 ONNX Runtime 时不能搜索系统同名 DLL，版本不匹配曾使进程退出。参见 [Windows 打包说明](windows/packaging/README.md)。
 
 ## 墨墨账户授权
 

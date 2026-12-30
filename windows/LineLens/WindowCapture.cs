@@ -7,7 +7,7 @@ using WinRT;
 
 namespace LineLens;
 
-internal sealed class WindowCapture(VideoWindow target) : IDisposable
+internal sealed class WindowCapture(VideoWindow target, bool useSystemOcr = false) : IDisposable
 {
     private static readonly SemaphoreSlim CaptionSlot = new(1);
     private IDirect3DDevice? device;
@@ -32,7 +32,7 @@ internal sealed class WindowCapture(VideoWindow target) : IDisposable
                 cancellation.ThrowIfCancellationRequested();
                 // WGC may produce no new frame for an unchanged, paused video.
                 if (image == null) return lastCaption ?? throw new InvalidOperationException("未取得首帧，请重试。");
-                return await SystemOcr.ReadAsync(image, target, cancellation);
+                return await CaptionOcr.ReadAsync(image, target.Title, target.IsBrowser, useSystemOcr, cancellation);
             }, cancellation);
             cancellation.ThrowIfCancellationRequested();
             target.Validate();

@@ -1,4 +1,5 @@
 import AppKit
+import NaturalLanguage
 import Vision
 import ScreenCaptureKit
 
@@ -397,6 +398,23 @@ struct LearningCard {
         return String(match.1)
     }
 
+    // A landmark can carry the comparison itself. Limit local recovery to the
+    // object of the action so incidental locations and character names stay out.
+    private static func landmark(in source: String) -> String? {
+        let action = #/\b(?:like\s+[a-z]+ing|climb(?:s|ed|ing)?|scal(?:e[sd]?|ing)|cross(?:es|ed|ing)?)\s+(?:the\s+)?/#.ignoresCase()
+        let starts = source.matches(of: action).map { $0.range.upperBound }
+            .filter { source[$0...].first?.isUppercase == true }
+        guard !starts.isEmpty else { return nil }
+        let sentence = source.startIndex..<source.endIndex
+        let tagger = NLTagger(tagSchemes: [.nameType])
+        tagger.string = source
+        tagger.setLanguage(.english, range: sentence)
+        for (tag, range) in tagger.tags(in: sentence, unit: .word, scheme: .nameType, options: [.joinNames]) {
+            if tag == .placeName && starts.contains(range.lowerBound) { return String(source[range]) }
+        }
+        return nil
+    }
+
     // Keep the first topic attached to its streamed detail. Reserve space for
     // different constructions before filling unused slots in model order.
     private mutating func selectTopics(in source: String) {
@@ -420,6 +438,14 @@ struct LearningCard {
         if let hint = Self.objectHint(in: source), !primary.expression.localizedCaseInsensitiveContains(hint) {
             add(topics.first { $0.expression.lowercased() == hint.lowercased() }
                 ?? Topic(kind: "词汇", expression: hint, meaning: ""))
+        }
+        if let place = Self.landmark(in: source) {
+            // Keep an existing “Everest” gloss when the tagger joins “Mount Everest”.
+            let named = topics.first { topic in
+                let word = topic.expression.lowercased()
+                return topic.kind == "词汇" && (place.lowercased() == word || place.lowercased().hasSuffix(" " + word))
+            }
+            add(named ?? Topic(kind: "词汇", expression: place, meaning: ""))
         }
         // Keep the original span for detail requests, but teach the frame
         // and any independently useful object as separate entries.
@@ -702,7 +728,8 @@ enum Tutor {
         接着列出全部重点，通常每行写 类型｜原文连续片段｜简明中文义。类型仅限词汇、短语、搭配、句式、语境。第二栏必须逐字摘录，不能改写、还原或用省略号代替原文。
         短语或搭配中若动词与固定部分之间夹着可替换的宾语，改用四栏：类型｜原文连续片段｜通用表达｜简明中文义。通用表达用动词原形，人用 someone，机构或事物用 something。简义也要通用，具体名字留在译文和本句用法。例：短语｜got Acme back on its feet｜get something back on its feet｜让某个机构恢复正常运转。固定成分如 call it a day 中的 it 不替换。
         排序标准：先问“知道哪个词的意思，整句马上就懂了？”优先把该难词、行业词、熟词生义作为词汇第一项，直接解释本句义。若懂词后整个组合可以直译，普通动词、修饰语和强调语气仅在本句用法说明，不另列搭配。只有懂每个词仍推不出整体义时，习语优先。语境仅在无其他学习重点时使用。对象提示 objectHint 是可能的核心名词，若有专业义，必须作为首项。若有其他独立难点仍要列出。
-        每项都要能独立复用。通常选1至3项，仅当确有四个不同难点才选4项。数量单位、请求句型和真正的固定搭配可单列。只保留最短自然表达，去掉无关的方位、地点、人名、冠词和引出名词的介词。禁止把同一表达加上这些修饰再列一次。单词和包含它的搭配只有在引入新义或独特用法时才并列。固定动宾搭配保留整体。不可直译的习语整体优先，不拆普通单词。确实只有一个重点时才选一个。最影响理解的排第一。具体描述性质的难词优先于计量单位和普通动词。数量表达取完整的数量词 + 单位 + of。短回应仅列语境。
+        地名、典故等专名若是理解动作或比喻的关键，须单列为词汇，简义写明所指，本句用法点明它在这里的作用。例如 like crossing the Sahara without water 要列「词汇｜Sahara｜撒哈拉沙漠」。仅交代背景的地点和普通角色名略去。
+        通常选1至3项，仅当确有四个不同难点才选4项。数量单位、请求句型和真正的固定搭配可单列。短语和搭配只保留最短可复用的自然表达，去掉无关的方位、地点、人名、冠词和引出名词的介词。禁止把同一表达加上这些修饰再列一次。单词和包含它的搭配只有在引入新义或独特用法时才并列。固定动宾搭配保留整体。不可直译的习语整体优先，不拆普通单词。确实只有一个重点时才选一个。最影响理解的排第一。具体描述性质的难词优先于计量单位和普通动词。数量表达取完整的数量词 + 单位 + of。短回应仅列语境。
         若介词后的名词是可替换的话题或领域，短语只取到介词，专业名词另列。例：specializes in oncology 分为「短语｜specializes in｜专攻……」和「词汇｜oncology｜肿瘤学」。固定习语和 make a copy 这类固定动宾搭配保持完整。只有本句用法引用完整语境。
         可替换宾语夹在句式中间时，用原文连续片段定位句式，在关键结构中用省略号标出可替换部分，宾语中的独立搭配另列。例如 had the best interests of the team in mind 列「搭配｜best interests｜最大利益」「句式｜had the best interests of the team in mind｜心里考虑着……」。本句用法解释为团队着想，结构说明 have … in mind。结合前文判断 firm 指公司还是律所，专业义可单列。
         一个单词必须标为词汇。普通被动语态只列分词本身。避免把整个分句当作一个词条。动词短语与其宾语各有独立含义时分列。原文中的数量修饰不得跳过，不要把中间有其他词的两段拼起来。

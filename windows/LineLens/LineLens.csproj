@@ -1,17 +1,31 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <VersionPrefix>0.7.0</VersionPrefix>
-    <VersionSuffix>trial</VersionSuffix>
+    <VersionPrefix>0.7.1</VersionPrefix>
+    <VersionSuffix>preview</VersionSuffix>
     <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <PlatformTarget>x64</PlatformTarget>
+    <OcrRoot>$(MSBuildProjectDirectory)\..\ocr\assets</OcrRoot>
   </PropertyGroup>
+  <Import Project="..\ocr\Models.props" />
   <ItemGroup>
     <Resource Include="..\..\Icon.png" Link="Icon.png" />
     <EmbeddedResource Include="..\..\shared\models.json" LogicalName="LineLens.models.json" />
     <None Include="..\..\shared\models.dev-LICENSE.txt" Link="models.dev-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="Checks" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="[1.24.4]" GeneratePathProperty="true" ExcludeAssets="native;build;buildTransitive" />
+    <Content Include="@(OcrNative->'$(PkgMicrosoft_ML_OnnxRuntime)\runtimes\win-x64\native\%(Identity)')" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="@(OcrFile->'$(OcrRoot)\%(Identity)')" Link="ocr\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <AssemblyMetadata Include="@(OcrFile->'OCR.%(Identity)')" Value="%(Sha256)" />
+    <AssemblyMetadata Include="@(OcrNative->'OCR.%(Identity)')" Value="%(Sha256)" />
   </ItemGroup>
+  <Target Name="PrepareOcr" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+    <DownloadFile SourceUrl="%(OcrFile.Url)" DestinationFolder="$(OcrRoot)" DestinationFileName="%(OcrFile.Identity)"
+                  Condition="'$(OcrOffline)' != 'true' and !Exists('$(OcrRoot)\%(OcrFile.Identity)')" />
+    <VerifyFileHash File="$(OcrRoot)\%(OcrFile.Identity)" Hash="%(OcrFile.Sha256)" Algorithm="SHA256" />
+    <VerifyFileHash File="$(PkgMicrosoft_ML_OnnxRuntime)\runtimes\win-x64\native\%(OcrNative.Identity)" Hash="%(OcrNative.Sha256)" Algorithm="SHA256" />
+  </Target>
 </Project>

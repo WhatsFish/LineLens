@@ -1,8 +1,10 @@
 # LineLens for Windows · 台词精读与本地跟看
 
-**Windows 11 22H2 或更高版本 · x64**：[下载 0.7.0 预览版 ZIP](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.0/LineLens-0.7.0-trial-win-x64.zip) · [SHA-256 校验文件](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.0/LineLens-0.7.0-trial-win-x64.zip.sha256) · [发布说明](https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.7.0)
+**Windows 11 22H2 或更高版本 · x64**：[下载 0.7.1 预览版 ZIP](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.1/LineLens-0.7.1-preview-win-x64.zip) · [SHA-256 校验文件](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.1/LineLens-0.7.1-preview-win-x64.zip.sha256) · [发布说明与使用教程](https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.7.1)
 
-如有旧版在运行，先从系统托盘退出。右键 ZIP 选择「全部解压」，保留整个文件夹，双击 `LineLens.cmd` 或 `app\LineLens.exe`。预览版自带 .NET 10 桌面运行时，不需要另装 SDK。识别字幕需英语（美国）OCR，也可以直接粘贴台词。
+如有旧版在运行，先从系统托盘退出。右键 ZIP 选择「全部解压」，保留整个文件夹，双击 `LineLens.cmd` 或 `app\LineLens.exe`。预览版自带 .NET 10 桌面运行时和离线 OCR，不需要另装 SDK 或下载识别模型。
+
+**识别组件**：内置 OCR 不需要 Windows OCR 语言包或包身份。若提示无法加载，先确认文件已全部解压，再检查 Microsoft Visual C++ x64 运行库是否为 14.44 或更高版本。缺少时请从[微软官网下载并安装](https://aka.ms/vs/17/release/vc_redist.x64.exe)，然后重启应用。公开 ZIP 不附带该安装程序。停止跟看后，也可在「本地取句」勾选「使用系统 OCR（本次运行）」，精读和跟看一起切换。取消勾选或重启恢复内置识别。
 
 1. **只试本机识别**：点「本地取句」→「打开示例」，再点「本地取句」→「识别字幕」，应读出 **We decided to call it a day.**。也可用「本地取句」→「选择视频窗口」选定播放器或浏览器。即使已配置模型，「识别字幕」也不会发送文字。
 2. **启用精读**：已有设置会继续使用。首次启动会在后台查找本机 Magpie。「英文台词」右侧显示当前模型，点模型名、「连接模型」或页头「设置」均可打开模型设置。若连接失败，请启动 Magpie，刷新列表、选择或手填模型，再点「保存并启用」。粘贴或修正英文台词，也可点「试一句」填入示例；点「精读整句」才会提交。
@@ -56,7 +58,7 @@
 
 开启时如果没有字幕，之后只读到旧句的片段，历史仍可能显示较完整的旧句，但不会因此发送旧句。只有再次读到整句或识别出修正后的新内容，才会将这条记录加入提取队列。
 
-连续滚动的字幕会根据相邻画面的重叠、标点、说话人标记和时间间隔拼合。同屏多句反复出现时，尽量在原位置保留较清晰的读数，不因细小变化反复换句。授权前的旧句若只在新画面中露出结尾，即使接上了新内容也不会自动发送拼合结果。手动点读和精读热键是独立操作，会按上面的规则发送所选句及前文。
+连续滚动的字幕会根据相邻画面的重叠、标点、说话人标记和时间间隔拼合。相邻长句只有常见缩写的撇号在空格和竖笔之间误读时，保留较清晰的原句，不重复加入历史或提取。真实重复对白、换人和数字变化仍会保留。授权前的旧句若只在新画面中露出结尾，即使接上了新内容也不会自动发送拼合结果。手动点读和精读热键是独立操作，会按上面的规则发送所选句及前文。
 
 空闲时立即发送。有提取正在进行时，新字幕排队；下一次先发最新一句，再带最多三条最早等待的字幕，不并发提取。下划线是本地或流式预标，并非最终结论。确认后的词汇、短语和句式分别用薄荷绿、青蓝和橙色粗体标出。空结果、出错和取消都会清除对应的预标。点「重点」查看结果；正常点「停止」或再按快捷键会整理剩余字幕。遇到错误不会自动重试，点「重试」才会重新提交。原窗口暂时不可用时暂停提取。
 
@@ -82,14 +84,15 @@ OpenAI 使用 `https://api.openai.com/v1` 的 Responses 接口；DeepSeek 使用
 
 - 打开下拉框才列出窗口标题和句柄，不抓取缩略图。每次用 Windows Graphics Capture 截取所选窗口或按热键时的前台窗口的一帧，不回退到桌面。画面只在内存中处理。切换标签、标题改变或窗口最小化后，请还原并重新选择。
 - 普通播放器读取窗口底部 39%，寻找居中的一至两行英文。浏览器（Chrome、Edge、Firefox、Brave、Opera、Vivaldi）改读下方 80%，同时考虑居中播放和左侧播放、右侧推荐的布局；根据窗口标题、文字位置和常见控件名排除页面干扰，不读取网页 DOM。
-- 使用系统 `en-US` OCR，优先浅色深底字幕。普通播放器遇到描边字或首轮没有字幕时会提取亮字重读，并用原始像素验证暗色描边，兼顾因播放列表而偏左的字幕。装有 `zh-Hans-CN` 时，额外用中文 OCR 排除主要由汉字构成的重叠行。中英文在同一行时可能整行被排除。窗口太小、非典型页面布局、低对比度、受保护内容都可能漏读或误读。空结果不等于确认受保护。
-- 公开预览版 ZIP 未签名、没有 Windows 包身份。本机已用解压后的程序组件验证示例取句和跟看，但[微软仅正式支持具有包身份的桌面应用使用 Windows.Media.Ocr](https://learn.microsoft.com/uwp/api/windows.media.ocr)，其他机器上不保证识别可用。
+- 内置识别用 PP-OCRv6 Tiny 找到文字位置，合并同一行的碎片、为标点留边，再用 PP-OCRv6 Small 识别并筛选英文。两步都在本机 CPU 上运行，只在首次取帧时载入，后续复用。识别不到字幕时不会自动换引擎。内置 OCR 不改变精读和 AI 提取的发送规则。
+- 手动切换的系统识别需要英语（美国）`en-US` OCR。普通播放器遇到描边字或首轮没有字幕时会提取亮字重读，并用原始像素验证暗色描边。装有 `zh-Hans-CN` 时，额外用中文 OCR 排除主要由汉字构成的重叠行。两种方案都可能忽略中英文混排的一行，窗口太小、非典型页面布局、低对比度、受保护内容都可能漏读或误读。空结果不等于确认受保护。
+- 预览版 ZIP 未签名、没有 Windows 包身份。[微软仅正式支持具有包身份的桌面应用使用 Windows.Media.Ocr](https://learn.microsoft.com/uwp/api/windows.media.ocr)，因此**系统回退**不保证可用。这一限制不影响默认内置识别。
 
 ## 在另一台开发机上准备
 
 Windows 开发会话请先读仓库根目录的 [AGENTS.md](../AGENTS.md) 和[项目记忆](../PROJECT_MEMORY.md)。Windows 端也可以直接在自己的 PR 中维护共享记忆，补充平台差异、实测案例和对另一端有帮助的经验。
 
-**仅从源码运行时**需要 .NET 10 SDK。双击仓库中的 `windows\run.cmd` 启动，首次还原 Windows SDK 引用需要联网。开发环境需 Windows 11 22H2 或更新版本、x64、可用的交互式桌面、英语（美国）OCR，建议同时安装简体中文 OCR。若没有 SDK，在 PowerShell 中按以下步骤将微软原版 SDK 安装到当前用户目录；不修改系统 PATH、执行策略或证书。
+**仅从源码运行时**需要 .NET 10 SDK。双击仓库中的 `windows\run.cmd` 启动，首次构建需要联网获取 NuGet 依赖及[锁定版本的模型](ocr/Models.props)。开发环境需 Windows 11 22H2 或更新版本、x64 和 VC++ x64 运行库，取窗测试还需要交互式桌面。只有系统方案需要英语（美国）OCR，建议同时安装简体中文 OCR。若没有 SDK，在 PowerShell 中按以下步骤将微软原版 SDK 安装到当前用户目录；不修改系统 PATH、执行策略或证书。
 
 ```powershell
 $sdk = "$env:LOCALAPPDATA\LineLens\dotnet"
@@ -118,6 +121,7 @@ $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 dotnet build .\windows\Checks -c Release
 dotnet run --project .\windows\Checks -c Release --no-build
+dotnet run --project .\windows\Checks -c Release --no-build -- --ocr
 dotnet run --project .\windows\Checks -c Release --no-build -- --live
 dotnet run --project .\windows\Checks -c Release --no-build -- --video
 dotnet run --project .\windows\Checks -c Release --no-build -- --magpie
@@ -156,7 +160,22 @@ dotnet run --project .\windows\Checks -c Release --no-build -- --browser edge
 
 The offline checks replay adjacent OCR readings in both orders, including damaged starts, split words, a missed frame, and distinct names, numbers and negations. The rolling fixtures cover repeated multi-sentence screens, temporary row loss, overlap, delayed punctuation, speaker markers, abbreviations and gaps. Corrections retain each row's identity and first timestamp. Without overlap, a lowercase start alone is not sufficient to join two adjacent readings. Two blank samples or a gap over two seconds allow an identical line to appear again. Severe OCR errors can still produce extra rows.
 
-`--live` also checks outlined bilingual captions on a bright background, a playlist, and an empty frame. For a local fixture, use `--image <path> "<expected text>"` for an exact match or `--image-prefix <path> "<expected opening>"` for a split-line regression. These checks compare text in memory and print only the outcome and lengths. Never commit private fixtures.
+`--ocr` uses off-screen drawings, the bundled engine, a hidden menu and the real follow polling loop with synthetic input. No window capture, model service or system OCR is needed. `--live` also checks outlined bilingual captions on a bright background, a playlist, and an empty frame. For a local fixture, use `--image <path> "<expected text>"` for an exact match or `--image-prefix <path> "<expected opening>"` for a split-line regression. These checks compare text in memory and print only the outcome and lengths. Never commit private fixtures.
+
+**Full-frame CPU comparison.** Opt in to the two alternate recognizers at build time. Create each synthetic set once in a fresh temporary directory and reuse the same PNG and decoded H.264 frames across engines. The evaluation command logs its synthetic text; do not point it at private material. The Windows media encoder and decoder are required. `system` uses the original optimized `SystemOcr` path; the other three share the v6 Tiny detector, line grouping, enhancement and selection. Only `small` is shipped.
+
+```powershell
+dotnet build .\windows\Checks -c Release -p:OcrEvaluation=true
+$set = Join-Path $env:TEMP ([IO.Path]::GetRandomFileName())
+foreach ($part in 'development','holdout') {
+    foreach ($mode in 'create','system','tiny','en','small') {
+        dotnet run --project .\windows\Checks -c Release --no-build -- --ocr-eval $mode $set $part
+        if ($LASTEXITCODE) { throw "OCR evaluation failed: $mode" }
+    }
+}
+```
+
+Each mode measures the first decoded frame including initialization, then three warm passes from decoded pixels to selected text. Count each scene once per encoding, not once per pass. For character error rate divide total edit distance by total positive reference characters, keeping spaces, punctuation and case. Count nonempty negatives separately. An ID outside the OCR band checks decoded frame alignment. The 430 ms inter-poll delay, capture, rendering and model requests are not in these times.
 
 `--magpie` uses a loopback mock to exercise discovery, model selection, credential isolation, cancellation, SSE, truncation and JSON fallback. Pass an existing empty directory for WPF captures of the empty home, input, streaming, result, error and minimum-width long-model states. Shortcut labels are simulated; no global keys are registered. `--discover` is separate: it fetches the real local Magpie catalog without generating content.
 
@@ -174,7 +193,7 @@ The offline checks replay adjacent OCR readings in both orders, including damage
 
 `--study` covers foreground capture, OCR, study, Escape, conflict handling, settings encryption, cancellation, stale results, 401/429, redirects and malformed JSON. It requires at least one available shortcut pair. The normal offline checks use a simulated registrar for conflict and rollback coverage.
 
-本机记录：Windows 11 x64（26200）、.NET SDK 10.0.405、英文和简中 OCR。上述检查通过；一次 946 × 573 的播放窗口实测如下。耗时为单次截帧和 OCR（含筛选），不是性能承诺。
+以下为旧版系统 OCR 的本机记录：Windows 11 x64（26200）、.NET SDK 10.0.405、英文和简中 OCR。一次 946 × 573 的播放窗口实测如下。耗时为单次截帧和 OCR（含筛选），不是内置 OCR 的成绩或性能承诺。
 
 | 播放位置 | 识别结果 | 截帧 | OCR |
 | --- | --- | ---: | ---: |

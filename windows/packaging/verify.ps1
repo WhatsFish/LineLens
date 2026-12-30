@@ -1,6 +1,6 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([string]$Path)
+param([string]$Path, [switch]$RequireVCRedist)
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -53,7 +53,33 @@ try {
     }
 
     $expected = @{}
+    $models = [xml](Get-Content -LiteralPath "$PSScriptRoot\..\ocr\Models.props" -Raw)
+    $digests = @{
+        'app\Microsoft.ML.OnnxRuntime.dll' = '5e83437cb5c97d17fc959f35982ce1f0e90281515dafbacbc158b27bc2e972a3'
+        'app\System.Numerics.Tensors.dll' = '9d96dc759fdb54cbc3c26ee65cfd78ff32e3745f418119cc0811e63d3f29ecb9'
+        'licenses\PaddleOCR.txt' = (Get-FileHash -LiteralPath "$PSScriptRoot\PaddleOCR.txt").Hash
+    }
+    foreach ($asset in $models.Project.ItemGroup[0].OcrNative) {
+        $digests["app\$($asset.Include)"] = $asset.Sha256
+    }
+    foreach ($asset in $models.Project.ItemGroup[0].OcrFile) {
+        $digests["app\ocr\$($asset.Include)"] = $asset.Sha256
+    }
+    $vc = 'prerequisites\VC_redist.x64.exe'
+    if ($RequireVCRedist -or ($package.Extension -eq '.zip' -and (Test-Path -LiteralPath "$test\$vc"))) {
+        $digests[$vc] = 'cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b'
+    }
+    foreach ($name in $digests.Keys) {
+        if ((Get-FileHash -LiteralPath "$test\$name").Hash -ne $digests[$name]) { throw "Unexpected OCR dependency: $name" }
+        $expected[$name] = $true
+    }
+    Assert-X64 "$test\app\onnxruntime.dll"
+    if (!$deps.libraries.'Microsoft.ML.OnnxRuntime.Managed/1.24.4' -or !$deps.libraries.'System.Numerics.Tensors/9.0.0') {
+        throw 'Unexpected managed OCR dependencies.'
+    }
     foreach ($name in $inputs + $metadata + @('licenses\LineLens.txt', 'licenses\NETCore.txt',
+        'licenses\OnnxRuntime.txt', 'licenses\OnnxRuntime-Notices.txt', 'licenses\OnnxRuntime-Privacy.md',
+        'licenses\Tensors.txt', 'licenses\Tensors-Notices.txt',
         'licenses\WindowsDesktop.txt', 'licenses\THIRD-PARTY-NOTICES.TXT', 'licenses\Windows-SDK.txt',
         'app\LineLens.exe', 'app\LineLens.deps.json', 'app\LineLens.runtimeconfig.json', 'app\LineLens.dll',
         'app\hostfxr.dll', 'app\hostpolicy.dll', 'app\coreclr.dll', 'app\System.Private.CoreLib.dll',
@@ -63,6 +89,9 @@ try {
     foreach ($library in $deps.targets.$target.PSObject.Properties.Value) {
         foreach ($group in 'runtime', 'native') {
             foreach ($name in $library.$group.PSObject.Properties.Name) {
+                # NuGet records these by package path; publish flattens both DLLs listed above.
+                if ($group -eq 'runtime' -and $name -in @('lib/net8.0/Microsoft.ML.OnnxRuntime.dll',
+                    'lib/net9.0/System.Numerics.Tensors.dll')) { continue }
                 if ($name -notmatch '^([\w.-]+\.dll|createdump\.exe)$') { throw "Unexpected dependency: $name" }
                 $expected["app\$name"] = $true
             }

@@ -325,14 +325,15 @@ import Foundation
         var requests: [String] = []
         var sentenceReply = brief
         var detailReply = detail
+        var lookupReply = "regulations\n法规\n本句用法\n指要查阅的各项规定。"
         state.explain = { _, _, _, focus, topic, event in
             if !focus.isEmpty {
                 requests.append(focus)
-                return "regulations\n法规\n本句用法\n指要查阅的各项规定。"
+                return lookupReply
             }
             requests.append(topic?.expression ?? "sentence")
             if topic != nil { return detailReply }
-            event("", brief + "\n")
+            event("", sentenceReply + "\n")
             if state.notebook.entries.isEmpty {
                 guard let draft = state.currentEntry, draft.pending else { preconditionFailure("Missing draft") }
                 try state.notebook.save(draft)
@@ -421,6 +422,39 @@ import Foundation
         precondition(state.notebook.data.terms([word], newOnly: true) == ["vendetta"])
         print("PASS complete and partial phrase responses, canonical bookmark and sync term")
         print("PASS missing detail recovery, bounded retries and completed answer reuse")
+
+        state.line = "Like climbing Everest without supplies."
+        let translation = "就像不带物资去攀登珠穆朗玛峰一样。"
+        let supplies = "\(translation)\n词汇｜supplies｜补给物资\n"
+        sentenceReply = supplies + "本句用法｜without supplies 指没带登山物资。"
+        lookupReply = "Everest\n珠穆朗玛峰\n本句用法\n用攀登珠峰比喻挑战极大。"
+        let partial = LearningCard.parse(supplies, source: state.line, streaming: true)
+        precondition(partial?.topics.map(\.expression) == ["supplies", "Everest"])
+        state.submit()
+        await checkRequests(["sentence"])
+        guard let mountain = state.card, mountain.topics.count == 2 else { preconditionFailure("Missing landmark") }
+        precondition(mountain.topics == partial?.topics && state.displayedTopic?.expression == "supplies")
+        state.choose(mountain.topics[1])
+        await checkRequests(["Everest"])
+        precondition(state.card?.translation == translation && state.displayedTopic?.meaning == "珠穆朗玛峰")
+        precondition(state.currentEntry?.expression == "Everest")
+        state.choose(mountain.topics[0])
+        precondition(state.card?.sections == mountain.sections && state.displayedTopic?.expression == "supplies")
+        state.choose(mountain.topics[1])
+        await checkRequests([])
+        precondition(state.displayedTopic?.meaning == "珠穆朗玛峰")
+        for source in [state.line, "Like climbing Mount Everest without supplies."] {
+            let complete = LearningCard.parse(supplies + "词汇｜Everest｜珠穆朗玛峰", source: source, streaming: false)
+            precondition(complete?.topics.map(\.expression) == ["supplies", "Everest"])
+            precondition(complete?.topics.last?.meaning == "珠穆朗玛峰")
+        }
+        let crossing = LearningCard.parse("译文\n词汇｜water｜水", source: "Like crossing the Sahara without water.", streaming: false)
+        precondition(crossing?.topics.map(\.expression) == ["water", "Sahara"])
+        for source in ["Like meeting Michael without supplies.", "We bought supplies in London."] {
+            let card = LearningCard.parse("译文\n词汇｜supplies｜物资", source: source, streaming: false)
+            precondition(card?.topics.map(\.expression) == ["supplies"])
+        }
+        print("PASS landmark recovery, grounded lookup and cached topic switching")
     }
     @MainActor private static func checkNotebook() throws {
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
