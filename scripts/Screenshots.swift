@@ -49,7 +49,11 @@ import SwiftUI
         try render("welcome", 520, 680, home)
         let lesson = try Controller.sampleLesson()
         state.setupPage = .sample(lesson)
-        try render("offline", 520, 680, home)
+        try render("offline-loading", 520, 680, home, dark: true)
+        lesson.sampleStage = .detail(1, 16)
+        try render("offline-stream", 465, 540, home, dark: true)
+        lesson.sampleStage = .complete
+        try render("offline", 520, 680, home, dark: true)
         lesson.lookup(LookupWords.tokens(in: lesson.line).first { $0.word == scene.word }!)
         try render("offline-word", 465, 540, home, dark: true)
         state.setupPage = .services

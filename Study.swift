@@ -253,11 +253,17 @@ struct StudyView: View {
         Button("返回" + (state.expressionTopic?.kind ?? "整句"), action: restore)
     }
 
-    private var original: some View {
+    private var sourceText: some View {
         let hits = LookupWords.tokens(in: state.line).map { LookupWords.Hit(range: $0.range, target: $0) }
-        return ScrollView {
-            LookupText(text: state.line, hits: hits, selection: state.selectedWord, lookup: lookUp)
-                .fixedSize(horizontal: false, vertical: true)
+        // A space and a newline occupy the same UTF-16 offset, so word hits stay aligned.
+        let text = sampleOwner == nil ? state.line : state.line.replacingOccurrences(of: ". ", with: ".\n")
+        return LookupText(text: text, hits: hits, selection: state.selectedWord, lookup: lookUp)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var original: some View {
+        ScrollView {
+            sourceText
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { sourceHeight = $0 }
         }
         .frame(height: min(sourceHeight, compact ? 66 : 132))
@@ -275,11 +281,13 @@ struct StudyView: View {
             }.fixedSize()
         }
     }
+    private func translation(_ text: String) -> some View {
+        Text(LearningCard.formatted(text)).font(.system(size: 17, weight: .semibold))
+            .lineSpacing(3).lineLimit(compact ? 3 : nil).help(text).textSelection(.enabled)
+    }
+
     @ViewBuilder private func overview(_ card: LearningCard) -> some View {
-        if !card.translation.isEmpty {
-            Text(LearningCard.formatted(card.translation)).font(.system(size: 17, weight: .semibold))
-                .lineSpacing(3).lineLimit(compact ? 3 : nil).help(card.translation).textSelection(.enabled)
-        }
+        if !card.translation.isEmpty { translation(card.translation) }
         if card.topics.count > 1 {
             let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 2)
             LazyVGrid(columns: columns, spacing: 5) {
@@ -339,9 +347,9 @@ struct StudyView: View {
         }
     }
 
-    @ViewBuilder private func detail(_ card: LearningCard) -> some View {
+    @ViewBuilder private func detail(_ card: LearningCard, through index: Int? = nil, limit: Int? = nil) -> some View {
         if let topic = state.displayedTopic {
-            let sections = card.sections.filter { $0.title != "音标与词性" && !$0.rows.isEmpty }
+            let sections = card.sections.prefix(index.map { $0 + 1 } ?? card.sections.count).filter { $0.title != "音标与词性" && !$0.rows.isEmpty }
             let pages = ["释义与用法", "词形与词源", "辨析与例句"].filter { name in
                 sections.contains { pageTitle($0) == name }
             }
@@ -376,8 +384,8 @@ struct StudyView: View {
                 let first = state.wordMode ? "本句用法" : "一句话记住"
                 ForEach(visible.sorted { $0.title == first && $1.title != first }) { section in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(section.title).font(.headline).foregroundStyle(accent).padding(.top, 4)
-                        rows(section)
+                        sectionTitle(section.title)
+                        rows(section, limit: section.id == sections.last?.id ? limit : nil)
                     }.id(section.id)
                 }
             }.scrollTargetLayout().textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
@@ -393,10 +401,22 @@ struct StudyView: View {
         }
     }
 
-    private func rows(_ section: LearningCard.Section) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(section.rows.indices, id: \.self) { index in
-                Text(LearningCard.formatted(section.rows[index])).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title).font(.headline).foregroundStyle(accent).padding(.top, 4)
+    }
+
+    private func rows(_ section: LearningCard.Section, limit: Int? = nil) -> some View {
+        var remaining = limit ?? Int.max
+        let visible = section.rows.map { row in
+            let text = LearningCard.formatted(row)
+            if limit == nil { return text }
+            let end = text.characters.prefix(remaining).endIndex
+            remaining = max(0, remaining - text.characters.count)
+            return AttributedString(text[..<end])
+        }
+        return VStack(alignment: .leading, spacing: 6) {
+            ForEach(visible.indices, id: \.self) { index in
+                Text(visible[index]).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -494,6 +514,8 @@ struct StudyView: View {
         } else { notes = state.answer }
         NSPasteboard.general.setString(state.line + "\n\n" + notes, forType: .string)
     }
+    @Environment(\.accessibilityReduceMotion) private var reduceSampleMotion
+
     private func sampleLesson(owner: Controller) -> some View {
         VStack(spacing: 0) {
             HStack {
@@ -506,11 +528,23 @@ struct StudyView: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 15) {
-                    original.padding(14).background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
+                    sourceText.padding(14).background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
                     if state.canRestoreSentence { backButton }
                     else { Text("点英文单词，看看它在这句话里的意思。").font(.callout).foregroundStyle(.secondary) }
-                    studyHeader
-                    if let card = state.card { detail(card) }
+                    switch state.sampleStage {
+                    case .loading:
+                        StudyProgress(label: "正在分析台词…", waiting: true) { state.sampleStage = .complete }
+                    case .translation(let text):
+                        translation(text)
+                    case .detail(let index, let count):
+                        studyHeader
+                        if let card = state.card {
+                            detail(card, through: index, limit: count)
+                        }
+                    case .complete:
+                        studyHeader
+                        if let card = state.card { detail(card) }
+                    }
                 }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
             }
             Divider()
@@ -519,7 +553,12 @@ struct StudyView: View {
                 Spacer()
                 Button("连接 AI 模型") { owner.connectModel() }.buttonStyle(.borderedProminent).controlSize(.large)
             }.padding(16)
-        }.onDisappear { PronunciationPlayer.shared.stop() }
+        }
+        .task(id: state.sampleStage != .complete) {
+            if reduceSampleMotion { state.sampleStage = .complete }
+            else { await state.playSample() }
+        }
+        .onDisappear { PronunciationPlayer.shared.stop() }
     }
 
     private var home: some View {

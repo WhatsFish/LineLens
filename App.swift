@@ -266,6 +266,36 @@ private final class ReadingPanel: StudyPanel {
         self.card = card
     }
 
+    // The full lesson stays available for lookups and bookmarks throughout the reveal.
+    enum SampleStage: Equatable {
+        case loading, translation(String), detail(Int, Int), complete
+    }
+    @Published var sampleStage: SampleStage = .complete
+
+    func playSample() async {
+        guard sampleStage == .loading, let card else { return }
+        do {
+            try await Task.sleep(for: .milliseconds(1200))
+            for length in stride(from: 2, to: card.translation.count, by: 2) {
+                guard sampleStage != .complete else { return }
+                sampleStage = .translation(String(card.translation.prefix(length)))
+                try await Task.sleep(for: .milliseconds(55))
+            }
+            guard sampleStage != .complete else { return }
+            sampleStage = .detail(0, 0)
+            for (index, section) in card.sections.enumerated() {
+                try await Task.sleep(for: .milliseconds(180))
+                let length = section.rows.reduce(0) { $0 + LearningCard.formatted($1).characters.count }
+                for count in stride(from: 4, to: length + 4, by: 4) {
+                    guard sampleStage != .complete else { return }
+                    sampleStage = .detail(index, count)
+                    try await Task.sleep(for: .milliseconds(55))
+                }
+            }
+            sampleStage = .complete
+        } catch { sampleStage = .complete }
+    }
+
     static func sampleLesson() throws -> Controller {
         let scene = try StudyScene.load()
         let lesson = Controller()
@@ -277,6 +307,7 @@ private final class ReadingPanel: StudyPanel {
             guard let definition = scene.definition(for: target.word) else { throw Issue("示例词条不完整。") }
             lesson.cachedWords[target] = ([target.word] + definition).joined(separator: "\n")
         }
+        lesson.sampleStage = .loading
         return lesson
     }
 
@@ -820,6 +851,7 @@ private final class ReadingPanel: StudyPanel {
     func lookup(_ target: LookupWords.Target) {
         if onboarding { connectModel(); return }
         guard LookupWords.tokens(in: line).contains(target), selectedWord != target || needsRetry else { return }
+        if sampleStage != .complete { sampleStage = .complete }
         if !wordMode && (busy || !answer.isEmpty) {
             // Keep the actual page, including any streamed sections, across sibling lookups.
             lookupParent = LookupParent(card: card, answer: answer, active: activeTopic, topic: displayedTopic,
