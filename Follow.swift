@@ -440,7 +440,7 @@ enum FollowError: Error { case closed, changed, hidden }
     }
 }
 
-private struct CaptionCursor: NSViewRepresentable {
+struct PointingCursor: NSViewRepresentable {
     final class CursorView: NSView {
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override func resetCursorRects() {
@@ -458,7 +458,7 @@ private struct CaptionStyle: ButtonStyle {
         configuration.label
             .background(Color.white.opacity(configuration.isPressed ? 0.14 : hovering ? 0.08 : 0),
                         in: RoundedRectangle(cornerRadius: 6))
-            .overlay(CaptionCursor().allowsHitTesting(false))
+            .overlay(PointingCursor().allowsHitTesting(false))
             .onHover { hovering = $0 }
             .accessibilityHint("点击精读这句字幕")
     }

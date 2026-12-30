@@ -177,13 +177,19 @@ struct StudyView: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text("\(term)  \(LearningCard.formatted(topic.meaning))").font(.system(size: 16, weight: .semibold))
                         .lineSpacing(3).textSelection(.enabled)
+                    if topic.kind == "短语" || topic.kind == "搭配" {
+                        PronunciationButton(text: topic.label)
+                    }
                     Spacer(minLength: 2)
                     if let entry = state.currentEntry {
                         BookmarkButton(book: state.notebook, entry: entry, original: topic.expression)
                     }
                 }
-                if let form = card.sections.first(where: { $0.title == "音标与词性" }) {
-                    Text(LearningCard.formatted(form.rows.joined(separator: "  "))).foregroundStyle(.secondary).textSelection(.enabled)
+                let form = card.sections.first { $0.title == "音标与词性" }?.rows.joined(separator: "  ") ?? ""
+                if topic.kind == "词汇" {
+                    PronunciationRow(text: topic.label, form: form)
+                } else if !form.isEmpty {
+                    Text(LearningCard.formatted(form)).foregroundStyle(.secondary).textSelection(.enabled)
                 }
                 if pages.count > 1 && topic.kind == "词汇" {
                     Picker("词汇详情", selection: Binding(get: { selected }, set: { page = $0 })) {
@@ -486,7 +492,7 @@ struct StudyView: View {
                     Text(LearningCard.formatted(parts[0])).font(.headline).foregroundStyle(accent)
                     if compact || parts[1] != state.line { Text(LearningCard.formatted(parts[1])).font(.system(size: 21, weight: .semibold, design: .serif)) }
                 } else if state.wordMode && index == 2 && !headings.contains(title) {
-                    Text(LearningCard.formatted(line)).foregroundStyle(.secondary)
+                    PronunciationRow(text: lines[0], form: line)
                 } else if headings.contains(title) {
                     Text(title).font(.headline).foregroundStyle(accent).padding(.top, 8)
                 } else { Text(LearningCard.formatted(line)).lineSpacing(4) }
