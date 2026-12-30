@@ -1,0 +1,82 @@
+[
+  {
+    "id": "deepseek",
+    "name": "DeepSeek",
+    "address": "https://api.deepseek.com",
+    "protocol": "chat",
+    "local": false,
+    "models": [
+      "deepseek-flash",
+      "deepseek-v4-pro"
+    ],
+    "dashboard": "https://platform.deepseek.com/api_keys"
+  },
+  {
+    "id": "alibaba-cn",
+    "name": "通义千问（百炼北京）",
+    "address": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    "protocol": "chat",
+    "local": false,
+    "models": [
+      "qwen3.8-flash",
+      "qwen3.6-flash",
+      "qwen3.7-plus"
+    ],
+    "dashboard": "https://bailian.console.aliyun.com/?tab=model#/api-key",
+    "hint": "国内按量付费接口。使用套餐专属地址时请选择「自定义」。"
+  },
+  {
+    "id": "moonshotai-cn",
+    "name": "Kimi（国内）",
+    "address": "https://api.moonshot.cn/v1",
+    "protocol": "chat",
+    "local": false,
+    "models": [
+      "kimi-k3.2-flash",
+      "kimi-k3"
+    ],
+    "dashboard": "https://platform.moonshot.cn/console/api-keys",
+    "hint": "国内按量付费接口。使用套餐专属地址时请选择「自定义」。"
+  },
+  {
+    "id": "xiaomi",
+    "name": "小米 MiMo",
+    "address": "https://api.xiaomimimo.com/v1",
+    "protocol": "chat",
+    "local": false,
+    "models": [
+      "mimo-v2.6-flash",
+      "mimo-v2.6-pro"
+    ],
+    "dashboard": "https://platform.xiaomimimo.com/",
+    "hint": "国内按量付费接口。使用套餐专属地址时请选择「自定义」。"
+  },
+  {
+    "id": "openai",
+    "name": "OpenAI",
+    "address": "https://api.openai.com/v1",
+    "protocol": "responses",
+    "local": false,
+    "models": [
+      "gpt-5.4-mini",
+      "gpt-5.4"
+    ],
+    "dashboard": "https://platform.openai.com/api-keys"
+  },
+  {
+    "id": "ollama",
+    "name": "Ollama",
+    "address": "http://127.0.0.1:11434/v1",
+    "protocol": "chat",
+    "local": true,
+    "models": []
+  },
+  {
+    "id": "lm-studio",
+    "name": "LM Studio",
+    "address": "http://127.0.0.1:1234/v1",
+    "protocol": "chat",
+    "local": true,
+    "models": []
+  }
+]

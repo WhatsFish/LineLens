@@ -5,7 +5,28 @@ using System.Text.Json;
 namespace LineLens;
 
 // These numeric IDs are persisted in the encrypted settings file.
-internal enum Provider { OpenAI = 0, DeepSeek = 1, Custom = 2, Magpie = 3 }
+internal enum Provider { OpenAI = 0, DeepSeek = 1, Custom = 2, Magpie = 3, Catalog = 4 }
+
+internal sealed record ModelPreset(string Id, string Name, string Address, string Protocol, bool Local, string[] Models)
+{
+    public static IReadOnlyList<ModelPreset> All { get; } = Load();
+
+    private static ModelPreset[] Load()
+    {
+        using var resource = typeof(ModelPreset).Assembly.GetManifestResourceStream("LineLens.models.json")
+            ?? throw new InvalidDataException("缺少模型目录。");
+        return JsonSerializer.Deserialize<ModelPreset[]>(resource, JsonSerializerOptions.Web)
+            ?? throw new InvalidDataException("无法读取模型目录。");
+    }
+
+    public static ModelPreset? Resolve(Provider provider, string? id = null) => provider switch
+    {
+        Provider.OpenAI => All.Single(p => p.Id == "openai"),
+        Provider.DeepSeek => All.Single(p => p.Id == "deepseek"),
+        Provider.Catalog => All.FirstOrDefault(p => p.Id == id) ?? throw new StudyException("模型服务已变更，请重新选择。"),
+        _ => null
+    };
+}
 
 internal class StudyException(string message) : Exception(message) { }
 
@@ -20,15 +41,15 @@ internal sealed class ModelSettings
     };
 
     public required Provider Provider { get; init; }
+    public string? PresetId { get; init; }
     public required string Address { get; init; }
     public required string Model { get; init; }
     public required string Key { get; init; }
     public required bool Chat { get; init; }
 
-    public static string DefaultAddress(Provider provider) => provider switch
+    public static string DefaultAddress(Provider provider, string? id = null) => provider switch
     {
-        Provider.OpenAI => "https://api.openai.com/v1",
-        Provider.DeepSeek => "https://api.deepseek.com",
+        Provider.OpenAI or Provider.DeepSeek or Provider.Catalog => ModelPreset.Resolve(provider, id)!.Address,
         Provider.Magpie => MagpieAddress,
         Provider.Custom => "",
         _ => throw new StudyException("请选择模型服务。")
@@ -44,7 +65,7 @@ internal sealed class ModelSettings
 
     private Uri Route(string path)
     {
-        if (Provider is not (Provider.Custom or Provider.Magpie) && Address != DefaultAddress(Provider))
+        if (Provider is not (Provider.Custom or Provider.Magpie) && Address != DefaultAddress(Provider, PresetId))
             throw new StudyException("服务地址不匹配。自有地址请选择兼容服务。");
         if (!Uri.TryCreate(Address, UriKind.Absolute, out var uri) || string.IsNullOrEmpty(uri.Host)
             || !string.IsNullOrEmpty(uri.UserInfo) || Address.IndexOfAny(['?', '#', '\\', '@']) >= 0
@@ -55,7 +76,7 @@ internal sealed class ModelSettings
             throw new StudyException("Magpie 只允许本机地址，远程地址请使用兼容服务。");
         if (uri.Scheme != Uri.UriSchemeHttps && !(uri.Scheme == Uri.UriSchemeHttp && local))
             throw new StudyException("远程服务必须使用 HTTPS。");
-        if (Key == null || (Provider is Provider.OpenAI or Provider.DeepSeek && string.IsNullOrWhiteSpace(Key)))
+        if (Key == null || (ModelPreset.Resolve(Provider, PresetId) is { Local: false } && string.IsNullOrWhiteSpace(Key)))
             throw new StudyException("请填写 API Key。");
         if (Key.Any(c => c is < '!' or > '~')) throw new StudyException("API Key 包含空格或无效字符。");
         return new Uri(uri.AbsoluteUri.TrimEnd('/') + path);

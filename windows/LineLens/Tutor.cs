@@ -156,7 +156,8 @@ internal static class Tutor
     {
         if (settings.Key.Length != 0)
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.Key);
-        var client = settings.Provider == Provider.Magpie ? LocalClient : Client;
+        bool local = settings.Provider == Provider.Magpie || ModelPreset.Resolve(settings.Provider, settings.PresetId)?.Local == true;
+        var client = local ? LocalClient : Client;
         var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation);
         if (response.IsSuccessStatusCode) return response;
         int status = (int)response.StatusCode;

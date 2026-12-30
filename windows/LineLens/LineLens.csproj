@@ -13,6 +13,8 @@
   <Import Project="..\ocr\Models.props" />
   <ItemGroup>
     <Resource Include="..\..\Icon.png" Link="Icon.png" />
+    <EmbeddedResource Include="..\..\shared\models.json" LogicalName="LineLens.models.json" />
+    <None Include="..\..\shared\models.dev-LICENSE.txt" Link="models.dev-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <InternalsVisibleTo Include="Checks" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="[1.24.4]" GeneratePathProperty="true" ExcludeAssets="native;build;buildTransitive" />
     <Content Include="@(OcrNative->'$(PkgMicrosoft_ML_OnnxRuntime)\runtimes\win-x64\native\%(Identity)')" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
