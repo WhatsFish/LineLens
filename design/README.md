@@ -2,6 +2,28 @@
 
 功能、API、异常恢复与渠道差异请先看[跨端验收表](FEATURE_PARITY.md)。
 
+## macOS 0.8.6 · Build 55
+
+[发布源码 7d868d1](https://github.com/WhatsFish/LineLens/tree/stable-0.8.6) · [从 0.8.0 起的变化](https://github.com/WhatsFish/LineLens/compare/stable-0.8.0...stable-0.8.6) · [固定场景](scene.json) · [交互原则](DESIGN_PRINCIPLES.md)
+
+Windows 优先参考本节。下表包含 26 张 SwiftUI 离屏图和 2 张自制字幕帧。动画、实际窗口高度、毛玻璃和避让在桌面复核。
+
+![跟看历史与精读](macos/0.8.6/follow-study.png)
+
+| 场景 | 对照图 | 检查重点 |
+|---|---|---|
+| 入门 | [欢迎](macos/0.8.6/welcome.png) · [服务列表](macos/0.8.6/services.png) · [云端](macos/0.8.6/connect.png) · [本机](macos/0.8.6/connect-local.png) | 体验、连接和仅本地跟看三个入口。检测到的服务优先，密钥与高级选项按需展开。 |
+| 离线示例 | [等待](macos/0.8.6/offline-loading.png) · [分段展示](macos/0.8.6/offline-stream.png) · [完整结果](macos/0.8.6/offline.png) · [单词](macos/0.8.6/offline-word.png) | 两句分行，点词可跳过等待，能返回短语。示例收藏隔离。 |
+| 模型与连接 | [浅色](macos/0.8.6/settings.png) · [深色](macos/0.8.6/connections-dark.png) · [窄窗](macos/0.8.6/connections-narrow.png) · [编辑](macos/0.8.6/connection-editor.png) | 区分当前服务与目录检测结果。切换、编辑、添加可分别操作。 |
+| 视频入口 | [主页](macos/0.8.6/home.png) · [就绪条](macos/0.8.6/standby.png) | 精读、跟看、遮中文并列。核对快捷键冲突、展开与返回视频。 |
+| 取句 | [未识别](macos/0.8.6/reading-empty.png) · [精读](macos/0.8.6/reading.png) · [点词](macos/0.8.6/word-lookup.png) | 空状态按消息和操作区收缩。成功后展开，保留返回路径。 |
+| 整句 | [浅色](macos/0.8.6/study.png) · [深色](macos/0.8.6/study-dark.png) | 原句、译文、重点和讲解的顺序，发音与星标的位置。 |
+| 跟看 | [当前句](macos/0.8.6/follow.png) · [遮挡中](macos/0.8.6/follow-mask.png) · [历史](macos/0.8.6/follow-history.png) · [双窗](macos/0.8.6/follow-study.png) | 点当前句或历史打开精读。对照两窗材质、色调和操作层级。 |
+| 生成的双语帧 | [遮挡前](macos/0.8.6/web-before.png) · [遮挡后](macos/0.8.6/web-after.png) | 检查中文行边界和英文可读性。两张图由 bash scripts/tool.sh mask 生成。 |
+| 收藏与恢复 | [小结](macos/0.8.6/follow-summary.png) · [单词本](macos/0.8.6/notebook.png) · [凭据重试](macos/0.8.6/notebook-retry.png) | 小结能收藏，单词本可直接处理同步失败。 |
+
+## 历史参考
+
 0.8.0（macOS Build 50）沿用下列布局。重复单词的收藏和词位交互见[功能验收表](FEATURE_PARITY.md)。
 
 **截图基线 · macOS 0.7.5 / Build 49 / [69e05a5](https://github.com/WhatsFish/LineLens/tree/stable-0.7.5)**。下表各图均来自该版视图，使用 [固定场景](scene.json) 和截图专用状态离屏渲染。Windows 对照从[功能验收表](FEATURE_PARITY.md)选场景，先看[交互原则](DESIGN_PRINCIPLES.md)，再打开原图。
