@@ -104,7 +104,7 @@ internal static class Tutor
         }
         else if (focus.Length == 0 && StudyTopic.ObjectHint(line) is { } hint) fields["objectHint"] = hint;
         var input = prompt + "\n" + JsonSerializer.Serialize(fields);
-        var answer = await CompleteAsync(settings, input, cancellation, preview, focus, progress);
+        var answer = await CompleteAsync(settings, input, cancellation, preview, focus, progress, background: false);
         return focus.Length == 0 ? answer : WordLookup.Render(answer, focus, final: true)!;
     }
 
@@ -119,7 +119,7 @@ internal static class Tutor
             每项格式 {"quote":"call it a day","index":0,"kind":"短语","meaning":"收工，结束今天的工作"}。index 是从 0 开始的字幕行号，kind 只能是词汇、短语、句式。quote 必须是该行连续的英文原文，句式选最能体现结构的短片段。meaning 只给本处含义或用法，限 32 个汉字。不要翻译整句。
             """;
         var input = prompt + "\n" + JsonSerializer.Serialize(captions);
-        var answer = await CompleteAsync(settings, input, cancellation, preview, "", progress);
+        var answer = await CompleteAsync(settings, input, cancellation, preview, "", progress, background: true);
         cancellation.ThrowIfCancellationRequested();
         var points = StudyPoint.Parse(answer, captions, out var unmatched);
         return (points, unmatched);
@@ -138,13 +138,21 @@ internal static class Tutor
         return JsonSerializer.Serialize(body);
     }
 
-    private static async Task<string> CompleteAsync(ModelSettings settings, string input, CancellationToken cancellation,
-        Action<string>? preview, string focus, Action<ModelProgress>? progress)
+    private static Task<string> CompleteAsync(ModelSettings settings, string input, CancellationToken cancellation,
+        Action<string>? preview, string focus, Action<ModelProgress>? progress, bool background)
     {
         cancellation.ThrowIfCancellationRequested();
         settings.RequireTextPermission();
         var body = RequestBody(settings, input);
-        using var request = new HttpRequestMessage(HttpMethod.Post, settings.Endpoint())
+        var endpoint = settings.Endpoint();
+        return StudyScheduler.RunAsync(settings, background, cancellation, progress,
+            () => GenerateAsync(settings, endpoint, body, cancellation, preview, focus, progress));
+    }
+
+    private static async Task<string> GenerateAsync(ModelSettings settings, Uri endpoint, string body,
+        CancellationToken cancellation, Action<string>? preview, string focus, Action<ModelProgress>? progress)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
         {
             Content = new StringContent(body, Encoding.UTF8, "application/json")
         };
@@ -153,6 +161,7 @@ internal static class Tutor
         try
         {
             progress?.Invoke(new(ModelStage.Sending));
+            cancellation.ThrowIfCancellationRequested();
             using var response = await SendAsync(settings, request, timeout.Token);
             bool stream = string.Equals(response.Content.Headers.ContentType?.MediaType,
                 "text/event-stream", StringComparison.OrdinalIgnoreCase);
@@ -178,12 +187,13 @@ internal static class Tutor
         var client = local ? LocalClient : Client;
         var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation);
         if (response.IsSuccessStatusCode) return response;
+        using var failed = response;
         int status = (int)response.StatusCode;
-        response.Dispose();
+        if (status == 429) throw await ModelLimit.ReadAsync(response, cancellation);
         throw new StudyException(status switch
         {
             401 or 403 => "请检查 API Key 和模型访问权限。",
-            429 => "请求受限，请检查额度或稍后重试。",
+            402 => "账户额度不足，请在服务商控制台检查余额。",
             >= 300 and < 400 => "服务要求重定向。为保护密钥，请直接填写最终服务地址。",
             _ => $"HTTP {status} · 请检查服务地址、协议和模型 ID。"
         });

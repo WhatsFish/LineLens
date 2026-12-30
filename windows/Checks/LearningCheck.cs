@@ -319,7 +319,7 @@ internal static class LearningCheck
             Require(learning.Error == null && learning.PendingCount == 0 && mock.Batches.Count == 3 &&
                 mock.Batches.ElementAt(1).SequenceEqual(mock.Batches.First()), "Recovery lost the actual failed request");
         }
-        Console.WriteLine("PASS HTTP 401, 429 and 503 pause and recover only on manual retry");
+        Console.WriteLine("PASS HTTP 401, quota 429 and 503 pause and recover only on manual retry");
 
         foreach (var action in new[] { "disable", "pause", "reset", "cancel-finish" })
         {

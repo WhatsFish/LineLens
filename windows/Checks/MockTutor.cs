@@ -154,6 +154,8 @@ internal sealed class MockTutor : IAsyncDisposable
             if (ExtractionStatus != 200)
             {
                 context.Response.StatusCode = ExtractionStatus;
+                if (ExtractionStatus == 429)
+                    await context.Response.WriteAsJsonAsync(new { error = new { code = "insufficient_quota" } });
                 return;
             }
             if (magpie && !chat && ExtractionDelta is { } delta)
@@ -228,6 +230,7 @@ internal sealed class MockTutor : IAsyncDisposable
                 return;
             case "Quota.":
                 context.Response.StatusCode = 429;
+                await context.Response.WriteAsJsonAsync(new { error = new { code = "insufficient_quota" } });
                 return;
             case "Redirect.":
                 context.Response.Redirect(Address + "/responses", permanent: false, preserveMethod: true);

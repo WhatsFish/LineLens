@@ -1,4 +1,7 @@
 using System.Text.Json;
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http;
 using LineLens;
 using Microsoft.AspNetCore.Http;
 using static StudyCheck;
@@ -35,6 +38,8 @@ internal static class ModelCheck
         await mock.StartAsync();
         foreach (bool chat in new[] { true, false }) await ProtocolAsync(mock, chat);
         Console.WriteLine("PASS loopback Chat and Responses: SSE, JSON, first line, private reasoning, errors and cancellation");
+        await SchedulingAsync();
+        await LimitsAsync(mock);
     }
 
     internal static async Task Event(HttpContext context, object packet)
@@ -124,5 +129,120 @@ internal static class ModelCheck
             throw new InvalidOperationException("Ignored stream cancellation");
         }
         catch (OperationCanceledException) when (cancelled.IsCancellationRequested) { }
+    }
+
+    private static async Task SchedulingAsync()
+    {
+        var window = new KimiWindow();
+        window.Throttle(0);
+        Require(window.Reserve(0, true) == 0 && window.Reserve(1000, true) == 1000
+            && window.Reserve(7000, true) == 60000 && window.Reserve(7000, false) == 7000
+            && window.Reserve(8000, false) == 60000 && window.Reserve(60000, true) == 61000
+            && window.Reserve(61000, true) == 61000, "Kimi manual reservation or rolling window");
+        window.Reserve(299000, true);
+        window.Reserve(299500, true);
+        Require(window.Reserve(299999, true) == 300000 && window.Reserve(300000, true) == 300000, "Kimi throttle expiry");
+        var kimi = new ModelSettings { Provider = Provider.Catalog, PresetId = "moonshotai-cn",
+            Address = ModelSettings.DefaultAddress(Provider.Catalog, "moonshotai-cn"), Model = "kimi-k3.2-flash",
+            Chat = true, Key = Guid.NewGuid().ToString("N"), AllowText = true };
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var order = new List<string>();
+        int active = 0, peak = 0;
+        Task<string> Submit(string name, bool background) =>
+            StudyScheduler.RunAsync(kimi, background, default, null, async () =>
+            {
+                peak = Math.Max(peak, Interlocked.Increment(ref active));
+                lock (order) order.Add(name);
+                if (name == "follow1") await hold.Task;
+                await Task.Delay(10);
+                Interlocked.Decrement(ref active);
+                return name;
+            });
+        var first = Submit("follow1", true);
+        var next = Submit("follow2", true);
+        var manual = Submit("study", false);
+        hold.SetResult();
+        await Task.WhenAll(first, next, manual).WaitAsync(TimeSpan.FromSeconds(2));
+        Require(peak == 1 && order.SequenceEqual(["follow1", "study", "follow2"]), "Kimi priority inversion");
+        Console.WriteLine($"PASS simulated Kimi peak={peak} order={string.Join(" -> ", order)}, 3 RPM, reserved manual slot and 5 min expiry");
+    }
+
+    private static async Task LimitsAsync(MockTutor mock)
+    {
+        using var date = new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+            { Content = new StringContent("""{"type":"tpm_limit","message":"private"}""") };
+        date.Headers.RetryAfter = new(DateTimeOffset.UtcNow.AddSeconds(60));
+        Require(await ModelLimit.ReadAsync(date, default) is ModelLimit { RetryAfter: > 55 and <= 60 } tpm
+            && tpm.Message.Contains("Token") && !tpm.Message.Contains("private"), "HTTP date or private error");
+        var model = Local(mock, true);
+        int count = 0;
+        foreach (var (status, code, expected) in new[] { (401, "", "API Key"), (402, "", "额度"), (429, "insufficient_quota", "额度"),
+            (429, "exceeded_current_quota_error", "额度"), (429, "RPD", "当日") })
+        {
+            count = 0;
+            mock.Respond = async (context, _) =>
+            {
+                Interlocked.Increment(ref count);
+                context.Response.StatusCode = status;
+                context.Response.Headers.RetryAfter = "1";
+                await context.Response.WriteAsJsonAsync(new { error = new { code, message = "private" } });
+            };
+            try { await Tutor.ExplainAsync(model, "Test.", default); throw new InvalidOperationException("Accepted error"); }
+            catch (StudyException ex) { Require(count == 1 && ex.Message.Contains(expected) && !ex.Message.Contains("private"), code); }
+        }
+
+        async Task Throttle(HttpContext context, string seconds)
+        {
+            Interlocked.Increment(ref count);
+            context.Response.StatusCode = 429;
+            context.Response.Headers.RetryAfter = seconds;
+            await context.Response.WriteAsJsonAsync(new { error = new { type = "concurrent", message = "private" } });
+        }
+        foreach (bool background in new[] { false, true })
+        {
+            count = 0;
+            var limited = Local(mock, true, key: Guid.NewGuid().ToString("N"));
+            mock.Respond = (context, _) => Throttle(context, "1");
+            try
+            {
+                if (background) await Tutor.ExtractAsync(limited, ["Test."], default);
+                else await Tutor.ExplainAsync(limited, "Test.", default);
+                throw new InvalidOperationException("Retry limit not applied");
+            }
+            catch (StudyException ex) { Require(count == (background ? 4 : 2) && ex.Message.Contains("并发"), "Retry count"); }
+        }
+        count = 0;
+        var timer = Stopwatch.StartNew();
+        mock.Respond = async (context, _) =>
+        {
+            if (count == 0) await Throttle(context, "53");
+            else
+            {
+                Interlocked.Increment(ref count);
+                await context.Response.WriteAsJsonAsync(new { choices = new[] { new { message = new { content = "恢复" } } } });
+            }
+        };
+        var countdown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resumed = Tutor.ExplainAsync(model, "Test.", default, progress: p =>
+        {
+            if (p.WaitStatus?.Contains("53 秒") == true) countdown.TrySetResult();
+        });
+        await countdown.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        bool waited = false;
+        try
+        {
+            await Tutor.ExplainAsync(model, "Test.", stop.Token, progress: p =>
+            {
+                if (p.WaitStatus?.Contains("53 秒") == true) { waited = true; stop.Cancel(); }
+            });
+            throw new InvalidOperationException("Expected cooldown cancellation");
+        }
+        catch (OperationCanceledException) when (waited) { }
+        Require(count == 1, "Cancelled wait resent");
+        await Tutor.ExplainAsync(Local(mock, true, key: mock.Key), "Test.", default).WaitAsync(TimeSpan.FromSeconds(2));
+        Require(!resumed.IsCompleted && count == 2, "Another account blocked or shared cooldown lost");
+        Require(await resumed == "恢复" && timer.Elapsed.TotalSeconds >= 53 && count == 3, "Retry-After not honored");
+        Console.WriteLine($"PASS 401/402/quota/daily x1, transient 429 foreground x2 / background x4; shared 53s recovery {timer.ElapsedMilliseconds} ms, cancelled waiter x0, independent account x1");
     }
 }
