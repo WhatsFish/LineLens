@@ -1,6 +1,7 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([string]$Path, [switch]$RequireVCRedist, [switch]$Store, [switch]$ReleaseZip)
+param([string]$Path, [switch]$RequireVCRedist, [switch]$Store, [switch]$ReleaseZip,
+    [ValidatePattern('^[0-9a-fA-F]{64}$')][string]$SetupZipSha256)
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -14,6 +15,12 @@ $isReleaseZip = $package.Extension -eq '.zip' -and
     $hash -eq 'ff30de30a5d2a77dde5e1aa0e284e10934f4188f02261cc101a5adc6f078b83e'
 if ($ReleaseZip -and !$isReleaseZip) {
     throw 'Expected the original Windows 0.7.1 preview ZIP; review the release digest before updating this pin.'
+}
+if ($SetupZipSha256) {
+    if ($isReleaseZip -or $ReleaseZip -or $Store -or $package.Name -cne "LineLens-$version-win-x64.zip") {
+        throw 'Setup requires the current preview ZIP, not a Store or archived package.'
+    }
+    if ($hash -ne $SetupZipSha256) { throw 'Setup input does not match the approved ZIP SHA-256.' }
 }
 if ($Store -and ($package.Extension -ne '.msix' -or $RequireVCRedist)) {
     throw 'Store validation requires an MSIX without an installer.'
@@ -93,9 +100,12 @@ try {
     if ($isArchive -and $product -cne '0.7.1-preview+0b1a51d4ede4401a9ca9c7777f7de34196bcfabc') {
         throw 'Unexpected application revision in archived preview.'
     }
-    if ($Store -and ($product -cnotmatch '\+[0-9a-f]{40}$' -or
+    if (($Store -or $SetupZipSha256) -and ($product -cnotmatch '\+[0-9a-f]{40}$' -or
         $product -cne (Get-Item -LiteralPath "$test\app\LineLens.exe").VersionInfo.ProductVersion)) {
-        throw 'Expected matching app host and DLL revisions in the Store build.'
+        throw 'Expected matching app host and DLL revisions.'
+    }
+    if ($SetupZipSha256 -and (Get-Item -LiteralPath "$test\app\LineLens.exe").VersionInfo.FileVersion -ne "$($properties.VersionPrefix).0") {
+        throw 'Unexpected application file version for in-place upgrades.'
     }
     $options = (Get-Content -LiteralPath "$test\app\LineLens.runtimeconfig.json" -Raw | ConvertFrom-Json).runtimeOptions
     $deps = Get-Content -LiteralPath "$test\app\LineLens.deps.json" -Raw | ConvertFrom-Json

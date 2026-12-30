@@ -66,20 +66,31 @@ to a configured model.
 ## Standalone Windows preview installer
 
 Use Windows PowerShell 5.1 and [Inno Setup 7.1.1](https://jrsoftware.org/isdl.php)
-with its official Simplified Chinese translation. Keep the original Windows
-0.7.1 ZIP and its `.sha256` together. The installer builder checks the pinned
-public ZIP digest and invokes `verify.ps1`; it does not rebuild the application.
-For a future version review the new ZIP, version and digest before changing the pin.
+with its official Simplified Chinese translation and English defaults. From
+the frozen release commit, use the matching `LineLens-X.Y.Z-preview-win-x64.zip`
+and adjacent `.zip.sha256` from the verified build above. Pass the 64 hex digits
+recorded by that build as `$approvedZipSha256`, not a digest computed from an
+untrusted download. The installer builder does not rebuild the app. It checks
+the approved digest, sidecar, project version, filename, host/DLL revisions,
+file version and dependencies. The 0.7.1 pin remains for `-StoreZip` only.
 
 ```powershell
-.\windows\packaging\build-setup.ps1 -Zip $zip -Iscc $iscc -OutputDirectory $newOutput
+$version = ([xml](Get-Content .\windows\LineLens\LineLens.csproj -Raw)).Project.PropertyGroup.VersionPrefix
+$zip = ".\windows\packaging\out\LineLens-$version-preview-win-x64.zip"
+.\windows\packaging\build-setup.ps1 -Zip $zip -ZipSha256 $approvedZipSha256 -Iscc $iscc
 ```
 
-The default is `LineLens-0.7.1-preview-win-x64-unsigned-setup.exe` and a
-separate SHA-256 checksum. This is an **unsigned preview**, not a Store
+For each new `stable-X.Y.Z` Windows release, attach the fallback ZIP and
+`LineLens-X.Y.Z-preview-win-x64-unsigned-setup.exe`, each with `.sha256`
+appended to the complete filename for its checksum. Use only one installer:
+`-Sign` removes `unsigned-`. Use `-OutputDirectory` for repeat builds;
+existing installer outputs are never replaced. The default is an **unsigned preview**, not a Store
 bootstrapper. Windows or organizational policy may block it. Never advise
 users to disable protections. Preserve the [Inno Setup license](https://jrsoftware.org/isinfo.php)
 notices in the compiler's original wizard and uninstaller.
+Each interactive run starts with Simplified Chinese selected. Choose English
+in the opening dialog, or use `/LANG=en` or `/LANG=zh` for a specific language.
+This choice applies to Setup and uninstall, not the app.
 The wizard installs under `%LOCALAPPDATA%\Programs\LineLens`, creates a Start
 menu shortcut and optionally a desktop shortcut, and opens `app\LineLens.exe`
 directly. Exit old copies from the tray first. Re-run the installer to update;
@@ -109,6 +120,11 @@ installation with and without the runtime, cancellation and retry, both
 shortcut choices, in-place upgrade, a locked application, launch and uninstall.
 Check the actual Installed apps entry, retained test data and the app, Setup
 and installed uninstaller signatures. Do not use a real profile for smoke tests.
+Test both languages, including Chinese by default after an English install.
+Compare hashes of synthetic `shortcuts.json`, `extraction.json` and
+`Notebook.sqlite` with the app closed before and after upgrading and removing.
+Finally test the actual in-app handoff from an older update-capable build;
+the public 0.8.0 ZIP requires manual installation.
 
 ## Optional unsigned MSIX
 

@@ -92,6 +92,8 @@ macOS 0.7.0（Build 43）优先支持看剧时收藏、在本地整理和通过�
 - **Windows · 观影窗口** `--watch-ui` 区分就绪条恢复单词本与箭头回主页，设置保留模态窗口。隔离桌面没有 WGC 帧时按[复现检查](windows/README.md#复现检查)直接渲染 WPF 客户区。共享场景在暂停精读时保留整行，跟看时第一句进入历史、第二句为当前句；不要为截图跳过分句或把 WPF 激活当作系统前台焦点。
 - **Windows · 分发** 0.7.1 起默认用 PP-OCRv6 Tiny 检测、Small 识别，保留手动切回系统 OCR。用 `--ocr` 和 `--ocr-eval` 对照完整帧及滚动历史，`--learning` 检查缩写误读的历史身份、重点归属与实际提取次数。解压后还要核对包内推理库、VC++ 依赖、取帧和热键。缺少包内 ONNX Runtime 时不能搜索系统同名 DLL，版本不匹配曾使进程退出。参见 [Windows 打包说明](windows/packaging/README.md)。
 
+- **Windows · 独立安装向导** 每次交互安装默认简体中文，可选 English。用当前版本 ZIP、同名校验和构建时记录的独立摘要生成向导；旧版固定摘要仅用于商店归档。升级保留原 AppId 和安装位置，卸载不删除独立数据目录。隔离检查应同时重定向新旧 AppId、安装路径和快捷方式，比较升级及卸载前后的测试数据摘要，不启动日用客户端。
+
 ## 墨墨账户授权
 
 macOS 和 Windows 共用[官网回调页](docs/oauth/maimemo/index.html)，注册路径为 https://whatsfish.github.io/LineLens/oauth/maimemo/ （含末尾斜杠）。页面清理地址栏后，由用户点击返回 studio.linelens:/oauth/maimemo，传递 state 和 code 或错误。客户端须校验待处理的一次性 state、用 PKCE S256 兑换授权码。申请 offline_access 时按墨墨后台提示加 prompt=consent。分别验证取消、重复回调、重启和跨有效期刷新。macOS 0.7.1 和 Windows 0.7.0 仍走个人令牌，网页登录需客户端另行接入。

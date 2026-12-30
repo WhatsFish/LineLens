@@ -2,6 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Zip,
+    [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$ZipSha256,
     [Parameter(Mandatory)][string]$Iscc,
     [string]$OutputDirectory = "$PSScriptRoot\out",
     [switch]$Sign,
@@ -22,8 +23,12 @@ $zipFile = Get-Item -LiteralPath $Zip
 $compiler = (Get-Item -LiteralPath $Iscc).FullName
 $project = [xml](Get-Content -LiteralPath "$PSScriptRoot\..\LineLens\LineLens.csproj" -Raw)
 $version = $project.Project.PropertyGroup.VersionPrefix
-if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a numeric application version.' }
-& "$PSScriptRoot\verify.ps1" -Path $zipFile.FullName -ReleaseZip
+if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$' -or $project.Project.PropertyGroup.VersionSuffix -cne 'preview') {
+    throw 'Expected an X.Y.Z-preview application version.'
+}
+if ($zipFile.Name -cne "LineLens-$version-preview-win-x64.zip") {
+    throw "Expected the current LineLens-$version-preview-win-x64.zip."
+}
 
 function Write-SetupIcon([string]$Path) {
     Add-Type -AssemblyName System.Drawing
@@ -73,7 +78,12 @@ $work = New-Item -ItemType Directory -Path "$out\$([IO.Path]::GetRandomFileName(
 try {
     $stage = $work.FullName
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    [IO.Compression.ZipFile]::ExtractToDirectory($zipFile.FullName, $stage)
+    # Keep the verified input read-only until staging is complete.
+    $lock = $zipFile.OpenRead()
+    try {
+        & "$PSScriptRoot\verify.ps1" -Path $zipFile.FullName -SetupZipSha256 $ZipSha256
+        [IO.Compression.ZipFile]::ExtractToDirectory($zipFile.FullName, $stage)
+    } finally { $lock.Dispose() }
     Write-SetupIcon "$stage\LineLens.ico"
     $options = @('--no-ide-signtools', '--quiet', "--define=Stage=$stage", "--define=Version=$version", "--define=OutputName=$name")
     if ($Sign) {
@@ -87,6 +97,9 @@ try {
     & $compiler @options "$PSScriptRoot\LineLens.iss"
     if ($LASTEXITCODE -ne 0) { throw "Setup compilation failed ($LASTEXITCODE)." }
     $exe = Get-Item -LiteralPath "$stage\output\$name.exe"
+    $info = $exe.VersionInfo
+    $actual = [version]::new($info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart)
+    if ($actual.ToString() -ne "$version.0") { throw "Unexpected installer version: $actual" }
     if ($Sign) { & $hook @params -Path $exe.FullName -VerifyOnly }
     $digest = (Get-FileHash -LiteralPath $exe.FullName).Hash.ToLowerInvariant()
     "$digest  $name.exe" | Set-Content -LiteralPath "$($exe.FullName).sha256" -Encoding ASCII
