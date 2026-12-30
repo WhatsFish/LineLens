@@ -707,7 +707,7 @@ struct StudyView: View {
             }.id(state.settings)
             Divider()
             HStack {
-                Button(state.settings ? "取消   Esc" : "返回视频   Esc") {
+                Button(state.settings ? "完成   Esc" : "返回视频   Esc") {
                     if state.settings { state.settings = false } else { state.dismiss() }
                 }.keyboardShortcut(.cancelAction)
                 Spacer()

@@ -45,7 +45,7 @@ struct FirstRunView: View {
                     Button { state.setupPage = .services } label: {
                         Label("选择其他服务", systemImage: "chevron.left")
                     }.buttonStyle(.plain).foregroundStyle(.tint).keyboardShortcut(.cancelAction)
-                    SettingsView(state: state, provider: provider, discovered: models).id(provider.id)
+                    ServiceEditor(state: state, provider: provider, discovered: models).id(provider.id)
                 }.padding(32)
             }
         }
@@ -108,7 +108,7 @@ private struct ServiceChoices: View {
                 Button { state.setupPage = state.returnToWelcome ? .welcome : nil } label: {
                     Label("返回", systemImage: "chevron.left")
                 }.buttonStyle(.plain).foregroundStyle(.tint).keyboardShortcut(.cancelAction)
-                Text("连接 AI 模型").font(.title.bold())
+                Text(state.settings && !state.onboarding ? "添加服务" : "连接 AI 模型").font(.title.bold())
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text("本机服务").font(.headline).foregroundStyle(.secondary)
@@ -126,7 +126,10 @@ private struct ServiceChoices: View {
                     choices(Provider.presets.filter { !$0.local })
                 }
                 Button { state.setupPage = .connect(.custom, []) } label: {
-                    Label("自定义接口", systemImage: "slider.horizontal.3")
+                    HStack(spacing: 10) {
+                        ProviderIcon(provider: .custom, size: 24)
+                        Text("自定义接口")
+                    }.padding(.leading, 14)
                 }.buttonStyle(.plain).foregroundStyle(.tint)
             }.frame(maxWidth: 480, alignment: .leading).padding(28).frame(maxWidth: .infinity)
         }
@@ -147,6 +150,7 @@ private struct ServiceChoices: View {
                 if provider != providers.first { Divider().padding(.horizontal, 14) }
                 Button { state.setupPage = .connect(provider, found[provider] ?? []) } label: {
                     HStack(spacing: 10) {
+                        ProviderIcon(provider: provider, size: 24)
                         Text(provider.name).font(.body.weight(.medium))
                         Spacer()
                         if let models = found[provider] {

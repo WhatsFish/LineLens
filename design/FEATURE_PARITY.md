@@ -9,7 +9,8 @@
 | 能力 | 两端共同验收 | 当前差异或证据入口 |
 |---|---|---|
 | 首次启动与离线体验 | 无密钥时体验 [固定例句](scene.json)，点 call、返回短语、试听和分别收藏。退出示例后单词本干净。仅本地跟看时禁止发送字幕 | Mac 开发分支可用，运行 bash scripts/tool.sh screenshots 查看 welcome、offline、offline-word、services、connect 和 connect-local。Windows 待对齐，保留发送文字授权 |
-| 多模型 API | 配置后完成精读、查词、跟看；取消和恢复行为可验证 | [Windows PR #33](https://github.com/WhatsFish/LineLens/pull/33) 随 [0.8.0](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.8.0) 发布；[分项检查](#多模型-api)九类服务模拟通过，真实服务待测。DeepSeek 首译优化仅在后续 Windows 源码 |
+| 已保存的模型连接 | Kimi 和 Magpie 分行显示当前模型与目录检测状态。点行切换，编辑另开，添加不同地址的自定义接口后仍可切回。切换时停止旧服务的提取 | Mac 源码可运行截图检查 connections-dark、connections-narrow、connection-editor。Windows 待对齐，切换服务须保留其文字授权规则 |
+| 多模型 API | 配置后完成精读、查词、跟看；取消和恢复行为可验证 | [Windows PR #33](https://github.com/WhatsFish/LineLens/pull/33) 随 [0.8.0](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.8.0) 发布；[分项检查](#多模型-api)九类服务模拟通过，真实服务待测。DeepSeek 首译优化已在两端源码对齐 |
 | 字幕识别与上下文 | 同一段 A+B → B+C 只记一次 B，历史点读只发送当时前文 | [跨端样例](../PROJECT_MEMORY.md#反复出现的问题)，分别记录 OCR 后端和测试输入 |
 | 学习与收藏 | 原句保留 looked up to、wonders，收藏为 look up to、wonder；重复点击与查词返回可复用 | [Windows 源码 PR #34](https://github.com/WhatsFish/LineLens/pull/34)：`--notebook-ui` 停止后在[小结](https://github.com/user-attachments/assets/0301f3b3-4dfc-44a2-a75e-1e65e2852eaa)收藏两项，核对原句和词形，无额外请求；`--cards` 验证词位缓存。待 Mac 同例复核 |
 | 同句同词的独立收藏 | It was cold, and she got cold feet. [流式中收藏第一个 cold](https://github.com/user-attachments/assets/64b7af2f-b0c2-4c54-8ec9-87a845c82b78)，点[第二个 cold](https://github.com/user-attachments/assets/225bd734-eaf9-4295-8381-eb2a4059471a)，两个星标和补全互不影响 | [Windows 源码 db20285](https://github.com/WhatsFish/LineLens/tree/db202851f10b375d46afebf7e5e8cbcbe374ae6e/windows) 的 `--notebook-ui`、`--notebook`：重开 SQLite 和 v1 合并均保留[两个义项](https://github.com/user-attachments/assets/ccd71e23-9803-42e7-a4e1-b2122c9e38f9)，同步仍为一个词。旧条目对应首个词位；Mac 0.8.0 Build 50 已按词位区分收藏，离线检查覆盖重开、重复导入、独立删除和墨墨去重，双机互导待验 |
@@ -41,7 +42,7 @@
 | Magpie / `copilot/gpt-4.1` | Responses | 我喜欢温咖啡。✓ | 微温的 ✓ | lukewarm ✓ |
 | 自定义 / `fixture-text` | Chat | 我喜欢温咖啡。✓ | 微温的 ✓ | lukewarm ✓ |
 
-**DeepSeek 首译 · [Windows 源码 0e8e9a2](https://github.com/WhatsFish/LineLens/commit/0e8e9a267218046ccdc6c1e66205a0762bd09bfe)，未发布**：0.8.0 两端未关闭[默认高强度思考](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)。`--models` 检查官方 Chat 的 Flash、V4 Pro 和两个 Flash 旧名，前台带 `thinking.type=disabled`，明确推理模型、未知 ID 和 Responses 不带。Mac 待对齐并用同例复测。
+**DeepSeek 首译 · [Windows 源码 0e8e9a2](https://github.com/WhatsFish/LineLens/commit/0e8e9a267218046ccdc6c1e66205a0762bd09bfe)，未发布**：0.8.0 两端未关闭[默认高强度思考](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)。`--models` 检查官方 Chat 的 Flash、V4 Pro 和两个 Flash 旧名，前台带 `thinking.type=disabled`，明确推理模型、未知 ID 和 Responses 不带。Mac 源码用同一句 I like lukewarm coffee. 检查 4 个模型 ID 的请求体与首个模拟 SSE 文本事件，各 1 次。未测服务商线上耗时。
 
 `--models-ui` 用 `I like lukewarm coffee.` 回环模拟 SSE：未指定关闭时插入 300 ms 推理，首行到达后等 WPF 译文控件可见才放行尾段。各 3 次，从发出请求到响应头 / 首段正文 / 首译控件 / 首轮完成的中位数（ms，不含绘屏）：官方 Flash 0.56 / 0.67 / 0.87 / 1.13；V4 Pro 0.40 / 0.43 / 0.64 / 0.95；同名 Flash 自定义对照 4.23 / 321.52 / 323.44 / 325.32。完整回答 1 次 POST；Pro 夹具刻意缺讲解，仅针对 lukewarm 补问 1 次。只验证请求参数与显示顺序，不代表真实供应商延迟或教学质量。
 

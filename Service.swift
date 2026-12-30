@@ -165,7 +165,58 @@ actor StudyScheduler {
     }
 }
 
-struct Service: Equatable {
+struct Service: Equatable, Identifiable {
+    var id: String { account }
+    var displayName: String {
+        guard provider == .custom, let url = try? url(), let host = url.host else { return provider.name }
+        return host + (url.port.map { ":" + String($0) } ?? "") + (url.path == "/" ? "" : url.path)
+    }
+
+    struct AccessDenied: LocalizedError {
+        var errorDescription: String? { "请检查 API Key 和模型访问权限。" }
+    }
+
+    enum ConnectionStatus: String {
+        case checking = "检测中"
+        case connected = "已连接"
+        case unlisted = "模型未列出"
+        case unavailable = "待验证"
+        case needsKey = "需密钥"
+        case locked = "需授权"
+        case denied = "访问受限"
+        case offline = "未连接"
+
+        var hint: String {
+            switch self {
+            case .connected: return "已读取模型列表并找到所选模型。可在编辑中测试精读。"
+            case .unlisted: return "服务有响应，但列表中没有这个模型。可在编辑中测试精读。"
+            case .unavailable: return "请打开编辑测试精读，部分接口不提供模型列表。"
+            case .needsKey, .locked, .denied: return "点击检查 API Key 和钥匙串授权。"
+            case .offline: return "请检查本机服务是否已启动。"
+            case .checking: return "正在读取模型列表。"
+            }
+        }
+    }
+
+    @MainActor func connectionStatus(
+        readKey: @MainActor (String) throws -> String = { try Secrets.read($0, interactive: false) },
+        list: (Service, String) async throws -> [String] = { try await $0.models(key: $1, cache: false, timeout: 5) }
+    ) async -> ConnectionStatus {
+        guard (try? url()) != nil, !model.isEmpty else { return .unavailable }
+        // Custom endpoints are contacted only after an explicit action in the editor.
+        guard provider != .custom else { return .unavailable }
+        guard let key = try? readKey(account) else { return .locked }
+        if key.isEmpty && provider.requiresKey { return .needsKey }
+        do {
+            let models = try await list(self, key)
+            return models.contains(model) ? .connected : .unlisted
+        } catch is AccessDenied {
+            return .denied
+        } catch is URLError {
+            return provider.local ? .offline : .unavailable
+        } catch { return .unavailable }
+    }
+
     var supportsFastStudy: Bool {
         if chat { return provider.id == "moonshotai-cn" && model == "kimi-k3.2-flash" }
         return provider == .magpie && model == "copilot/gpt-6.1-terra"
@@ -177,9 +228,11 @@ struct Service: Equatable {
     var chat: Bool
     var streaming = true
 
-    static func load(_ provider: Provider) -> Service {
-        let defaults = UserDefaults.standard
+    static func load(_ provider: Provider, defaults: UserDefaults = .standard) -> Service {
         let saved = defaults.dictionary(forKey: "service." + provider.storageID)
+        return profile(provider, saved: saved, defaults: defaults)
+    }
+    private static func profile(_ provider: Provider, saved: [String: Any]?, defaults: UserDefaults) -> Service {
         var address = provider.address
         var model = provider.models.first ?? ""
         if provider == .magpie {
@@ -196,9 +249,37 @@ struct Service: Equatable {
         return load(Provider.allCases.first { $0.storageID == name } ?? .magpie)
     }
     var account: String { provider.storageID + "|" + address }
-    func save() {
-        let defaults = UserDefaults.standard
-        defaults.set(["model": model, "address": address, "chat": chat, "streaming": streaming], forKey: "service." + provider.storageID)
+    private static let customProfilesKey = "customServiceProfiles"
+
+    static func saved(defaults: UserDefaults = .standard) -> [Service] {
+        let activeID = defaults.string(forKey: "provider")
+        let legacy = defaults.string(forKey: "model") != nil || defaults.string(forKey: "endpoint") != nil
+        var services = Provider.allCases.compactMap { provider -> Service? in
+            guard activeID == provider.storageID || (provider == .magpie && legacy) ||
+                    defaults.dictionary(forKey: "service." + provider.storageID) != nil else { return nil }
+            return load(provider, defaults: defaults)
+        }
+        let custom = defaults.array(forKey: customProfilesKey) as? [[String: Any]] ?? []
+        for record in custom {
+            let service = profile(.custom, saved: record, defaults: defaults)
+            if !services.contains(where: { $0.account == service.account }) { services.append(service) }
+        }
+        return services
+    }
+
+    private var record: [String: Any] {
+        ["model": model, "address": address, "chat": chat, "streaming": streaming]
+    }
+
+    func save(defaults: UserDefaults = .standard, replacing previous: Service? = nil) {
+        if provider == .custom {
+            // Keep the old single-profile slot as the active gateway for older builds.
+            var gateways = Self.saved(defaults: defaults).filter { $0.provider == .custom }
+            gateways.removeAll { $0.account == account || $0.account == previous?.account }
+            gateways.append(self)
+            defaults.set(gateways.map(\.record), forKey: Self.customProfilesKey)
+        }
+        defaults.set(record, forKey: "service." + provider.storageID)
         defaults.set(provider.storageID, forKey: "provider")
     }
     func url() throws -> URL {
@@ -222,11 +303,11 @@ struct Service: Equatable {
         return Set(cleaned.filter { !$0.isEmpty && !$0.contains(excluded) }).sorted()
     }
     // Only probe shipped loopback endpoints. Never use a saved address, credential or subtitle.
-    static func discoverLocal(probe: @escaping @Sendable (Service) async throws -> [String] = {
+    static func discoverLocal(excluding configured: Set<Provider> = [], probe: @escaping @Sendable (Service) async throws -> [String] = {
         try await $0.models(key: "", cache: false, timeout: 2)
     }) async -> [Provider: [String]] {
         await withTaskGroup(of: (Provider, [String]).self) { group in
-            for provider in Provider.allCases where provider.local {
+            for provider in Provider.allCases where provider.local && !configured.contains(provider) {
                 let service = Service(provider: provider, address: provider.address, model: "", chat: provider.protocol == .chat)
                 guard (try? service.url()) != nil else { continue }
                 group.addTask { (provider, (try? await probe(service)) ?? []) }
@@ -266,7 +347,7 @@ struct Service: Equatable {
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         switch code {
         case 200..<300: break
-        case 401, 403: throw Issue("请检查 API Key 和模型访问权限。")
+        case 401, 403: throw AccessDenied()
         case 402: throw Issue("账户额度不足，请在服务商控制台检查余额。")
         case 429: throw ModelLimit.failure(body, retryAfter: (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After"))
         default: throw Issue("HTTP \(code) · 请检查服务地址、协议和模型 ID。")
@@ -280,10 +361,15 @@ struct Service: Equatable {
     }
     private static let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
 
-    func studyBody(_ input: String, lowReasoning: Bool) -> [String: Any] {
+    func studyBody(_ input: String, lowReasoning: Bool, background: Bool = false) -> [String: Any] {
         var body: [String: Any] = ["model": model, "stream": streaming]
         if chat {
             body["messages"] = [["role": "user", "content": input]]
+            // Streaming can start with reasoning only. Request visible text first for interactive DeepSeek Chat.
+            if !background, provider.id == "deepseek", address == provider.address,
+               ["deepseek-flash", "deepseek-v4-pro", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp"].contains(model) {
+                body["thinking"] = ["type": "disabled"]
+            }
             if lowReasoning && supportsFastStudy { body["reasoning_effort"] = "low" }
         } else {
             body["input"] = input
@@ -336,7 +422,7 @@ struct Service: Equatable {
 
     func study(_ input: String, key: String, focus: String, background: Bool = false, event: StudyEvent) async throws -> String {
         guard !model.isEmpty else { throw Issue("请先选择模型。") }
-        let body = studyBody(input, lowReasoning: fastStudy)
+        let body = studyBody(input, lowReasoning: fastStudy, background: background)
         let request = try makeRequest(chat ? "chat/completions" : "responses", key: key, body: body)
         return try await StudyScheduler.shared.run(account: account, kimi: provider.id == "moonshotai-cn", background: background, event: event) {
             try await sendStudy(request, focus: focus, event: event)

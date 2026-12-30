@@ -69,6 +69,12 @@ import SwiftUI
         try render("standby", 320, 60, StandbyView(state: state))
         state.settings = true
         try render("settings", 520, 680, home)
+        try render("connections-dark", 520, 680, home, dark: true)
+        try render("connections-narrow", 465, 540, home)
+        if let kimi = Provider.presets.first(where: { $0.id == "moonshotai-cn" }) {
+            let model = Service(provider: kimi, address: kimi.address, model: "kimi-k3.2-flash", chat: true)
+            try render("connection-editor", 470, 490, ServiceEditor(state: state, editing: model).padding(24), dark: true)
+        }
         state.settings = false
         state.submit()
         try await finish()

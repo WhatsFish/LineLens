@@ -27,7 +27,7 @@
   },
   {
     "id": "moonshotai-cn",
-    "name": "Kimi（国内）",
+    "name": "Kimi",
     "address": "https://api.moonshot.cn/v1",
     "protocol": "chat",
     "local": false,
@@ -36,7 +36,7 @@
       "kimi-k3"
     ],
     "dashboard": "https://platform.moonshot.cn/console/api-keys",
-    "hint": "国内按量付费接口。使用套餐专属地址时请选择「自定义」。"
+    "hint": "接入地址为 api.moonshot.cn，按量付费。使用套餐专属地址时请选择「自定义」。"
   },
   {
     "id": "xiaomi",
