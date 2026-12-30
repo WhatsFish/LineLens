@@ -113,6 +113,7 @@ internal static class LearningCheck
         await using var mock = new MockTutor();
         await mock.StartAsync();
         var model = ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address);
+        await CheckAdjacentContractionsAsync(mock, model);
         var learning = new LearningSession();
         var now = DateTimeOffset.UtcNow;
         var history = new CaptionHistory();
@@ -257,6 +258,7 @@ internal static class LearningCheck
         foreach (var (original, revised, quote, valid) in new[]
         {
             ("We can call it a day", "We can call it a day.", "call it a day", true),
+            ("I heard you re ready for lunch.", "I heard you're ready for lunch.", "you re", false),
             ("We can call it a day after-painting.", "We can call it a day after painting.", "call it a day", true),
             ("We can call it a day after-painting.", "We can call it a day after painting.", "after-painting", false)
         })
@@ -368,5 +370,52 @@ internal static class LearningCheck
         Require(!learning.Enabled && mock.Batches.IsEmpty && learning.End == ExtractionEnd.Interrupted &&
             learning.DiscardedCount == 1, "Stop while paused should report interruption, not user cancellation");
         Console.WriteLine("PASS single worker, newest + oldest three drain, no resubmission, no final request when paused");
+    }
+
+    private static async Task CheckAdjacentContractionsAsync(MockTutor mock, ModelSettings model)
+    {
+        const string split = "I heard you re looking for a spare umbrella.";
+        const string clear = "I heard you're looking for a spare umbrella.";
+        const string stroke = "I heard youire looking for a spare umbrella.";
+        const string reply = """[{"index":0,"kind":"短语","quote":"looking for","meaning":"寻找"}]""";
+        foreach (var (start, next, end, delayed) in new[]
+        {
+            (clear, stroke, clear, false), (split, clear, stroke, false), (stroke, split, clear, true)
+        })
+        {
+            mock.Batches.Clear();
+            var response = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            mock.Extract = (_, _) => delayed ? response.Task : Task.FromResult(reply);
+            var frames = new Queue<string>([start, next, end]);
+            var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var session = new FollowSession((_, _) =>
+            {
+                if (frames.TryDequeue(out var frame)) return Task.FromResult(frame);
+                finished.TrySetResult();
+                return Task.FromResult("");
+            });
+            Caption? first = null;
+            session.Changed += () => first ??= session.History.Current;
+            session.Start(new VideoWindow(1, 1, "Rain"), model);
+            try
+            {
+                await finished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                response.TrySetResult(reply);
+                await session.Learning.Completion.WaitAsync(TimeSpan.FromSeconds(4));
+                Console.WriteLine($"Contraction replay delayed={delayed}: history={session.History.Lines.Count}, requests={mock.Batches.Count}, submitted={mock.Batches.Sum(b => b.Length)}");
+                Require(session.History.Lines.Count == 1 && session.History.Lines[0] == first && first?.Text == clear &&
+                    first.Display.Points.Single().Quote == "looking for" && session.Learning.Review.Single().Source == clear &&
+                    session.Learning.PendingCount == 0 && mock.Batches.Single().SequenceEqual([start]),
+                    "Contraction flicker duplicated a row, resent text or lost a grounded point.");
+            }
+            finally
+            {
+                response.TrySetResult(reply);
+                session.Stop();
+                await session.Completion;
+                await session.Learning.Completion;
+            }
+        }
+        mock.Batches.Clear();
     }
 }
