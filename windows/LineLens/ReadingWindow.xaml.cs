@@ -1,6 +1,9 @@
+using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
 namespace LineLens;
@@ -10,7 +13,12 @@ public partial class ReadingWindow : Window
     private readonly FollowWindow? follow;
     private bool ready;
     private bool resizeQueued;
-    internal bool AllowMotion { get; set; } = true;
+    private readonly TranslateTransform sweep = new();
+    internal bool AllowMotion
+    {
+        get;
+        set { field = value; UpdateMotion(); }
+    } = true;
     private bool Animate => AllowMotion && SystemParameters.ClientAreaAnimation;
 
     internal ReadingWindow(VideoWindow target, FollowWindow? follow)
@@ -18,6 +26,21 @@ public partial class ReadingWindow : Window
         this.follow = follow;
         InitializeComponent();
         Surface.Background = Overlay.Surface;
+        foreach (int height in new[] { 8, 15, 22, 15, 8 })
+            Wave.Children.Add(new Border
+            {
+                Width = 3, Height = height, Margin = new Thickness(1.25, 0, 1.25, 0),
+                CornerRadius = new CornerRadius(1.5), Background = (Brush)FindResource("Mint"),
+                RenderTransformOrigin = new Point(.5, .5), RenderTransform = new ScaleTransform()
+            });
+        Shimmer.Background = Shimmer.Background.Clone();
+        Shimmer.Background.RelativeTransform = sweep;
+        Wave.IsVisibleChanged += (_, _) =>
+        {
+            if (Wave.IsVisible) SystemParameters.StaticPropertyChanged += MotionChanged;
+            else SystemParameters.StaticPropertyChanged -= MotionChanged;
+            UpdateMotion();
+        };
         Explanation.UsePanelLayout();
         SourceInitialized += (_, _) =>
         {
@@ -37,6 +60,30 @@ public partial class ReadingWindow : Window
                 follow.LocationChanged -= FollowMoved;
             };
         }
+    }
+
+    private void MotionChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SystemParameters.ClientAreaAnimation)) UpdateMotion();
+    }
+
+    private void UpdateMotion()
+    {
+        bool moving = Wave.IsVisible && Animate;
+        if (moving == sweep.HasAnimatedProperties) return;
+        for (int i = 0; i < Wave.Children.Count; i++)
+        {
+            var scale = (ScaleTransform)Wave.Children[i].RenderTransform;
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, moving
+                ? new DoubleAnimation(1, .35, TimeSpan.FromMilliseconds(550))
+                {
+                    BeginTime = TimeSpan.FromMilliseconds(110 * i), AutoReverse = true,
+                    RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+                } : null);
+        }
+        sweep.BeginAnimation(TranslateTransform.XProperty, moving
+            ? new DoubleAnimation(-.775, .775, TimeSpan.FromSeconds(1.9)) { RepeatBehavior = RepeatBehavior.Forever }
+            : null);
     }
 
     private void FollowResized(object sender, SizeChangedEventArgs e) => QueueResize();
@@ -82,7 +129,7 @@ public partial class ReadingWindow : Window
             return block.DesiredSize.Height;
         }
         double pinned = pad.Top + pad.Bottom + border.Top + border.Bottom + gap.Top + gap.Bottom +
-            Measure(Header) + Measure(Explanation.Overview) + Measure(Activity) + Measure(Footer);
+            Measure(Header) + Measure(Explanation.Overview) + Measure(StatusArea) + Measure(Footer);
         double height = ReadingHeight(pinned + Measure(Explanation.Sections), availableHeight);
         Explanation.PinOverview(ReadingHeight(double.PositiveInfinity, availableHeight) - pinned >= 80);
         return height;
@@ -94,7 +141,7 @@ public partial class ReadingWindow : Window
         UpdateLayout();
         var area = Overlay.WorkArea(this);
         double width = Math.Min(388, area.Width - 16);
-        var height = ready ? FitContent(width, area.Height - 16) : Cancel.IsVisible ? 180 : 216;
+        var height = ready ? FitContent(width, area.Height - 16) : Cancel.IsVisible ? 244 : 216;
         var frame = Overlay.Frame(this, width, height);
         Width = frame.Width;
         Left = frame.Left;
@@ -121,10 +168,11 @@ public partial class ReadingWindow : Window
         Original.Text = line.Length == 0 ? "等待画面中的英文字幕" : line;
         Title = word ? "LineLens · 本句词义" : "LineLens · 随看精读";
         Activity.Text = message;
-        Activity.Visibility = busy || error || !canCopy || message.StartsWith("已复制") ? Visibility.Visible : Visibility.Collapsed;
-        Activity.Foreground = (Brush)FindResource(error ? "Amber" : "Secondary");
+        StatusArea.Visibility = busy || error || !canCopy || message.StartsWith("已复制") ? Visibility.Visible : Visibility.Collapsed;
+        Activity.Foreground = (Brush)FindResource(error ? "Amber" : busy ? "Ink" : "Secondary");
         Previous.Visibility = hasPrevious ? Visibility.Visible : Visibility.Collapsed;
-        Cancel.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        Wave.Visibility = Track.Visibility = Cancel.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        Placeholder.Visibility = !busy || ready ? Visibility.Collapsed : line.Length == 0 ? Visibility.Hidden : Visibility.Visible;
         Back.Visibility = canRestore ? Visibility.Visible : Visibility.Collapsed;
         Retry.Visibility = !busy && !canCopy && line.Length != 0 ? Visibility.Visible : Visibility.Collapsed;
         Lookup.IsEnabled = canLookup && !busy;
