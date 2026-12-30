@@ -66,10 +66,11 @@ public partial class FollowWindow : Window
     private void Refresh()
     {
         Status.ToolTip = Status.Text = session.Status;
-        SourceLabel.ToolTip = SourceLabel.Text = session.Target?.Title ?? "";
+        SourceHeader.ToolTip = session.Target?.Title;
         Stop.Content = session.Live ? "停止" : "收起";
         Stop.Foreground = ColorOf(session.Live ? "Amber" : "Ink");
-        PanelSurface.Background = ColorOf(session.Live ? "LiveSurface" : "ReviewSurface");
+        if (session.Live != wasLive || !IsLoaded)
+            PanelSurface.Background = session.Live ? Overlay.Surface : ColorOf("ReviewSurface");
         Dismiss.Visibility = LiveCard.Visibility = OptIn.Visibility = LearningHint.Visibility =
             session.Live ? Visibility.Visible : Visibility.Collapsed;
         var current = session.History.Current;

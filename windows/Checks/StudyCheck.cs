@@ -95,7 +95,7 @@ internal static class StudyCheck
                         main.Height = main.MinHeight;
                     }
                     await main.Dispatcher.InvokeAsync(main.UpdateLayout, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-                    Require(main.Page.ScrollableWidth == 0 && main.Result.ActualHeight >= 40 &&
+                    Require(main.Page.ScrollableWidth == 0 && (main.SourceLine.IsVisible || main.Result.ActualHeight >= 40) &&
                         main.FollowToggle.ActualWidth >= 65 && main.Settings.ActualWidth >= 65 &&
                         main.Settings.TranslatePoint(new Point(main.Settings.ActualWidth, 0), main).X < main.ActualWidth &&
                         (!main.Guide.IsVisible || main.Page.ScrollableHeight == 0), $"Clipped home: {name} {main.Width}");
@@ -340,8 +340,7 @@ internal static class StudyCheck
     internal static string Answer(MainWindow main)
     {
         var view = main.Answer;
-        var gloss = new System.Windows.Documents.TextRange(view.Gloss.ContentStart, view.Gloss.ContentEnd).Text;
-        var lines = new[] { view.Translation.Text, view.Term.Text, gloss.Trim(), view.Form.Text }
+        var lines = new[] { view.Translation.Text, view.Heading.Text, view.Heading.Gloss.Trim(), view.Form.Text }
             .Concat(view.Sections.Children.Cast<UIElement>().Select(c => c switch
             {
                 TextBlock t => t.Text, TextBox b => b.Text,

@@ -82,6 +82,7 @@ internal static class NotebookCheck
             Require(EnglishForms.Bookmark(new("词汇", "meeting", ""), "She is meeting us.", "v.") == "meet" &&
                 EnglishForms.Bookmark(new("词汇", "meeting", ""), "There is meeting space.", "n.") == "meeting",
                 "Part of speech ignored");
+            await CheckOccurrences();
             var times = new List<double>();
             for (int i = 0; i < 20; i++)
             {
@@ -94,5 +95,32 @@ internal static class NotebookCheck
             Console.WriteLine("PASS contextual forms, completion, edit, delete, SQLite reopen/stale writes, Mac v1 merge, Anki and CSV");
         }
         finally { folder.Delete(true); }
+    }
+
+    private static async Task CheckOccurrences()
+    {
+        const string line = "He lives here and saved many lives.";
+        var book = new Notebook(null);
+        var legacy = NotebookEntry.Create(new("词汇", "lives", "居住"), line);
+        var first = NotebookEntry.Create(new("词汇", "lives", "居住"), line, wordIndex: line.IndexOf("lives", StringComparison.Ordinal));
+        var second = NotebookEntry.Create(new("词汇", "lives", "生命"), line, wordIndex: line.LastIndexOf("lives", StringComparison.Ordinal));
+        await book.SaveAsync(legacy);
+        Require(book.Find(first)?.Id == legacy.Id && book.Find(second) == null &&
+            first.Expression == "live" && second.Expression == "life", "Legacy or OriginalWord fallback crossed occurrences");
+        await book.CompleteAsync(second);
+        Require(book.Entries.Single() == legacy, "Wrong occurrence completed the legacy pending save");
+        await book.SaveAsync(second);
+        await book.CompleteAsync(second with { Expression = "lives", Meaning = "生命（复数）" });
+        Require(book.Find(second) is { Pending: false, Meaning: "生命（复数）" } && book.Find(first) == legacy,
+            "Same-position OriginalWord fallback did not complete its own entry");
+        const string cold = "It was cold, and she got cold feet.";
+        var weather = NotebookEntry.Create(new("词汇", "cold", "冷"), cold);
+        var idiom = NotebookEntry.Create(new("词汇", "cold", "害怕"), cold, wordIndex: cold.LastIndexOf("cold", StringComparison.Ordinal));
+        var json = NotebookExchange.Backup([weather, idiom]);
+        Require(await book.RestoreAsync(json) == 2 && await book.RestoreAsync(json) == 0 &&
+            book.Find(weather)?.Meaning == "冷" && book.Find(idiom)?.Meaning == "害怕", "v1 merge lost a repeated spelling");
+        try { await book.RestoreAsync(NotebookExchange.Backup([idiom with { WordIndex = 1 }])); throw new Exception("Invalid offset accepted"); }
+        catch (StudyException) { }
+        Console.WriteLine("PASS position-aware normalization, legacy fallback, independent v1 merge and invalid offset rejection");
     }
 }

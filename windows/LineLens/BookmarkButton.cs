@@ -9,7 +9,6 @@ public sealed class BookmarkButton : Button
 {
     private Notebook? book;
     private NotebookEntry? entry;
-    private Brush? normal;
 
     public BookmarkButton()
     {
@@ -20,7 +19,6 @@ public sealed class BookmarkButton : Button
         Background = Brushes.Transparent;
         Loaded += (_, _) =>
         {
-            normal ??= Foreground;
             if (book != null)
             {
                 book.Changed -= Refresh;
@@ -50,7 +48,8 @@ public sealed class BookmarkButton : Button
         if (entry == null || book == null) return;
         bool saved = book.Find(entry) != null;
         Content = saved ? "★" : "☆";
-        Foreground = saved ? Brushes.DarkOrange : normal ?? Foreground;
+        if (saved) Foreground = Brushes.DarkOrange;
+        else ClearValue(ForegroundProperty);
         ToolTip = saved ? "取消收藏" : $"加入单词本 · {entry.Expression}";
         AutomationProperties.SetName(this, (string)ToolTip);
     }

@@ -38,6 +38,12 @@ public partial class NotebookWindow : Window
 
     private void ShowMemo(object sender, RoutedEventArgs e) => new MaiMemoWindow(sync) { Owner = this }.ShowDialog();
 
+    private void ReturnToStudy(object sender, RoutedEventArgs e)
+    {
+        Hide();
+        Owner?.Activate();
+    }
+
     private void RefreshSync()
     {
         Memo.Content = sync.Connected ? "墨墨背单词" : "连接墨墨";
@@ -93,7 +99,19 @@ public partial class NotebookWindow : Window
             if (bold) box.FontWeight = FontWeights.SemiBold;
             Preview.Children.Add(box);
         }
-        Add(item.Expression, 22, true);
+        var heading = new DockPanel();
+        if (item.Eligible)
+        {
+            var voices = new Pronunciation { VerticalAlignment = VerticalAlignment.Top };
+            voices.Display(item.Expression, item.Kind == "词汇");
+            DockPanel.SetDock(voices, Dock.Right);
+            heading.Children.Add(voices);
+        }
+        var expression = StudyMarkup.Text(item.Expression, 22);
+        expression.FontWeight = FontWeights.SemiBold;
+        expression.Foreground = Foreground;
+        heading.Children.Add(expression);
+        Preview.Children.Add(heading);
         Add(item.Meaning, 17, true);
         Add(item.Sentence, 16);
         Add(item.Translation);
@@ -112,7 +130,8 @@ public partial class NotebookWindow : Window
         if (editing != null)
         {
             var updated = editing with { Expression = Expression.Text.Trim(), Meaning = Meaning.Text.Trim(),
-                Sentence = Sentence.Text.Trim(), Translation = Translation.Text.Trim(), Note = Note.Text };
+                Sentence = Sentence.Text.Trim(), Translation = Translation.Text.Trim(), Note = Note.Text,
+                WordIndex = editing.Sentence == Sentence.Text.Trim() ? editing.WordIndex : null };
             if (!book.Entries.Any(item => item.Id == updated.Id)) { Feedback.Text = "这条收藏已被删除。"; FinishEdit(); return; }
             await Perform(async () => { await book.SaveAsync(updated); FinishEdit(); Feedback.Text = "已保存。"; });
             return;

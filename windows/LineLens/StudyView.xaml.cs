@@ -10,6 +10,7 @@ public partial class StudyView : UserControl
     private StudyCard? card;
     private string page = "";
     private bool Dark => panelBody != null;
+    internal bool DarkTheme { get; set; }
     private StackPanel? panelBody;
     internal ScrollViewer? DetailScroll { get; private set; }
     private Brush Accent => (Brush)FindResource(Dark ? "Mint" : "Accent");
@@ -22,7 +23,7 @@ public partial class StudyView : UserControl
     // a separate detail viewport and a fallback for very short work areas.
     internal void UsePanelLayout()
     {
-        Translation.MaxLines = 3;
+        SourceLine.Visibility = Visibility.Visible;
         Layout.Children.Remove(Sections);
         panelBody = new StackPanel { Children = { Sections } };
         DetailScroll = new ScrollViewer
@@ -49,14 +50,14 @@ public partial class StudyView : UserControl
         }
     }
 
-    private Brush Badge(string kind) => (kind, Dark) switch
+    private Brush Badge(string kind) => (kind, Dark || DarkTheme) switch
     {
         ("词汇", _) => Accent,
         ("搭配", true) => Brushes.Plum,
         ("搭配", false) => Brushes.DarkSlateBlue,
-        ("句式", true) => (Brush)FindResource("Amber"),
+        ("句式", true) => Dark ? (Brush)FindResource("Amber") : Brushes.PeachPuff,
         ("句式", false) => Brushes.SaddleBrown,
-        (_, true) => (Brush)FindResource("Cyan"),
+        (_, true) => Dark ? (Brush)FindResource("Cyan") : Brushes.SkyBlue,
         _ => Brushes.Teal
     };
 
@@ -66,7 +67,7 @@ public partial class StudyView : UserControl
         button.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
         button.Background = selected
             ? new SolidColorBrush(((SolidColorBrush)Accent).Color) { Opacity = Dark ? .16 : .13 }
-            : Dark ? new SolidColorBrush(Color.FromArgb(20, 255, 255, 255)) : Brushes.WhiteSmoke;
+            : Dark || DarkTheme ? new SolidColorBrush(Color.FromArgb(20, 255, 255, 255)) : Brushes.WhiteSmoke;
         AutomationProperties.SetItemStatus(button, selected ? "已选中" : "");
     }
 
@@ -97,8 +98,9 @@ public partial class StudyView : UserControl
         return button;
     }
 
-    internal void Display(StudyCard? next, string selectedPage = "")
+    internal void Display(StudySession? session, string line, string selectedPage)
     {
+        var next = session?.Card;
         bool reset = card?.Selected?.Expression != next?.Selected?.Expression || page != selectedPage;
         card = next;
         page = selectedPage;
@@ -113,7 +115,6 @@ public partial class StudyView : UserControl
             var block = StudyMarkup.Text(Translation.Text, 17);
             block.Foreground = Foreground;
             block.FontWeight = FontWeights.SemiBold;
-            if (Dark) block.MaxHeight = 75;
             FormattedTranslation.Content = block;
         }
         else FormattedTranslation.Content = null;
@@ -127,9 +128,15 @@ public partial class StudyView : UserControl
         foreach (Button button in Choices.Children)
             SelectStyle(button, ((StudyTopic)button.Tag).Expression == card?.Selected?.Expression);
         var current = card?.Selected;
+        if (Dark) SourceLine.Display(line, session?.Selection);
+        var parent = session?.Parent?.Selected;
+        ParentRow.Visibility = parent?.Kind is "短语" or "搭配" or "句式" ? Visibility.Visible : Visibility.Collapsed;
+        ParentHeading.Display(parent == null ? "" : line, session?.Selection, parent);
+        ParentVoice.Display(parent?.Kind is "短语" or "搭配" ? parent.Label : "");
+        PhraseVoice.Display(current?.Kind is "短语" or "搭配" ? current.Label : "");
+        WordVoices.Display(current?.Kind == "词汇" ? current.Label : "", word: true);
         Heading.Visibility = current == null ? Visibility.Collapsed : Visibility.Visible;
-        Term.Text = current?.Label ?? "";
-        StudyMarkup.Fill(Gloss.Inlines, current?.Meaning is { Length: > 0 } meaning ? "  " + meaning : "");
+        Heading.Display(current == null ? "" : line, null, current);
         Form.Text = string.Join("  ", card?.Sections.FirstOrDefault(s => s.Title == "音标与词性")?.Rows ?? []);
         Form.Visibility = Form.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         var sections = card?.Sections.Where(s => s.Title != "音标与词性").ToArray() ?? [];

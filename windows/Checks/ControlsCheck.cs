@@ -4,7 +4,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using LineLens;
 using static StudyCheck;
@@ -248,8 +247,8 @@ internal static class ControlsCheck
                 && main.Lookup.ContextMenu == null && mock.Requests.IsEmpty, "Removed study or word key acted");
             Click(main.Study);
             await Until(() => main.CopyNotes.IsEnabled, "study button");
-            main.Result.Select(0, 2);
-            Require(ApplicationCommands.Copy.CanExecute(null, main.Result), "Standard copy unavailable");
+            main.SourceLine.SelectAll();
+            Require(main.SourceLine.IsVisible && ApplicationCommands.Copy.CanExecute(null, main.SourceLine), "Standard copy unavailable");
             Require(!main.HandleShortcut(Key.C, ModifierKeys.Control | ModifierKeys.Shift) && copied == "" &&
                 !main.HandleShortcut(Key.C, ModifierKeys.Control), "Removed copy key or intercepted standard Ctrl+C");
             Click(main.CopyNotes);
@@ -400,19 +399,6 @@ internal static class ControlsCheck
         if (directory == null) return;
         await Task.Delay(350);
         await root.Dispatcher.InvokeAsync(root.UpdateLayout, DispatcherPriority.ApplicationIdle);
-        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth), (int)Math.Ceiling(root.ActualHeight),
-            96, 96, PixelFormats.Pbgra32);
-        var visual = new DrawingVisual();
-        using (var dc = visual.RenderOpen())
-        {
-            var bounds = new Rect(0, 0, root.ActualWidth, root.ActualHeight);
-            if (name is "Home" or "Conflict") dc.DrawRectangle(Brushes.White, null, bounds);
-            dc.DrawRectangle(new VisualBrush(root) { AutoLayoutContent = false }, null, bounds);
-        }
-        bitmap.Render(visual);
-        var png = new PngBitmapEncoder();
-        png.Frames.Add(BitmapFrame.Create(bitmap));
-        using var output = File.Open(Path.Combine(directory, name + ".png"), FileMode.CreateNew);
-        png.Save(output);
+        UiCapture.Save(UiCapture.Render(root, Window.GetWindow(root)?.Background), Path.Combine(directory, name + ".png"));
     }
 }

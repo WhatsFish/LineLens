@@ -1,6 +1,6 @@
 namespace LineLens;
 
-internal sealed record StudyRequest(string Word = "", StudyTopic? Topic = null)
+internal sealed record StudyRequest(string Word = "", StudyTopic? Topic = null, int? WordIndex = null)
 {
     public bool IsSentence => Word.Length == 0 && Topic == null;
     public string Focus => Topic is { Meaning.Length: 0 } ? Topic.Expression : Word;
@@ -11,7 +11,7 @@ internal sealed record StudyRequest(string Word = "", StudyTopic? Topic = null)
 // Both windows use it; only completed answers can become copyable or reusable.
 internal sealed class StudySession(string source, string previous, ModelSettings service)
 {
-    private readonly Dictionary<(string Kind, string Expression), StudyCard> details = [];
+    private readonly Dictionary<(string Kind, string Expression, int? Index), StudyCard> details = [];
     private StudyCard? sentence;
     private bool sentenceComplete;
     private (StudyRequest Request, StudyCard? Card, bool Retry)? beforeLookup;
@@ -20,6 +20,20 @@ internal sealed class StudySession(string source, string previous, ModelSettings
     public bool Retry { get; private set; }
     public bool HasSentence => sentence != null;
     public bool CanRestore => beforeLookup.HasValue;
+    public StudyCard? Parent => beforeLookup?.Card;
+    public bool ParentPending => beforeLookup?.Retry == true;
+    public WordLookup.Target? Selection => Request.WordIndex is int index ? new(Request.Word, index) : null;
+
+    private (string, string, int?) Key(string kind, string expression, int? index)
+    {
+        if (kind == "词汇" && index == null)
+        {
+            var hits = WordLookup.Tokens(source).Where(t => t.Word.Equals(expression, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+            if (hits.Length == 1) index = hits[0].Index;
+        }
+        return (kind, expression, index);
+    }
+
     public bool Matches(string line, string context, ModelSettings settings) =>
         line == source && context == previous && service == settings;
 
@@ -30,14 +44,21 @@ internal sealed class StudySession(string source, string previous, ModelSettings
         beforeLookup = null;
     }
 
+    private void RememberParent()
+    {
+        if (Request.Word.Length == 0 && Card != null)
+            beforeLookup = (Request, Card, Retry);
+    }
+
     private StudyCard? Pending() => Request.Word.Length == 0 && sentence != null
         ? sentence with { Selected = Request.Topic ?? sentence.Selected,
             Sections = !sentenceComplete && sentence.Selected == Request.Topic ? sentence.Sections : [] }
-        : sentence?.Translation.Length > 0 ? new(sentence.Translation, [], null, []) : null;
+        : (Parent ?? sentence)?.Translation is { Length: > 0 } translation ? new(translation, [], null, []) : null;
 
-    public void Interrupt()
+    public void Interrupt(bool forLookup = false)
     {
         Retry = true;
+        if (forLookup) RememberParent();
         if (Request.IsSentence && Card is { Topics.Count: > 0 })
             sentence = Card with { Sections = [] };
         Card = Pending();
@@ -48,7 +69,7 @@ internal sealed class StudySession(string source, string previous, ModelSettings
         if (Request.IsSentence) return answer;
         var selected = answer.Selected!;
         if (Request.Topic == null)
-            return answer with { Translation = sentence?.Translation ?? "", Topics = [selected] };
+            return answer with { Translation = (Parent ?? sentence)?.Translation ?? "", Topics = [selected] };
         var choices = sentence!.Topics.Select(t => t.Expression == selected.Expression ? selected : t).ToArray();
         return new(sentence.Translation, choices, selected, answer.Sections);
     }
@@ -57,15 +78,21 @@ internal sealed class StudySession(string source, string previous, ModelSettings
         Action<string>? observeReply = null, Action<ModelProgress>? progress = null)
     {
         token.ThrowIfCancellationRequested();
+        if (request.Word.Length != 0)
+        {
+            var word = (request.WordIndex.HasValue ? WordLookup.Tokens(source) : WordLookup.Menu(source))
+                .FirstOrDefault(t => t.Word == request.Word && (request.WordIndex == null || request.WordIndex == t.Index))
+                ?? throw new StudyException("原句已变化，请重新选择单词。");
+            request = request with { WordIndex = word.Index };
+        }
         if (request.Topic != null && sentence?.Topics.Any(t =>
             t.Expression == request.Topic.Expression && t.Kind == request.Topic.Kind) != true)
             throw new StudyException("重点已变化，请重新选择。");
-        if (request.Word.Length != 0 && Request.Word.Length == 0 && sentence != null)
-            beforeLookup = (Request, Card, Retry);
+        if (request.Word.Length != 0 && !CanRestore) RememberParent();
         if (request.Word.Length == 0) beforeLookup = null;
         Request = request;
         Retry = false;
-        var key = (request.Topic?.Kind ?? "词汇", request.Topic?.Expression ?? request.Word);
+        var key = Key(request.Topic?.Kind ?? "词汇", request.Topic?.Expression ?? request.Word, request.WordIndex);
         if (!request.IsSentence && details.TryGetValue(key, out var cached))
         {
             Card = Combine(cached);
@@ -82,6 +109,8 @@ internal sealed class StudySession(string source, string previous, ModelSettings
         changed(Card);
         string focus = request.Focus;
         var target = focus.Length > 0 ? null : request.Topic;
+        var parent = Selection is { } wordTarget && Parent?.Selected is { } expression &&
+            WordLookup.Hits(source, expression).Any(hit => hit.Target == wordTarget) ? expression : null;
         StudyCard? Parse(string text, bool streaming) =>
             StudyCard.Parse(text, source, streaming, focus, target);
         var answer = await Tutor.ExplainAsync(service, source, token, partial =>
@@ -90,7 +119,7 @@ internal sealed class StudySession(string source, string previous, ModelSettings
             if (request.Topic != null && preview.Sections.Count == 0) return;
             Card = Combine(preview);
             changed(Card);
-        }, focus, previous, target, progress: progress);
+        }, focus, previous, topic: target ?? parent, progress: progress, wordIndex: request.WordIndex);
         token.ThrowIfCancellationRequested();
         observeReply?.Invoke(answer);
         var parsed = Parse(answer, false);
@@ -120,7 +149,7 @@ internal sealed class StudySession(string source, string previous, ModelSettings
             sentenceComplete = true;
             return false;
         }
-        if (parsed.Selected is { } owner) details[(owner.Kind, owner.Expression)] = parsed;
+        if (parsed.Selected is { } owner) details[Key(owner.Kind, owner.Expression, request.WordIndex)] = parsed;
         Card = Combine(parsed);
         if (request.IsSentence)
         {

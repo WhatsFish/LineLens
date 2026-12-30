@@ -6,19 +6,30 @@ using System.Text.Json.Serialization;
 namespace LineLens;
 
 internal sealed record NotebookEntry(Guid Id, DateTimeOffset Created, string Kind, string Expression, string Meaning,
-    string Sentence, string Translation, IReadOnlyList<StudySection> Sections, string Note, bool Pending, string? OriginalWord = null)
+    string Sentence, string Translation, IReadOnlyList<StudySection> Sections, string Note, bool Pending,
+    string? OriginalWord = null, int? WordIndex = null)
 {
     [JsonIgnore] public string Term => Expression.ToLowerInvariant();
-    [JsonIgnore] public (string Kind, string Term, string Sentence) Key => (Kind, Term, Sentence);
+    [JsonIgnore] public (string Kind, string Term, string Sentence, int? WordIndex) Key => (Kind, Term, Sentence, WordIndex);
     [JsonIgnore] public bool Eligible => Kind is "词汇" or "搭配" or "短语";
     [JsonIgnore] public string Details => string.Join('\n', Sections.SelectMany(s => s.Rows.Prepend(s.Title)));
 
     public static NotebookEntry Create(StudyTopic topic, string sentence, string translation = "",
-        IReadOnlyList<StudySection>? sections = null, bool pending = true) =>
-        new(Guid.NewGuid(), DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()), topic.Kind,
-            EnglishForms.Bookmark(topic, sentence, sections?.FirstOrDefault(s => s.Title == "音标与词性")?.Rows.FirstOrDefault() ?? ""),
+        IReadOnlyList<StudySection>? sections = null, bool pending = true, int? wordIndex = null)
+    {
+        // Legacy bookmarks and unpositioned topics refer to the first occurrence.
+        if (wordIndex is int index)
+        {
+            var matches = WordLookup.Tokens(sentence).Where(t => t.Word.Equals(topic.Expression, StringComparison.OrdinalIgnoreCase));
+            if (matches.FirstOrDefault()?.Index == index) wordIndex = null;
+            else if (!matches.Any(t => t.Index == index)) throw new StudyException("收藏的单词位置与英文原句不符。");
+        }
+        var form = sections?.FirstOrDefault(s => s.Title == "音标与词性")?.Rows.FirstOrDefault() ?? "";
+        return new(Guid.NewGuid(), DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()), topic.Kind,
+            EnglishForms.Bookmark(topic, sentence, form, wordIndex),
             topic.Meaning, sentence, translation, sections ?? [], "", pending,
-            topic.Kind == "词汇" ? topic.Expression : null);
+            topic.Kind == "词汇" ? topic.Expression : null, wordIndex);
+    }
 
     public bool Matches(string query) => query.Length == 0 || new[] { Expression, Meaning, Sentence, Translation, Note }
         .Any(text => text.Contains(query, StringComparison.OrdinalIgnoreCase));
@@ -31,6 +42,10 @@ internal sealed record NotebookEntry(Guid Id, DateTimeOffset Created, string Kin
             Meaning == null || Translation == null || Note == null || Sections == null ||
             Sections.Any(s => s?.Title == null || s.Rows == null || s.Rows.Any(row => row == null)))
             throw new StudyException("收藏内容无效。请检查类型、单行表达和英文原句，表达不能以 # 开头。");
+        if (WordIndex is int index && (Kind != "词汇" || OriginalWord == null ||
+            !WordLookup.Tokens(Sentence).Where(t => t.Word.Equals(OriginalWord, StringComparison.OrdinalIgnoreCase))
+                .Skip(1).Any(t => t.Index == index)))
+            throw new StudyException("收藏的单词位置与英文原句不符。");
     }
 }
 
@@ -99,7 +114,7 @@ internal sealed class Notebook(string? path)
     public event Action? Changed;
     public NotebookEntry? Find(NotebookEntry entry) => Entries.FirstOrDefault(e => SamePoint(e, entry));
     private static bool SamePoint(NotebookEntry saved, NotebookEntry detail) => saved.Key == detail.Key ||
-        saved.Kind == "词汇" && detail.Kind == saved.Kind && saved.Sentence == detail.Sentence &&
+        saved.Kind == "词汇" && detail.Kind == saved.Kind && saved.Sentence == detail.Sentence && saved.WordIndex == detail.WordIndex &&
         saved.OriginalWord != null && string.Equals(saved.OriginalWord, detail.OriginalWord, StringComparison.OrdinalIgnoreCase);
     public IEnumerable<string> Terms => Entries.Where(e => e.Eligible).Select(e => e.Term).Distinct();
 

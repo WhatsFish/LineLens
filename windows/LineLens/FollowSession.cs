@@ -61,6 +61,13 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
     public Task Completion { get; private set; } = Task.CompletedTask;
     public event Action? Changed;
 
+    public async Task<string> ReadOnceAsync(VideoWindow target, CancellationToken token)
+    {
+        if (read != null) return await read(target, token);
+        using var capture = new WindowCapture(target, UseSystemOcr);
+        return await capture.ReadCaptionAsync(token);
+    }
+
     public void Start(VideoWindow target, ModelSettings? model = null)
     {
         Learning.Reset(read == null ? target.Validate : null);

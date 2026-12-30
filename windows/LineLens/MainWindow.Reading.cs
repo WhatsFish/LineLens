@@ -10,6 +10,7 @@ public partial class MainWindow
     internal ReadingWindow? Reading { get; private set; }
     private StudySession? studySession;
     private string selectedPage = "";
+    private string parentPage = "";
     private Caption? historySelection;
 
     private void UpdateStandby()
@@ -23,7 +24,18 @@ public partial class MainWindow
         if (Standby == null)
         {
             Standby = new StandbyWindow();
-            Standby.Home.Click += (_, _) => RestoreWindow();
+            Standby.Home.Click += (_, _) =>
+            {
+                RestoreWindow();
+                if (returnToNotebook) OpenNotebook();
+            };
+            Standby.Expand.Click += (_, _) =>
+            {
+                RestoreWindow();
+                notebookWindow?.Hide();
+                returnToNotebook = false;
+                Page.ScrollToTop();
+            };
             Standby.Study.Click += (_, _) => OnShortcut(foreground);
             Standby.Follow.Click += (_, _) => OnFollowShortcut(foreground());
             Standby.Dismiss.Click += (_, _) => { standbyHidden = true; Standby.Hide(); };
@@ -31,16 +43,18 @@ public partial class MainWindow
         }
         bool ready = StudyKey.Visibility == Visibility.Visible && FollowKey.Visibility == Visibility.Visible;
         Standby.Home.Content = ready ? "●  就绪" : "●  改键";
-        Standby.Home.ToolTip = ready ? "打开 LineLens" : "返回主页更改视频快捷键";
+        Standby.Home.ToolTip = returnToNotebook ? "恢复单词本" : ready ? "恢复 LineLens" : "返回主页更改视频快捷键";
         Standby.Study.Content = StudyKey.Visibility == Visibility.Visible ? $"精读  {ShortcutLabel.Text}" : "精读";
         Standby.Follow.Content = FollowKey.Visibility == Visibility.Visible ? $"跟看  {FollowHint.Text}" : "跟看";
         Standby.Show();
     }
 
-    private NotebookEntry? Entry(bool pending)
+    private NotebookEntry? Entry(bool pending) => Entry(studySession?.Card, pending, studySession?.Request.WordIndex);
+
+    private NotebookEntry? Entry(StudyCard? card, bool pending, int? wordIndex = null)
     {
-        if (studySession?.Card is not { Selected: { Meaning.Length: > 0 } selected } card) return null;
-        return NotebookEntry.Create(selected, Result.Text.Trim(), card.Translation, card.Sections, pending);
+        if (card?.Selected is not { Meaning.Length: > 0 } selected) return null;
+        return NotebookEntry.Create(selected, Result.Text.Trim(), card.Translation, card.Sections, pending, wordIndex);
     }
 
     private async void CompleteBookmark(NotebookEntry detail)
@@ -88,6 +102,9 @@ public partial class MainWindow
 
     private void BindCard(StudyView view)
     {
+        view.SourceLine.Lookup += LookupWord;
+        view.Heading.Lookup += LookupWord;
+        view.ParentHeading.Lookup += LookupWord;
         view.Chosen += async topic =>
         {
             if (studySession?.Card is not { } card || !card.Topics.Contains(topic)) return;
@@ -105,6 +122,26 @@ public partial class MainWindow
         };
     }
 
+    private async void LookupWord(WordLookup.Target target)
+    {
+        if (studySession?.Selection == target && !studySession.Retry) return;
+        if (!WordLookup.Tokens(Result.Text.Trim()).Contains(target))
+        {
+            ShowError("原句已变化，请重新选择单词。");
+            return;
+        }
+        await RunAsync(null, true, new(target.Word, WordIndex: target.Index));
+    }
+
+    private void EditSource(object sender, RoutedEventArgs e)
+    {
+        CancelOperation();
+        ClearAnswer();
+        Notice("");
+        Result.Focus();
+        Result.CaretIndex = Result.Text.Length;
+    }
+
     private void CloseReading()
     {
         var card = Reading;
@@ -113,7 +150,7 @@ public partial class MainWindow
     }
 
     private void RefreshReading() =>
-        Reading?.Update(Result.Text, Status.Text, Status.Foreground == Brushes.Firebrick, operation != null,
+        Reading?.Update(Result.Text, Status.Text, Status.Foreground == FindResource("Warning"), operation != null,
             Lookup.IsEnabled, CopyNotes.IsEnabled, studySession?.CanRestore == true,
             historySelection != null && !string.IsNullOrEmpty(historyContext), studySession?.Request.Word.Length > 0);
 
@@ -150,22 +187,32 @@ public partial class MainWindow
         if (studySession?.CanRestore != true) return;
         CancelOperation();
         studySession.Restore();
-        selectedPage = "";
+        selectedPage = parentPage;
         DisplayCard();
-        Notice("已返回整句", showOnHome: false);
+        Notice(studySession.Retry ? "已返回未完成的讲解，可重试。" : "已返回原讲解", showOnHome: studySession.Retry);
     }
 
     private void DisplayCard()
     {
         var card = studySession?.Card;
         bool opening = card != null && Answer.Visibility != Visibility.Visible;
-        Answer.Display(card, selectedPage);
+        string line = Result.Text.Trim();
+        bool preview = card != null || studySession?.Selection != null && operation != null;
+        SourcePreview.Visibility = preview ? Visibility.Visible : Visibility.Collapsed;
+        Result.Visibility = preview ? Visibility.Collapsed : Visibility.Visible;
+        if (preview) SourceLine.Display(line, studySession?.Selection);
+        Answer.Display(studySession, line, selectedPage);
         var entry = Entry(operation != null || studySession?.Retry == true);
+        var parent = Entry(studySession?.Parent, studySession?.ParentPending == true);
         Answer.Star.Bind(Book, entry);
+        Answer.ParentStar.Bind(Book, parent);
         Reading?.Explanation.Star.Bind(Book, entry);
+        Reading?.Explanation.ParentStar.Bind(Book, parent);
         if (opening) Page.ScrollToTop();
-        Reading?.Explanation.Display(card, selectedPage);
+        Reading?.Explanation.Display(studySession, line, selectedPage);
         Reading?.ShowAnswer(card != null);
+        Back.Content = studySession?.Parent?.Selected?.Kind is "短语" or "搭配" or "句式" ? $"返回{studySession.Parent.Selected.Kind}" : "返回整句";
+        if (Reading != null) Reading.Back.Content = Back.Content;
         notes = operation == null && studySession?.Retry == false && card != null ? card.Notes(Result.Text.Trim()) : "";
         UpdateActions();
         RefreshReading();

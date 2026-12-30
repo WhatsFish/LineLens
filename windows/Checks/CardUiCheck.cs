@@ -1,7 +1,7 @@
 using System.IO;
-using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Threading;
 using LineLens;
@@ -57,7 +57,8 @@ internal static class CardUiCheck
         var video = new SampleWindow();
         video.Captions.Text = "I am asking you to take a few\nounces of lukewarm coffee.";
         var main = new MainWindow(store, null, mock.Address, value => copied = value,
-            availableWindows: () => [Program.Target(video)]);
+            availableWindows: () => [Program.Target(video)], dataFolder: temp.FullName,
+            follow: UiCapture.Sample(video, temp.FullName));
         var delayed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         const string pattern = "本句用法｜这里在提出明确的请求。\n关键结构｜ask + 人 + to + 动词原形\n例句｜I asked her to stay. 我请她留下。";
         int attempts = 0;
@@ -98,17 +99,17 @@ internal static class CardUiCheck
             Choose(home, 1);
             Choose(home, 1);
             await Until(() => main.CopyNotes.IsEnabled, "quantity");
-            Require(home.Term.Text == "a few ounces of" && !home.Pages.IsVisible && mock.Requests.Count == 2, "Double submission");
+            Require(home.Heading.Text == "a few ounces of" && !home.Pages.IsVisible && mock.Requests.Count == 2, "Double submission");
             await WordCheck.ChooseAsync(main, "coffee");
             await Until(() => main.Back.IsVisible && main.CopyNotes.IsEnabled, "lookup");
             Click(main.CopyNotes);
             Require(copied.Contains("我请你取") && copied.Contains("土耳其语") && !copied.Contains("计量单位"), "Lookup note leaked topic");
             Click(main.Back);
-            Require(home.Term.Text == "a few ounces of" && Answer(main).Contains("加几盎司水"), "Lost quantity after lookup");
+            Require(home.Heading.Text == "a few ounces of" && Answer(main).Contains("加几盎司水"), "Lost quantity after lookup");
             await WordCheck.ChooseAsync(main, "coffee");
             Click(main.Back);
             Choose(home, 0);
-            Require(home.Term.Text == "lukewarm" && mock.Requests.Count == 3 && Answer(main).Contains("常见搭配"), "Cached return");
+            Require(home.Heading.Text == "lukewarm" && mock.Requests.Count == 3 && Answer(main).Contains("常见搭配"), "Cached return");
             Choose(home, 2);
             await Until(() => main.Retry.IsVisible, "invalid detail");
             Require(!main.CopyNotes.IsEnabled && home.Translation.IsVisible, "Invalid content copyable");
@@ -124,7 +125,7 @@ internal static class CardUiCheck
             Choose(home, 1);
             delayed.SetResult("本句用法｜过时的结果");
             await Task.Delay(250);
-            Require(home.Term.Text == "a few ounces of" && !Answer(main).Contains("过时") && mock.Requests.Count == 7, "Late result");
+            Require(home.Heading.Text == "a few ounces of" && !Answer(main).Contains("过时") && mock.Requests.Count == 7, "Late result");
             main.Result.Text = Coffee;
             Require(!main.CopyNotes.IsEnabled && !home.IsVisible, "Edit retained a card");
             Click(main.Study);
@@ -155,9 +156,14 @@ internal static class CardUiCheck
             Require(main.Reading == panel && mock.Requests.Count == 10, "Opening lookup sent a request");
             Choose(compact, 0);
             Page(compact, 1);
+            ClickWord(compact.SourceLine, "lukewarm");
+            Require(panel.Back.IsVisible && compact.Heading.Text == "lukewarm", "Source lookup missed the cached word");
+            Click(panel.Back);
+            Require(Answer(main).Contains("派生词") && mock.Requests.Count == 10, "Lookup lost the selected page");
             Click(panel.Full);
             Require(main.Reading == null && Answer(main).Contains("派生词") && mock.Requests.Count == 10, "Lost page on full view");
             var report = new SettingsWindow(store, null, timings: main.Timings) { Owner = main };
+            report.MaxHeight = Math.Min(620, report.MaxHeight);
             report.Show();
             await report.Dispatcher.InvokeAsync(report.UpdateLayout, DispatcherPriority.ApplicationIdle);
             var settingsHeight = report.ActualHeight;
@@ -187,7 +193,7 @@ internal static class CardUiCheck
             Click(main.Study);
             await Until(() => main.CopyNotes.IsEnabled, "same line after service change");
             Require(mock.Requests.Count == sent + 1 && mock.Requests.Last().Line == Coffee, "New service reused prior answer");
-            if (directory != null) await CaptureSharedScene(main, mock, directory);
+            await CaptureSharedScene(main, mock, directory);
         }
         finally
         {
@@ -198,26 +204,107 @@ internal static class CardUiCheck
         }
     }
 
-    private static async Task CaptureSharedScene(MainWindow main, MockTutor mock, string directory)
+    internal static void ClickWord(LookupText text, string word, bool select = false, int occurrence = 1)
     {
-        using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "scene.json")));
-        var scene = document.RootElement;
-        string Field(string key) => scene.GetProperty(key).GetString()!;
-        var detail = scene.GetProperty("detail").EnumerateArray().Select(row => row.GetString());
-        var response = Field("translation") + "\n短语｜" + Field("phrase") + "｜" + Field("meaning") + "\n" + string.Join("\n", detail);
-        mock.StudyReply = (_, _) => Task.FromResult(response);
+        text.UpdateLayout();
+        var span = (Span)((Paragraph)text.Document.Blocks.FirstBlock!).Inlines.FirstInline!;
+        var run = span.Inlines.OfType<Run>().Where(r => r.Text == word).ElementAt(occurrence - 1);
+        var rect = run.ContentStart.GetPositionAtOffset(word.Length / 2)!.GetCharacterRect(LogicalDirection.Forward);
+        var point = new Point(rect.Left + 1, rect.Top + rect.Height / 2);
+        Require(text.IsVisible && text.HitAt(point) == run, "Missing glyph target: " + word);
+        text.Selection.Select(run.ContentStart, select ? run.ContentEnd : run.ContentStart);
+        text.ReleaseWord(text.HitAt(point), point);
+    }
+
+    private static async Task CaptureSharedScene(MainWindow main, MockTutor mock, string? directory)
+    {
+        var scene = ReferenceScene.Load();
+        string entry = scene.Entry;
+        mock.StudyReply = (input, _) => Task.FromResult(input.Focus == "" ? scene.Answer : entry);
+        main.ShowStudyShortcut(VideoChord.Study);
+        main.ShowFollowShortcut(VideoChord.Follow);
+        main.ApplyTheme(false);
         main.Width = 520;
         main.Height = 680;
-        main.Result.Text = Field("line");
+        main.Result.Text = scene.Line;
         main.Page.ScrollToTop();
         await main.Dispatcher.InvokeAsync(main.UpdateLayout, DispatcherPriority.ApplicationIdle);
-        await Program.ScreenshotAsync(main, Path.Combine(directory, "reference-home.png"));
+        if (directory != null) await Program.ScreenshotAsync(main, Path.Combine(directory, "reference-home.png"));
         Click(main.Study);
         await Until(() => main.CopyNotes.IsEnabled, "shared design scene");
-        Require(main.Answer.Translation.Text == Field("translation") && Answer(main).Contains(Field("phrase")),
+        Require(main.Answer.Translation.Text == scene.Translation && Answer(main).Contains(scene.Phrase),
             "Shared design fixture did not render");
         main.Page.ScrollToTop();
         await Inspect(main, main.Answer, directory, "study");
+        if (directory != null)
+        {
+            main.Width = 580;
+            main.Height = 750;
+            await UiCapture.Home(main, directory, "study-default");
+            main.Width = 520;
+            main.Height = 680;
+        }
+        int requests = mock.Requests.Count;
+        var home = main.Answer;
+        ClickWord(home.Heading, scene.Word, select: true);
+        Require(ApplicationCommands.Copy.CanExecute(null, home.Heading) && !main.Back.IsVisible, "Selection submitted a lookup");
+        Click(home.Star);
+        await Until(() => main.Book.Entries.Count == 1, "shared phrase saved");
+        ClickWord(home.Heading, scene.Word);
+        await Until(() => main.Back.IsVisible && main.CopyNotes.IsEnabled, "direct lookup");
+        Require(home.ParentHeading.Text == scene.Phrase && Equals(home.ParentStar.Content, "★") &&
+            Equals(home.Star.Content, "☆") && home.Heading.Text == scene.Word && main.Back.Content.Equals("返回短语"),
+            "Lookup lost the expression or reused its star");
+        Click(home.Star);
+        await Until(() => main.Book.Entries.Count == 2, "independent word saved");
+        await Inspect(main, home, directory, "study-word");
+        Click(home.ParentStar);
+        await Until(() => main.Book.Entries.Count == 1 && main.Book.Entries.Single().Expression == scene.Word, "only word remains");
+        Click(main.Back);
+        ClickWord(main.SourceLine, scene.Word);
+        Require(Equals(home.Star.Content, "★") && mock.Requests.Count == requests + 1, "Same source position missed cache");
+        Click(home.Star);
+        await Until(() => main.Book.Entries.Count == 0, "word removed");
+        Click(main.Back);
+        Require(home.Heading.Text == scene.Phrase && main.CopyNotes.IsEnabled &&
+            mock.Requests.Count == requests + 1, "Parent return issued an extra request");
+        main.ApplyTheme(true);
+        Click(main.EditLine);
+        Require(main.Result.IsVisible && main.Result.IsKeyboardFocused && !home.IsVisible, "Cannot edit the original line");
+        Click(main.Study);
+        await Until(() => main.CopyNotes.IsEnabled, "dark study");
+        await Inspect(main, home, directory, "study-dark");
+        main.Width = main.MinWidth;
+        main.Height = main.MinHeight;
+        await Inspect(main, home, directory, "study-narrow");
+        if (directory != null) await UiCapture.Home(main, directory, "study-narrow");
+        main.Page.ScrollToBottom();
+        await main.Dispatcher.InvokeAsync(main.UpdateLayout, DispatcherPriority.ApplicationIdle);
+        Require(main.Page.VerticalOffset >= main.Page.ScrollableHeight - 1, "Narrow home cannot reach the last example");
+        main.Page.ScrollToTop();
+        var late = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        mock.StudyReply = (input, _) => input.Focus == "call" ? late.Task : Task.FromResult(entry);
+        try
+        {
+            Require(home.Heading.Focus(), "Expression is not keyboard reachable");
+            foreach (var key in new[] { Key.Right, Key.Enter })
+                home.Heading.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(home.Heading), 0, key)
+                    { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            await Until(() => main.PendingBack.IsVisible && mock.Requests.Last().Focus == "call", "keyboard lookup");
+            ClickWord(home.ParentHeading, "it");
+            await Until(() => main.CopyNotes.IsEnabled && home.Heading.Text == "it", "direct function word");
+            ClickWord(home.ParentHeading, "a");
+            await Until(() => main.CopyNotes.IsEnabled && home.Heading.Text == "a", "single-letter function word");
+            Click(main.Back);
+            ClickWord(home.Heading, "call");
+            await Until(() => main.PendingBack.IsVisible && mock.Requests.Last().Focus == "call", "second in-flight lookup");
+            Click(main.PendingBack);
+            late.SetResult(entry);
+            await Task.Delay(150);
+            Require(home.Heading.Text == scene.Phrase && main.CopyNotes.IsEnabled && !main.Back.IsVisible, "Late lookup replaced original");
+        }
+        finally { late.TrySetResult(entry); }
+        Console.WriteLine("PASS shared home, selection, indexed keyboard and pointer targets, independent stars, cached and pending return");
     }
 
     private static async Task CheckLongHome(MainWindow main, MockTutor mock, string? directory)

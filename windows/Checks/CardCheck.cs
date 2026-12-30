@@ -227,7 +227,56 @@ internal static class CardCheck
                 "Unresolved word not shared with lookup");
             Console.WriteLine($"PASS loopback {(model.Chat ? "Chat" : "Responses")}: 9 requests, switch, retry, cache, lookup, context, copy, cancellation");
             await CheckRecovery(mock, model);
+            await CheckPositions(mock, model);
         }
+    }
+
+    private static async Task CheckPositions(MockTutor mock, ModelSettings model)
+    {
+        const string line = "It was cold, and she got cold feet.";
+        const string answer = "天气很冷，她临阵退缩了。\n短语｜got cold feet｜临阵退缩\n本句用法｜临阵胆怯。\n关键结构｜get cold feet\n例句｜I got cold feet.";
+        var session = new StudySession(line, "Context.", model);
+        mock.Requests.Clear();
+        mock.StudyReply = (input, _) => Task.FromResult(input.Focus == "" ? answer :
+            input.Occurrence == "1" ? """{"meaning":"冷","usage":"天气寒冷"}""" : """{"meaning":"胆怯","usage":"习语的一部分"}""");
+        Task<bool> Load(StudyRequest request) => session.LoadAsync(request, default, _ => { });
+        await Load(new());
+        var original = session.Card;
+        var second = new StudyRequest("cold", WordIndex: line.LastIndexOf("cold", StringComparison.Ordinal));
+        var stages = new List<ModelStage>();
+        Require(!await session.LoadAsync(second, default, _ => { }, progress: p => stages.Add(p.Stage)) &&
+            stages.Contains(ModelStage.Sending) && stages.Contains(ModelStage.Completed) && session.Card?.Selected?.Meaning == "胆怯" &&
+            mock.Requests.Last() is { Occurrence: "2", Expression: "got cold feet", Previous: "Context." }, "Wrong idiom occurrence");
+        Require(!await Load(new("cold")) && session.Card?.Selected?.Meaning == "冷" &&
+            mock.Requests.Last() is { Occurrence: "1", Expression: "" }, "Lookup cache mixed identical spellings");
+        Require(await Load(second) && session.Card?.Selected?.Meaning == "胆怯", "Repeated occurrence missed cache");
+        session.Restore();
+        Require(session.Card == original && !session.CanRestore, "Sibling lookup replaced parent");
+        try { await Load(new("cold", WordIndex: 1)); throw new InvalidOperationException("Accepted stale index"); }
+        catch (StudyException) { }
+        Require(session.Card == original && mock.Requests.Count == 3, "Invalid target changed the card or submitted a request");
+        Console.WriteLine("PASS word positions, parent expression, sibling lookup, cache, stale index");
+
+        mock.Requests.Clear();
+        mock.StudyReply = (_, _) => Task.FromResult("""{"meaning":"字母 D","usage":"指独立出现的字母。"}""");
+        foreach (var source in new[] { "We watched a 3D movie.", "3D and D" })
+        {
+            int fragment = source.IndexOf('D');
+            try
+            {
+                await Tutor.ExplainAsync(model, source, default, focus: "D", wordIndex: fragment);
+                throw new InvalidOperationException("Submitted the D inside 3D");
+            }
+            catch (StudyException) { }
+            Require(mock.Requests.IsEmpty && !WordLookup.Hits(source).Any(hit => hit.Target.Index == fragment) &&
+                !WordLookup.Menu(source).Any(t => t.Index == fragment), "Fragment leaked into a hit, menu or request");
+        }
+        const string mixed = "3D and D";
+        var letter = new StudySession(mixed, "", model);
+        await letter.LoadAsync(new("D"), default, _ => { });
+        Require(mock.Requests.Single() is { Focus: "D", Occurrence: "1" } && letter.Selection?.Index == mixed.LastIndexOf('D') &&
+            letter.Card?.Selected?.Meaning == "字母 D", "A fragment displaced the first standalone D");
+        Console.WriteLine("PASS no request for 3D fragment; standalone D is occurrence 1");
     }
 
     private static async Task CheckRecovery(MockTutor mock, ModelSettings model)
@@ -251,8 +300,10 @@ internal static class CardCheck
         mock.Requests.Clear();
         mock.StudyReply = (input, _) => Task.FromResult(input.Expression == "" ? brief + "\n本句用法｜仔细查阅法规。" : detail);
         session = new(source, "", model);
-        await session.LoadAsync(new(), default, _ => { });
-        Require(mock.Requests.Count == 2 && session.Card?.HasExplanation() == true, "Missing structure and example not repaired");
+        int completions = 0;
+        await session.LoadAsync(new(), default, _ => { }, progress: p => { if (p.Stage == ModelStage.Completed) completions++; });
+        Require(mock.Requests.Count == 2 && completions == 2 && session.Card?.HasExplanation() == true,
+            "Missing structure and example not repaired or repair progress lost");
         using var cts = new CancellationTokenSource();
         session = new(source, "", model);
         try

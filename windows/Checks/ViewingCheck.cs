@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -127,7 +128,8 @@ internal static class ViewingCheck
         video.Show();
         var target = Program.Target(video);
         var main = new MainWindow(new SettingsStore(Path.Combine(folder.FullName, "test.dat")), () => target, mock.Address,
-            _ => throw new Exception("Unexpected copy"), () => [target], folder.FullName, Register);
+            _ => throw new Exception("Unexpected copy"), () => [target], folder.FullName, Register,
+            UiCapture.Sample(video, folder.FullName));
         async Task Shot(Window window, string name)
         {
             await window.Dispatcher.InvokeAsync(window.UpdateLayout, DispatcherPriority.ApplicationIdle);
@@ -195,18 +197,35 @@ internal static class ViewingCheck
             main.HandleShortcut(Key.Escape, ModifierKeys.None);
             Require(panel.IsVisible && !bar.IsVisible && main.Reading == null, "Esc must leave only follow");
             bindings[follow]();
-            Require(!main.Follow.Live && !bar.IsVisible && panel.HistoryList.IsVisible, "History and standby overlap");
+            Require(!main.Follow.Live && !bar.IsVisible && panel.ReviewPane.IsVisible, "Stop must show only the learning review");
+            Click(panel.Expand);
+            Require(panel.HistoryList.IsVisible && !bar.IsVisible, "History and standby overlap");
             panel.Close();
             Require(bar.IsVisible && mock.Batches.Count == 1 && main.Follow.Extraction.Enabled,
                 "Closing last panel lost standby, resent a caption or changed the preference");
             Click(bar.Home);
             Require(!bar.IsVisible && main.WindowState == WindowState.Normal, "Home did not hide standby");
+            Click(main.OpenBook);
+            var notebook = main.OwnedWindows.OfType<NotebookWindow>().Single();
+            notebook.Query.Text = "day";
+            notebook.WindowState = WindowState.Minimized;
+            await Until(() => bar.IsVisible, "notebook to standby");
+            Click(bar.Home);
+            await Until(() => notebook.IsVisible && notebook.WindowState == WindowState.Normal && !bar.IsVisible, "resume notebook");
+            notebook.WindowState = WindowState.Minimized;
+            await Until(() => bar.IsVisible, "notebook to standby again");
+            Click(bar.Expand);
+            Require(!bar.IsVisible && main.WindowState == WindowState.Normal && !notebook.IsVisible, "Expand did not return home");
+            Click(main.OpenBook);
+            Require(notebook.IsVisible && notebook.Query.Text == "day", "Expanding destroyed notebook state");
+            notebook.Close();
             main.Close();
             Require(bindings.Count == 0, "Leaked shortcut handler");
+            await SharedScene();
             using var reopened = new VideoBindings(folder.FullName, Register, () => { }, () => { });
             reopened.Start();
             Require(reopened.Study == study && reopened.Follow == follow, "Bindings not persisted");
-            Console.WriteLine("PASS simulated hotkey conflicts and persistence, real WPF standby position, hidden state, focus transitions, follow and history");
+            Console.WriteLine("PASS simulated hotkey conflicts, standby position, notebook resume vs home, hidden state, follow and history");
         }
         finally
         {
@@ -214,6 +233,142 @@ internal static class ViewingCheck
             await main.Follow.Completion;
             video.Close();
             folder.Delete(true);
+        }
+
+        async Task SharedScene()
+        {
+            var scene = ReferenceScene.Load();
+            bool paused = true;
+            var session = new FollowSession(async (_, token) =>
+            {
+                if (!paused) await Task.Delay(Timeout.Infinite, token);
+                return scene.Line;
+            }, folder.FullName);
+            var main = new MainWindow(new SettingsStore(Path.Combine(folder.FullName, "test.dat")), () => target, mock.Address,
+                _ => throw new InvalidOperationException("Unexpected copy"), () => [target], folder.FullName, Register, session);
+            var rows = scene.History.Append([scene.Line, scene.Phrase, scene.Meaning]).ToArray();
+            // The Windows caption stream splits the two sentences of the final frame.
+            var split = scene.Line.Split(". ");
+            string current = split[1];
+            string previous = string.Join("\n", scene.History.Select(row => row[0]).Append(split[0] + "."));
+            mock.Extract = (batch, _) => Task.FromResult(JsonSerializer.Serialize(batch.Select((text, index) =>
+            {
+                var row = rows.Single(r => r[0].Contains(text, StringComparison.Ordinal));
+                return new { index, kind = "短语", quote = text.Contains(row[1]) ? row[1] : "", meaning = row[2] };
+            }).Where(item => item.quote.Length != 0)));
+            mock.StudyReply = (input, _) => Task.FromResult(input.Focus != "" ? scene.Entry :
+                input.Line == scene.Line ? scene.Answer :
+                input.Line == current ? scene.Answer[(scene.Translation.IndexOf('。') + 1)..] :
+                    "这件事可以等到明天吗？\n词汇｜wait｜等候\n本句用法｜说话人希望推迟任务。");
+            int Panels() => Application.Current.Windows.Cast<Window>().Count(w =>
+                w.IsVisible && w is ReadingWindow or FollowWindow or StandbyWindow);
+            try
+            {
+                main.Show();
+                await main.Book.InitializeAsync();
+                main.OnShortcut(() => target);
+                await Until(() => main.CopyNotes.IsEnabled, "paused shared line");
+                var pausedCard = main.Reading!;
+                await Shot(pausedCard, "reference-reading");
+                CardUiCheck.ClickWord(pausedCard.Explanation.Heading, scene.Word);
+                await Until(() => main.CopyNotes.IsEnabled && pausedCard.Back.IsVisible, "paused direct lookup");
+                await Shot(pausedCard, "reference-lookup");
+                var sample = Application.Current.Windows.OfType<SampleWindow>().Single();
+                bool hadFocus = pausedCard.IsActive;
+                bool ownedForeground = VideoWindow.GetForegroundWindow() == new System.Windows.Interop.WindowInteropHelper(pausedCard).Handle;
+                main.HandleShortcut(Key.Escape, ModifierKeys.None);
+                Require(main.Standby?.IsVisible == true && Panels() == 1, "Direct hotkey Escape did not restore standby");
+                await main.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+                if (hadFocus) await Until(() => sample.IsActive, "Esc activation of owned sample");
+                if (ownedForeground) await Until(() => VideoWindow.GetForegroundWindow() == target.Handle, "Esc foreground return");
+                Console.WriteLine($"Owned desktop focus: reading active={hadFocus}, foreground={ownedForeground}; " +
+                    $"sample active={sample.IsActive}, foreground={VideoWindow.GetForegroundWindow() == target.Handle}");
+                paused = false;
+                main.OnFollowShortcut(target);
+                var panel = main.FollowPanel!;
+                foreach (var row in rows)
+                {
+                    session.RecordStudy(target, row[0]);
+                    await session.Learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+                }
+                Require(session.Learning.Review.Count == 3 && panel.HistoryList.Items.Count == 4 &&
+                    panel.HistoryList.Items[0] == session.History.Lines[3] && session.History.Current?.Text == current,
+                    $"Shared scene: review={session.Learning.Review.Count}, used={session.Learning.Used}, " +
+                    $"error={session.Learning.Error}, history={string.Join(" / ", session.History.Lines.Select(c => c.Text))}");
+                Click(panel.Expand);
+                await Shot(panel, "current");
+                Click(panel.Expand);
+                await Shot(panel, "history");
+                panel.Width = panel.MinWidth;
+                await Shot(panel, "history-narrow");
+                panel.Width = 376;
+                Click(FollowCheck.HistoryButton(panel, session.History.Lines[2]));
+                await Until(() => main.CopyNotes.IsEnabled, "study history");
+                Require(Panels() == 2 && mock.Requests.Last().Line == rows[2][0] &&
+                    mock.Requests.Last().Previous == rows[0][0] + "\n" + rows[1][0], "History included later captions");
+                await Shot(main.Reading!, "history-reading");
+                main.HandleShortcut(Key.Escape, ModifierKeys.None);
+                Require(Panels() == 1 && panel.IsVisible, "History Escape left a second panel");
+                Click(panel.LiveCard);
+                await Until(() => main.CopyNotes.IsEnabled, "study latest");
+                var card = main.Reading!;
+                var view = card.Explanation;
+                await Shot(card, "reading");
+                Require(Panels() == 2 && !new Rect(card.Left, card.Top, card.ActualWidth, card.ActualHeight)
+                    .IntersectsWith(new Rect(panel.Left, panel.Top, panel.ActualWidth, panel.ActualHeight)) &&
+                    view.SourceLine.Text == current && scene.Translation.EndsWith(view.Translation.Text), "Overlap or lost source");
+                int requests = mock.Requests.Count;
+                CardUiCheck.ClickWord(view.Heading, scene.Word);
+                await Until(() => main.CopyNotes.IsEnabled && view.ParentRow.IsVisible, "compact word");
+                Require(mock.Requests.Last().Expression == scene.Phrase && mock.Requests.Last().Previous == previous, "Wrong phrase or context");
+                await Shot(card, "word-lookup");
+                Click(view.ParentStar);
+                await Until(() => main.Book.Entries.Count == 1, "parent star");
+                Click(card.Back);
+                CardUiCheck.ClickWord(view.SourceLine, scene.Word);
+                Click(card.Back);
+                Require(view.Heading.Text == scene.Phrase && Equals(view.Star.Content, "★") &&
+                    mock.Requests.Count == requests + 1, "Return or source click reissued a request");
+                await Shot(card, "reading-saved");
+                if (directory != null) await UiCapture.Playback(panel, card, directory);
+                panel.Left = card.Left;
+                panel.Top = card.Top;
+                await Until(() => !new Rect(card.Left, card.Top, card.ActualWidth, card.ActualHeight)
+                    .IntersectsWith(new Rect(panel.Left, panel.Top, panel.ActualWidth, panel.ActualHeight)), "moved follow panel avoidance");
+                Click(card.More);
+                main.HandleShortcut(Key.Escape, ModifierKeys.None);
+                Require(Panels() == 2 && !card.More.ContextMenu.IsOpen, "First Escape did not close only the menu");
+                main.HandleShortcut(Key.Escape, ModifierKeys.None);
+                Require(Panels() == 1 && panel.IsVisible, "Escape did not return to follow");
+                await Shot(panel, "after-escape");
+                Click(panel.Stop);
+                await Until(() => !session.Live && panel.ReviewPane.IsVisible && panel.Stop.IsVisible, "stopped review");
+                await Shot(panel, "summary");
+                var saved = LearningUiCheck.Descendants(panel.ReviewList).OfType<BookmarkButton>()
+                    .Single(b => b.DataContext is ReviewItem item && item.Source == current);
+                Require(Equals(saved.Content, "★") && Panels() == 1, "Review lost the saved expression");
+                var other = LearningUiCheck.Descendants(panel.ReviewList).OfType<BookmarkButton>()
+                    .Single(b => b.DataContext is ReviewItem item && item.Source == rows[1][0]);
+                Click(other);
+                await Until(() => main.Book.Entries.Count == 2, "star from review");
+                Click(other);
+                await Until(() => main.Book.Entries.Count == 1, "unstar from review");
+                Click(panel.Stop);
+                await Until(() => Panels() == 1 && main.Standby?.IsVisible == true, "last panel restores standby");
+                Click(main.Standby!.Expand);
+                Click(main.OpenBook);
+                var notebook = main.OwnedWindows.OfType<NotebookWindow>().Single();
+                Require(notebook.Items.SelectedItem is NotebookEntry item && item.Expression == scene.Phrase &&
+                    item.Sentence == current && item.Sections.Count == 3 && !item.Pending &&
+                    mock.Requests.Count == requests + 1, "Wrong notebook source or refetch");
+                await Shot(notebook, "notebook");
+                Console.WriteLine("PASS fixed scene, history context, two disjoint panels, source/phrase cache, menu-first Esc, review and notebook");
+            }
+            finally
+            {
+                main.Close();
+                await session.Completion;
+            }
         }
     }
 }

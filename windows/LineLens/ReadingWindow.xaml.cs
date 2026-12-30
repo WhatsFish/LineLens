@@ -17,6 +17,7 @@ public partial class ReadingWindow : Window
     {
         this.follow = follow;
         InitializeComponent();
+        Surface.Background = Overlay.Surface;
         Explanation.UsePanelLayout();
         SourceInitialized += (_, _) =>
         {
@@ -29,11 +30,17 @@ public partial class ReadingWindow : Window
         if (follow != null)
         {
             follow.SizeChanged += FollowResized;
-            Closed += (_, _) => follow.SizeChanged -= FollowResized;
+            follow.LocationChanged += FollowMoved;
+            Closed += (_, _) =>
+            {
+                follow.SizeChanged -= FollowResized;
+                follow.LocationChanged -= FollowMoved;
+            };
         }
     }
 
     private void FollowResized(object sender, SizeChangedEventArgs e) => QueueResize();
+    private void FollowMoved(object? sender, EventArgs e) => QueueResize();
 
     private void OpenMore(object sender, RoutedEventArgs e)
     {
@@ -112,8 +119,7 @@ public partial class ReadingWindow : Window
         bool canRestore, bool hasPrevious, bool word)
     {
         Original.Text = line.Length == 0 ? "等待画面中的英文字幕" : line;
-        TitleLabel.Text = word ? "本句词义" : "台词精读";
-        TitleLabel.ToolTip = line;
+        Title = word ? "LineLens · 本句词义" : "LineLens · 随看精读";
         Activity.Text = message;
         Activity.Visibility = busy || error || !canCopy || message.StartsWith("已复制") ? Visibility.Visible : Visibility.Collapsed;
         Activity.Foreground = (Brush)FindResource(error ? "Amber" : "Secondary");

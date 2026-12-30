@@ -14,6 +14,20 @@ internal static class WordCheck
         var words = WordLookup.Candidates("She's reluctant, but he isn't. Reluctant? We're well-read. Rock’s, rock's!");
         Require(words.SequenceEqual(["reluctant", "well-read", "Rock’s"]), "Candidate filtering and first spelling");
         Require(!WordLookup.Candidates("It’s just me and you!").Any(), "Common word filtering");
+        const string mixed = "3D and D";
+        var standalone = new WordLookup.Target("D", mixed.LastIndexOf('D'));
+        Require(WordLookup.Menu(mixed).Single() == standalone &&
+            WordLookup.Hits(mixed, new("短语", mixed, "示例")).Single(h => h.Target.Word == "D").Target == standalone &&
+            !WordLookup.Candidates("We watched a 3D movie.").Contains("D") &&
+            !WordLookup.Tokens("A1 2B 字C D字").Any(), "Lookup exposed a partial alphanumeric token");
+        const string line = "They took Ben for granted.";
+        var phrase = StudyTopic.Ground(line, "短语", "take someone for granted", "想当然")!;
+        var hits = WordLookup.Hits(line, phrase).ToArray();
+        Require(phrase.Label == "take someone for granted" && hits.Select(h => h.Target.Word).SequenceEqual(["took", "for", "granted"])
+            && hits[0].Length == 4 && hits[1].Start == 13 && WordLookup.Hits(line).Any(h => h.Target.Word == "Ben"),
+            "A generated placeholder or inflected head lost its original position");
+        Require(WordLookup.Hits("A cup of tea.").Any(h => h.Target.Word == "of") &&
+            !WordLookup.Candidates("A cup of tea.").Contains("of"), "Direct and filtered targets mixed");
 
         const string entry = """{"meaning":"难以\u7f6e信","form":"adj.","usage":"Here \"unlikely\" means improbable."}""";
         string? previous = null;
