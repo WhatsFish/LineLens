@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -186,6 +187,7 @@ internal static class CardUiCheck
             Click(main.Study);
             await Until(() => main.CopyNotes.IsEnabled, "same line after service change");
             Require(mock.Requests.Count == sent + 1 && mock.Requests.Last().Line == Coffee, "New service reused prior answer");
+            if (directory != null) await CaptureSharedScene(main, mock, directory);
         }
         finally
         {
@@ -194,6 +196,28 @@ internal static class CardUiCheck
             video.Close();
             temp.Delete(true);
         }
+    }
+
+    private static async Task CaptureSharedScene(MainWindow main, MockTutor mock, string directory)
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "scene.json")));
+        var scene = document.RootElement;
+        string Field(string key) => scene.GetProperty(key).GetString()!;
+        var detail = scene.GetProperty("detail").EnumerateArray().Select(row => row.GetString());
+        var response = Field("translation") + "\n短语｜" + Field("phrase") + "｜" + Field("meaning") + "\n" + string.Join("\n", detail);
+        mock.StudyReply = (_, _) => Task.FromResult(response);
+        main.Width = 520;
+        main.Height = 680;
+        main.Result.Text = Field("line");
+        main.Page.ScrollToTop();
+        await main.Dispatcher.InvokeAsync(main.UpdateLayout, DispatcherPriority.ApplicationIdle);
+        await Program.ScreenshotAsync(main, Path.Combine(directory, "reference-home.png"));
+        Click(main.Study);
+        await Until(() => main.CopyNotes.IsEnabled, "shared design scene");
+        Require(main.Answer.Translation.Text == Field("translation") && Answer(main).Contains(Field("phrase")),
+            "Shared design fixture did not render");
+        main.Page.ScrollToTop();
+        await Inspect(main, main.Answer, directory, "study");
     }
 
     private static async Task CheckLongHome(MainWindow main, MockTutor mock, string? directory)

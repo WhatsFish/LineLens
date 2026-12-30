@@ -130,6 +130,7 @@ struct SettingsView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
             }.controlSize(.regular)
         }.textFieldStyle(.roundedBorder).controlSize(.large)
+        #if !LINELENS_SCREENSHOTS
         .task(id: draft.account) {
             request?.cancel(); key = ""; originalKey = ""; keyReady = false; loading = false
             manualModel = false
@@ -144,6 +145,7 @@ struct SettingsView: View {
             } catch { message = error.localizedDescription }
         }
         .onDisappear { request?.cancel() }
+        #endif
         .onChange(of: draft.model) { _, _ in if manualModel { message = "" } }
         .onChange(of: draft.streaming) { _, _ in message = "" }
         .onChange(of: draft.chat) { _, _ in message = "" }

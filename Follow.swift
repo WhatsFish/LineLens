@@ -91,7 +91,11 @@ enum CaptionHint {
 
 struct Caption: Identifiable {
     let id = UUID()
+    #if LINELENS_SCREENSHOTS
+    var time = Date(timeIntervalSince1970: 43200)
+    #else
     let time = Date()
+    #endif
     var text: String
     var points: [StudyPoint] = []
     var hint: String?
@@ -219,7 +223,18 @@ enum FollowError: Error { case closed, changed, hidden }
     private var worker: Task<Void, Never>?
     private var overlay: NSPanel?
     private weak var controller: Controller?
+    #if LINELENS_SCREENSHOTS
+    func preview(_ captions: [Caption]) {
+        lines = captions
+        current = lines.last?.id
+        extracting = true
+        usedExtraction = true
+        status = "跟看中"
+    }
+    var live: Bool { current != nil }
+    #else
     var live: Bool { source != nil }
+    #endif
     var latest: Caption? { current == nil ? nil : lines.last }
 
     var isPresented: Bool { overlay?.isVisible == true }

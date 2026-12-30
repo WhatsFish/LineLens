@@ -3,13 +3,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 folder=$(mktemp -d)
 trap 'rm -rf "$folder"' EXIT
+flags=(-D LINELENS_TOOLS)
 case "${1:-test}" in
     test) source=Tests/Checks.swift ;;
     model) source=scripts/ModelCheck.swift ;;
-    screenshots) source=scripts/Screenshots.swift ;;
+    screenshots) source=scripts/Screenshots.swift; flags+=(-D LINELENS_SCREENSHOTS) ;;
     *) echo 'Use test, model or screenshots'; exit 2 ;;
 esac
-swiftc -swift-version 5 -D LINELENS_TOOLS -module-cache-path "${TMPDIR:-/tmp}/LineLensSwiftCache" \
+swiftc "${flags[@]}" -swift-version 5 -module-cache-path "${TMPDIR:-/tmp}/LineLensSwiftCache" \
     App.swift Engine.swift Service.swift Follow.swift Study.swift Pronunciation.swift Notebook.swift NotebookView.swift MaiMemo.swift Settings.swift "$source" -o "$folder/tool"
 if [[ $# -gt 0 ]]; then shift; fi
 "$folder/tool" "$@"

@@ -9,6 +9,8 @@ macOS 和 Windows 的开发者及 AI 会话都可以维护本文。打开任务�
 - **共同目标** 描述希望用户获得的体验。平台实测请标明 macOS 或 Windows、验证方法和限制。两端有差异时写明各自行为，等另一端验证后再合并结论。
 - **证据入口** 使用相对路径、公开 PR 或自拟例句。版本变化写入 [CHANGELOG.md](CHANGELOG.md)，操作步骤放在 [README.md](README.md) 或 [Windows 指南](windows/README.md)。待验证的想法留在讨论或待办中。
 - **轻量写法** 例如「Windows · 精读和跟看默认用 Alt+1、Alt+2，冲突时整组尝试 Ctrl+1、Ctrl+2。两组都被占用时仍能手动选窗。」
+- **界面基线** [设计参考](design/README.md)按场景标注 Mac 稳定版本、Build 和源提交。两端用同一份台词和回复截图，[验收表](design/FEATURE_PARITY.md)分别记录功能、实机证据和下一步。Windows 的可撤销授权单独验收。
+- **发布协作** [联合发布](CONTRIBUTING.md#联合发布)按同一提交准备两端安装包，先完成的一端上传 GitHub 草稿。平台修复可以独立发版，商店进度单列。
 
 ## 看视频时的取舍
 
