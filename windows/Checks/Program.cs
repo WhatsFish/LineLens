@@ -21,6 +21,7 @@ internal static class Program
         LearningCheck.CheckRules();
         StudyCheck.CheckAddresses();
         ViewingCheck.CheckBindings();
+        UpdateCheck.RulesAsync().GetAwaiter().GetResult();
         if (args is ["--models"])
         {
             ModelCheck.RunAsync().GetAwaiter().GetResult();

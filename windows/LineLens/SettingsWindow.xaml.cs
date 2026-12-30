@@ -158,6 +158,7 @@ public partial class SettingsWindow : Window
 
     private void Changed(bool recipient = false)
     {
+        edited = true;
         pending?.Cancel();
         pending = null;
         validated = false;

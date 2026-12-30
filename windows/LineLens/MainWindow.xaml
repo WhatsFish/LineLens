@@ -78,7 +78,7 @@
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
                                        Text="&#xE713;" VerticalAlignment="Center" Margin="0,0,7,0"/>
-                            <TextBlock Text="设置"/>
+                            <TextBlock x:Name="SettingsLabel" Text="设置"/>
                         </StackPanel>
                     </Button>
                 </StackPanel>

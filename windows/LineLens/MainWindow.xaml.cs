@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     private string[] models = [];
     private bool configuring;
     private bool quitting;
+    private AppUpdates? updates;
     internal TrayIcon? Tray { get; private set; }
     internal StudyTimings Timings { get; } = new();
 
@@ -46,6 +47,35 @@ public partial class MainWindow : Window
         dataFolder: UserFolder)
     {
         EnableTray();
+        EnableUpdates(AppUpdates.Create(UserFolder));
+    }
+
+    internal void EnableUpdates(AppUpdates service)
+    {
+        updates = service;
+        service.Changed += () =>
+        {
+            SettingsLabel.Text = service.Available == null ? "设置" : "有更新";
+            Settings.ToolTip = service.Available == null ? null : $"设置 · 查看 LineLens {service.Available.Version}";
+        };
+        async void CheckOnce(object? sender, EventArgs args)
+        {
+            ContentRendered -= CheckOnce;
+            if (!service.Automatic) return;
+            try { await service.CheckAsync(); }
+            catch (Exception ex) when (AppUpdates.IsFailure(ex))
+            {
+                System.Diagnostics.Trace.WriteLine($"Update check: {ex.GetType().Name}");
+            }
+        }
+        ContentRendered += CheckOnce;
+    }
+
+    internal void EnsureIdleForUpdate()
+    {
+        if (quitting || Follow.Live || FollowPanel != null || Reading != null || operation != null ||
+            Follow.Learning.Busy || Follow.Learning.PendingCount > 0 || notebookWindow != null || Book.Busy || Memo.Busy)
+            throw new InvalidDataException("请先结束跟看和精读、关闭单词本，并等待保存与同步完成。");
     }
 
     internal void EnableTray()
@@ -325,8 +355,11 @@ public partial class MainWindow : Window
         try
         {
             var dialog = new SettingsWindow(store, settings, models, Timings) { Owner = this };
+            if (updates != null) dialog.EnableUpdates(updates);
             if (sender == ShortcutError || sender == FollowError) dialog.Shortcuts.IsExpanded = true;
-            if (dialog.ShowDialog() != true) return;
+            var saved = dialog.ShowDialog();
+            if (dialog.InstallerStarted) { Quit(); return; }
+            if (saved != true) return;
             CancelOperation();
             Follow.Learning.Disable();
             discovery?.Cancel();

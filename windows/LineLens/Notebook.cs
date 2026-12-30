@@ -107,6 +107,7 @@ internal static class NotebookExchange
 internal sealed class Notebook(string? path)
 {
     private readonly SemaphoreSlim gate = new(1);
+    internal bool Busy => gate.CurrentCount == 0;
     private int revision;
     private bool loaded;
     public IReadOnlyList<NotebookEntry> Entries { get; private set; } = [];

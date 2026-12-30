@@ -24,7 +24,26 @@
             <Button x:Name="Diagnostics" Content="性能诊断" DockPanel.Dock="Right" Click="ToggleDiagnostics"/>
             <TextBlock x:Name="SectionTitle" Text="模型服务" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center"/>
         </DockPanel>
-        <TextBlock x:Name="Build" Foreground="#456460" FontSize="12" Margin="0,0,0,12"/>
+        <DockPanel Margin="0,0,0,12">
+            <Button x:Name="CheckUpdate" DockPanel.Dock="Right" Click="CheckForUpdate" Content="检查更新…" Visibility="Collapsed"/>
+            <TextBlock x:Name="Build" Foreground="#456460" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"/>
+        </DockPanel>
+        <StackPanel x:Name="UpdatePanel" Visibility="Collapsed" Margin="0,0,0,12">
+            <CheckBox x:Name="Automatic" Click="ChangeAutomatic" Content="启动时自动检查 GitHub 新版本" VerticalContentAlignment="Center"/>
+            <TextBlock x:Name="UpdateStatus" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,6,0,0"/>
+            <StackPanel x:Name="Offer" Visibility="Collapsed">
+                <ScrollViewer MaxHeight="148" VerticalScrollBarVisibility="Auto" Margin="0,6">
+                    <TextBlock x:Name="ReleaseNotes" TextWrapping="Wrap" LineHeight="21"/>
+                </ScrollViewer>
+                <TextBlock x:Name="InstallHint" Foreground="#456460" TextWrapping="Wrap" LineHeight="20"/>
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <Button x:Name="Install" Click="InstallUpdate" Content="下载并退出升级"/>
+                    <TextBlock Margin="10,0,0,0" VerticalAlignment="Center">
+                        <Hyperlink x:Name="ReleasePage" RequestNavigate="OpenLink">查看官方发布页</Hyperlink>
+                    </TextBlock>
+                </StackPanel>
+            </StackPanel>
+        </StackPanel>
         <ScrollViewer x:Name="Report" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
             <StackPanel Margin="0,0,8,0">

@@ -78,9 +78,12 @@ internal static class ControlsCheck
         }
         try
         {
+            await UpdateCheck.UiAsync(folder.FullName, directory);
             Require(main.ShortcutLabel.Text == "Alt+1" && main.FollowHint.Text == "Alt+2" &&
                 main.Follow.Extraction.Enabled && !File.Exists(settingsFile), "Unexpected initial defaults");
             registered[VideoChord.Follow]();
+            try { main.EnsureIdleForUpdate(); throw new InvalidOperationException("Update interrupted follow"); }
+            catch (InvalidDataException) { Require(main.Follow.Live, "Follow stopped on upgrade"); }
             var panel = main.FollowPanel!;
             await Caption("This caption must stay local.");
             Require(!main.Follow.Learning.Enabled && panel.OptIn.IsChecked == false &&
