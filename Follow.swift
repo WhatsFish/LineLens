@@ -28,7 +28,7 @@ struct StudyPoint: Decodable {
         若短语的动词和固定部分之间夹着可替换的宾语，另加 pattern，用动词原形和 someone（人）或 something（机构、事物），meaning 写通用义。例如 {"quote":"took Ben for granted","index":0,"kind":"短语","pattern":"take someone for granted","meaning":"把某人的付出视为理所当然"}。固定成分如 call it a day 中的 it 不替换。
         """
         let input = try JSONEncoder().encode(captions.map(\.text))
-        let result = try await service.study(prompt + "\n" + String(decoding: input, as: UTF8.self), key: key, focus: "", event: event)
+        let result = try await service.study(prompt + "\n" + String(decoding: input, as: UTF8.self), key: key, focus: "", background: true, event: event)
         return try parse(result, captions: captions)
     }
 

@@ -45,6 +45,86 @@ struct Provider: Decodable, Hashable {
 
 typealias StudyEvent = @MainActor (_ stage: String, _ partial: String?) -> Void
 
+struct ModelLimit: LocalizedError {
+    let reason: String
+    let retryAfter: TimeInterval?
+    var errorDescription: String? { reason + "，请稍后重试。" }
+
+    static func failure(_ body: Data, retryAfter: String?, now: Date = Date()) -> Error {
+        let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
+        let fields = json?["error"] as? [String: Any] ?? json ?? [:]
+        // Never display provider messages: they may include account or request details.
+        let detail = ["type", "code", "message"].compactMap { fields[$0] as? String }.joined(separator: " ").lowercased()
+        func mentions(_ words: String...) -> Bool { words.contains { detail.contains($0) } }
+        if mentions("insufficient_quota", "exceeded_current_quota", "insufficient balance", "insufficient_balance", "exceeded your current quota", "余额不足", "额度不足", "billing_hard_limit") {
+            return Issue("服务商提示额度不足，请检查余额和用量上限。")
+        }
+        let reason: String
+        if mentions("concurrent", "concurrency", "并发") { reason = "模型并发请求已达上限" }
+        else if mentions("tpm", "tokens per minute", "tokens/min") { reason = "模型每分钟 Token 用量已达上限" }
+        else if mentions("rpm", "requests per minute", "requests/min") { reason = "模型每分钟请求已达上限" }
+        else if mentions("tpd", "rpd", "per day", "每日上限") { return Issue("模型当日用量已达上限，请检查服务商用量限制。") }
+        else { reason = "模型服务暂时限制请求（429）" }
+        var delay: TimeInterval?
+        if let value = retryAfter {
+            if let seconds = Double(value), seconds.isFinite, seconds >= 0 {
+                delay = seconds
+            } else {
+                let format = DateFormatter()
+                format.locale = Locale(identifier: "en_US_POSIX")
+                format.timeZone = TimeZone(secondsFromGMT: 0)
+                format.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+                delay = format.date(from: value)?.timeIntervalSince(now)
+            }
+        }
+        return ModelLimit(reason: reason, retryAfter: delay)
+    }
+}
+
+private actor StudyScheduler {
+    static let shared = StudyScheduler()
+    private var foreground: [String: Int] = [:]
+    private var resumeAt: [String: ContinuousClock.Instant] = [:]
+
+    func run(account: String, background: Bool, event: StudyEvent, send: () async throws -> String) async throws -> String {
+        if !background { foreground[account, default: 0] += 1 }
+        defer { if !background { foreground[account, default: 0] -= 1 } }
+        let backoff = background ? [3, 9, 27] : [2]
+        var retries = 0
+        while true {
+            try Task.checkCancellation()
+            if let deadline = resumeAt[account], deadline > .now {
+                let remaining = ContinuousClock.now.duration(to: deadline)
+                guard remaining <= .seconds(background ? 65 : 8) else {
+                    throw Issue("模型限流，请在约 \(remaining.components.seconds + 1) 秒后重试。")
+                }
+                await event("模型限流，等待重试…", nil)
+                try await Task.sleep(until: deadline, clock: .continuous)
+                continue
+            }
+            if background && foreground[account, default: 0] > 0 {
+                try await Task.sleep(for: .milliseconds(200))
+                continue
+            }
+            do {
+                return try await send()
+            } catch let limit as ModelLimit {
+                let fallback = retries < backoff.count ? backoff[retries] : 2
+                let delay = max(1, limit.retryAfter ?? Double(fallback))
+                guard delay <= 86400 else { throw limit }
+                // Only provider-specified waits should block the foreground for long.
+                let sharedDelay = limit.retryAfter == nil ? min(delay, 2) : delay
+                let deadline = ContinuousClock.now.advanced(by: .seconds(sharedDelay))
+                resumeAt[account] = max(resumeAt[account] ?? deadline, deadline)
+                await event(limit.reason, nil)
+                guard retries < backoff.count else { throw limit }
+                if delay > sharedDelay { try await Task.sleep(for: .seconds(delay)) }
+                retries += 1
+            }
+        }
+    }
+}
+
 struct Service: Equatable {
     var supportsFastStudy: Bool {
         if chat { return provider.id == "moonshotai-cn" && model == "kimi-k3.2-flash" }
@@ -104,7 +184,7 @@ struct Service: Equatable {
     func models(key: String, cache: Bool = true) async throws -> [String] {
         let request = try makeRequest("models", key: key, body: nil)
         let (data, response) = try await Self.session.data(for: request)
-        try validate(response)
+        try validate(response, body: data)
         guard let result = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw Issue("无法读取模型响应。") }
         guard let rows = result["data"] as? [[String: Any]] else { throw Issue("请手动输入模型 ID。") }
         let ids = Self.textModels(rows.compactMap { $0["id"] as? String })
@@ -125,13 +205,13 @@ struct Service: Equatable {
         }
         return request
     }
-    private func validate(_ response: URLResponse) throws {
+    private func validate(_ response: URLResponse, body: Data) throws {
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         switch code {
         case 200..<300: break
         case 401, 403: throw Issue("请检查 API Key 和模型访问权限。")
         case 402: throw Issue("账户额度不足，请在服务商控制台检查余额。")
-        case 429: throw Issue("请求受限，请检查额度或稍后重试。")
+        case 429: throw ModelLimit.failure(body, retryAfter: (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After"))
         default: throw Issue("HTTP \(code) · 请检查服务地址、协议和模型 ID。")
         }
     }
@@ -197,14 +277,25 @@ struct Service: Equatable {
         return .ignored
     }
 
-    func study(_ input: String, key: String, focus: String, event: StudyEvent) async throws -> String {
+    func study(_ input: String, key: String, focus: String, background: Bool = false, event: StudyEvent) async throws -> String {
         guard !model.isEmpty else { throw Issue("请先选择模型。") }
         let body = studyBody(input, lowReasoning: fastStudy)
         let request = try makeRequest(chat ? "chat/completions" : "responses", key: key, body: body)
+        return try await StudyScheduler.shared.run(account: account, background: background, event: event) {
+            try await sendStudy(request, focus: focus, event: event)
+        }
+    }
+
+    private func sendStudy(_ request: URLRequest, focus: String, event: StudyEvent) async throws -> String {
         await event("发出请求", nil)
+        try Task.checkCancellation()
         let (bytes, response) = try await Self.session.bytes(for: request)
         await event(response.mimeType == "text/event-stream" ? "收到响应头 · 流式" : "收到响应头 · 整包", nil)
-        try validate(response)
+        var errorBody = Data()
+        if (response as? HTTPURLResponse)?.statusCode == 429 {
+            for try await byte in bytes.prefix(8192) { errorBody.append(byte) }
+        }
+        try validate(response, body: errorBody)
         guard response.mimeType == "text/event-stream" else {
             var data = Data()
             for try await byte in bytes { data.append(byte) }

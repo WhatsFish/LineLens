@@ -667,6 +667,8 @@ private final class ReadingPanel: StudyPanel {
     private func progress(_ stage: String, _ partial: String?) {
         guard !Task.isCancelled, !timings.isEmpty else { return }
         if !stage.isEmpty { timings[0].mark(stage) }
+        if stage == "模型限流，等待重试…" { activity = stage }
+        if stage == "发出请求", activity == "模型限流，等待重试…" { activity = "正在重试…" }
         if let partial {
             let hadTopics = card?.topics.isEmpty == false
             let hadDetail = card?.sections.isEmpty == false

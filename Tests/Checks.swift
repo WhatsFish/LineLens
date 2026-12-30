@@ -813,6 +813,19 @@ extension Checks {
 
 extension Checks {
     static func checkStudyStreaming() throws {
+        func failure(_ type: String, _ header: String) -> Error {
+            let body = Data(#"{"error":{"type":"\#(type)","message":"private detail"}}"#.utf8)
+            return ModelLimit.failure(body, retryAfter: header, now: Date(timeIntervalSince1970: 0))
+        }
+        precondition(failure("insufficient_quota", "1") is Issue)
+        precondition(failure("exceeded_current_quota_error", "1") is Issue)
+        precondition(failure("rate_limit_reached_error", "bad").localizedDescription.contains("429"))
+        precondition(!failure("unknown", "").localizedDescription.contains("private detail"))
+        let concurrent = failure("concurrency_limit", "3") as? ModelLimit
+        precondition(concurrent?.retryAfter == 3 && concurrent?.reason.contains("并发") == true)
+        let minute = failure("tpm_limit", "Thu, 01 Jan 1970 00:01:00 GMT") as? ModelLimit
+        precondition(minute?.retryAfter == 60 && minute?.reason.contains("Token") == true)
+        print("PASS model quota, rate limits, private errors and Retry-After")
         let kimi = Provider.presets.first { $0.id == "moonshotai-cn" }!
         var service = Service(provider: kimi, address: kimi.address, model: "kimi-k3.2-flash", chat: true)
         let body = service.studyBody("test", lowReasoning: true)
