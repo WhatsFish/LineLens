@@ -132,6 +132,9 @@ public partial class StudyView : UserControl
         var parent = session?.Parent?.Selected;
         ParentRow.Visibility = parent?.Kind is "短语" or "搭配" or "句式" ? Visibility.Visible : Visibility.Collapsed;
         if (ParentRow.Visibility == Visibility.Visible) ParentHeading.Display(line, session?.Selection, parent);
+        ParentVoice.Display(parent?.Kind is "短语" or "搭配" ? parent.Label : "");
+        PhraseVoice.Display(current?.Kind is "短语" or "搭配" ? current.Label : "");
+        WordVoices.Display(current?.Kind == "词汇" ? current.Label : "", word: true);
         Heading.Visibility = current == null ? Visibility.Collapsed : Visibility.Visible;
         Heading.Display(current == null ? "" : line, null, current);
         Form.Text = string.Join("  ", card?.Sections.FirstOrDefault(s => s.Title == "音标与词性")?.Rows ?? []);

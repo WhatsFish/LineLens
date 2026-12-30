@@ -71,8 +71,21 @@ internal static class NotebookUiCheck
             Console.WriteLine($"20 cached WPF switches through layout: median={(cacheTimes[9] + cacheTimes[10]) / 2:F2} ms p90={cacheTimes[17]:F2} ms");
             Click(main.OpenBook);
             var window = main.OwnedWindows.OfType<NotebookWindow>().Single();
+            var voices = LearningUiCheck.Descendants(main.Answer.WordVoices).OfType<Button>().ToArray();
+            Require(voices.Length == 2, "Missing accent controls");
+            foreach (var (language, button) in new[] { ("en-GB", voices[0]), ("en-US", voices[1]) })
+            {
+                var voice = Windows.Media.SpeechSynthesis.SpeechSynthesizer.AllVoices.FirstOrDefault(v => v.Language == language);
+                Require(button.IsEnabled == (voice != null), "Missing voice should not play another accent");
+                if (voice == null) continue;
+                using var audio = await Pronunciation.Synthesize("call it a day", voice, default);
+                Require(audio.Length > 44 && audio.ReadByte() == 'R', "Missing local speech stream");
+                Console.WriteLine($"PASS {language} local synthesis in memory, no speaker output");
+            }
             window.Items.SelectedIndex = 1;
             await Shot(window, "Notebook");
+            Require(LearningUiCheck.Descendants(window.Preview).OfType<Pronunciation>().Single().Children.Count == 1,
+                "Missing phrase pronunciation in notebook");
             var connection = new MaiMemoWindow(main.Memo) { Owner = window };
             connection.Show();
             Require(!main.Memo.Connected && connection.Automatic.IsChecked == false &&

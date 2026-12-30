@@ -99,7 +99,19 @@ public partial class NotebookWindow : Window
             if (bold) box.FontWeight = FontWeights.SemiBold;
             Preview.Children.Add(box);
         }
-        Add(item.Expression, 22, true);
+        var heading = new DockPanel();
+        if (item.Eligible)
+        {
+            var voices = new Pronunciation { VerticalAlignment = VerticalAlignment.Top };
+            voices.Display(item.Expression, item.Kind == "词汇");
+            DockPanel.SetDock(voices, Dock.Right);
+            heading.Children.Add(voices);
+        }
+        var expression = StudyMarkup.Text(item.Expression, 22);
+        expression.FontWeight = FontWeights.SemiBold;
+        expression.Foreground = Foreground;
+        heading.Children.Add(expression);
+        Preview.Children.Add(heading);
         Add(item.Meaning, 17, true);
         Add(item.Sentence, 16);
         Add(item.Translation);
