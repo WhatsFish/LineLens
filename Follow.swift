@@ -236,6 +236,7 @@ enum FollowError: Error { case closed, changed, hidden }
         }
     }
     private var lastMask: SubtitleMask = .automatic
+    private var maskHint: (box: CGRect, expires: ContinuousClock.Instant)?
 
     // A shortcut-owned mask can keep the same capture loop alive after follow stops.
     private var standaloneTarget: VideoSource?
@@ -250,6 +251,7 @@ enum FollowError: Error { case closed, changed, hidden }
 
     func setMask(_ mode: SubtitleMask) {
         subtitleOverlay.hide()
+        maskHint = nil
         mask = mode
         if mode == .off {
             choosingMask = false
@@ -356,19 +358,34 @@ enum FollowError: Error { case closed, changed, hidden }
         monitor = Task {
             while !Task.isCancelled {
                 do {
+                    let started = ContinuousClock.now
                     let mode = mask
-                    let capture = try await Reader.capture(pid: target.pid, source: target, mask: mode,
-                                                           preview: choosingMask && maskPreview == nil)
+                    if let hint = maskHint, hint.expires <= started { maskHint = nil }
+                    let capture = try await Reader.capture(
+                        pid: target.pid, source: target, mask: mode, maskHint: maskHint?.box,
+                        readText: source != nil, preview: choosingMask && maskPreview == nil,
+                        showMask: { [self] tile, box, frame in
+                            guard !Task.isCancelled, mask == mode else { return }
+                            if let box, let tile {
+                                if mode == .automatic { maskHint = (box, .now + .seconds(2)) }
+                                subtitleOverlay.display(tile, box: box, window: frame, target: target.id,
+                                                        automatic: mode == .automatic)
+                            } else { subtitleOverlay.hide() }
+                        })
                     try Task.checkCancellation()
                     if choosingMask, let preview = capture.preview { maskPreview = preview }
-                    if mask == mode, let box = capture.maskBox, let tile = capture.tile {
-                        subtitleOverlay.display(tile, box: box, window: capture.frame, target: target.id)
-                    } else { subtitleOverlay.hide() }
                     if source != nil { record(capture.text) }
-                    try await Task.sleep(for: .milliseconds(mask == .off ? 430 : 180))
+                    if mask == .automatic {
+                        // Include capture and OCR in the frame budget instead of adding a fixed pause.
+                        let remaining = Duration.milliseconds(120) - started.duration(to: .now)
+                        try await Task.sleep(for: max(.milliseconds(20), remaining))
+                    } else {
+                        try await Task.sleep(for: .milliseconds(mask == .off ? 430 : 180))
+                    }
                 } catch {
                     guard !Task.isCancelled else { return }
                     subtitleOverlay.hide()
+                    maskHint = nil
                     choosingMask = false
                     let code = error as NSError
                     let denied = code.domain == SCStreamErrorDomain && code.code == SCStreamError.Code.userDeclined.rawValue

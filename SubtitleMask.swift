@@ -28,19 +28,41 @@ enum SubtitleMask: Equatable {
                width: box.width * region.width, height: box.height * region.height)
     }
 
-    static func locate(in image: CGImage, english: [CGRect], band: ClosedRange<CGFloat>) throws -> CGRect? {
-        guard !english.isEmpty else { return nil }
+    static func nearbyRows(in image: CGImage, english: [CGRect]) throws -> [(CGRect, String)] {
+        guard !english.isEmpty else { return [] }
         let bounds = english.reduce(CGRect.null) { $0.union($1.insetBy(dx: 0, dy: -3.5 * $1.height)) }
         let region = CGRect(x: 0, y: bounds.minY, width: 1, height: bounds.height).intersection(unit)
-        guard !region.isEmpty else { return nil }
+        guard !region.isEmpty else { return [] }
+        return try recognize(image, in: region, correction: true)
+    }
+
+    private static func recognize(_ image: CGImage, in region: CGRect, correction: Bool) throws -> [(CGRect, String)] {
         let request = VNRecognizeTextRequest()
+        request.usesLanguageCorrection = correction
         request.recognitionLanguages = ["zh-Hans", "en-US"]
         request.regionOfInterest = region
         try VNImageRequestHandler(cgImage: image).perform([request])
-        let rows = (request.results ?? []).compactMap { row in
+        return (request.results ?? []).compactMap { row in
             row.topCandidates(1).first.map { (map(row.boundingBox, from: region), $0.string) }
         }
-        return automaticBox(rows: rows, english: english, band: band)
+    }
+
+    // Only reuse the search area. Both languages and the mask width must come from this frame.
+    static func track(in image: CGImage, near previous: CGRect, web: Bool, title: String) throws -> CGRect? {
+        let radius = min(0.22, previous.height * 2.5)
+        let region = CGRect(x: 0, y: previous.midY - radius, width: 1, height: 2 * radius).intersection(unit)
+        let rows = try recognize(image, in: region, correction: false)
+        let english = rows.compactMap { box, raw -> CGRect? in
+            guard let text = Reader.englishRow(raw), abs(box.midX - 0.5) < 0.34 else { return nil }
+            if web && (Reader.isPageText(text, title: title) || !Reader.contrast(image, box: box)) { return nil }
+            return box
+        }
+        let tolerance = previous.height * 0.45
+        let band = (previous.midY - tolerance)...(previous.midY + tolerance)
+        guard let box = automaticBox(rows: rows, english: english, band: band),
+              abs(box.midX - previous.midX) < 0.09,
+              (0.60...1.6).contains(box.height / previous.height) else { return nil }
+        return box
     }
 
     static func automaticBox(rows: [(CGRect, String)], english: [CGRect], band: ClosedRange<CGFloat>) -> CGRect? {
@@ -88,18 +110,25 @@ enum SubtitleMask: Equatable {
 @MainActor final class SubtitleOverlay {
     private(set) var panel: NSPanel?
 
+    private var expiry: Task<Void, Never>?
+
     func hide() {
+        expiry?.cancel()
+        expiry = nil
         panel?.orderOut(nil)
         panel?.contentView?.layer?.contents = nil
     }
 
-    func display(_ tile: CGImage, box: CGRect, window: CGRect, target: CGWindowID) {
-        guard let top = NSScreen.screens.first?.frame.maxY else { hide(); return }
-        // OCR may finish after the window moves, closes or leaves this Space.
+    private static func visibleFrame(_ target: CGWindowID) -> CGRect? {
         guard let rows = CGWindowListCopyWindowInfo(.optionIncludingWindow, target) as? [[String: Any]],
               let row = rows.first, row[kCGWindowIsOnscreen as String] as? Bool == true,
-              let bounds = row[kCGWindowBounds as String] as? [String: Any],
-              let live = CGRect(dictionaryRepresentation: bounds as CFDictionary),
+              let bounds = row[kCGWindowBounds as String] as? [String: Any] else { return nil }
+        return CGRect(dictionaryRepresentation: bounds as CFDictionary)
+    }
+
+    func display(_ tile: CGImage, box: CGRect, window: CGRect, target: CGWindowID, automatic: Bool) {
+        // OCR may finish after the window moves, closes or leaves this Space.
+        guard let top = NSScreen.screens.first?.frame.maxY, let live = Self.visibleFrame(target),
               abs(live.width - window.width) <= max(2, window.width * 0.02),
               abs(live.height - window.height) <= max(2, window.height * 0.02) else { hide(); return }
         let rect = SubtitleMask.frame(box, in: live, desktopTop: top)
@@ -124,6 +153,23 @@ enum SubtitleMask: Equatable {
         panel.contentView?.layer?.contents = tile
         CATransaction.commit()
         panel.order(.above, relativeTo: Int(target))
+        expiry?.cancel()
+        expiry = nil
+        guard automatic else { return }
+        // Only a confirmed detection renews the deadline, even if the next OCR stalls.
+        let deadline = ContinuousClock.now + .milliseconds(300)
+        expiry = Task { [weak self] in
+            while !Task.isCancelled {
+                let check = min(deadline, ContinuousClock.now + .milliseconds(75))
+                do { try await Task.sleep(until: check, clock: .continuous) }
+                catch { return }
+                guard !Task.isCancelled else { return }
+                if ContinuousClock.now >= deadline || Self.visibleFrame(target) != live {
+                    self?.hide()
+                    return
+                }
+            }
+        }
     }
 }
 

@@ -41,8 +41,11 @@ enum Reader {
         return text
     }
 
-    private static func isPageText(_ text: String, title: String) -> Bool {
+    static func isPageText(_ text: String, title: String) -> Bool {
         if text.contains(" | ") || text.contains("｜") { return true }
+        // OCR can turn localized view counts and dates into mostly digits with stray letters.
+        let digits = text.filter(\.isNumber).count
+        if digits >= 6 && text.filter(\.isLetter).count <= 2 { return true }
         let words = text.lowercased().split { !$0.isLetter && !$0.isNumber }
         guard words.count >= 4 else { return false }
         let page = title.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
@@ -56,7 +59,11 @@ enum Reader {
         let page = title.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
         for (box, text) in rows where box.minX < 0.32 && box.midY < 0.48 {
             let words = text.lowercased().split { !$0.isLetter && !$0.isNumber }
-            let heading = box.minX < 0.18 && words.count >= 3 && page.contains(words.joined(separator: " "))
+            // A mixed-script heading can lose its entire Han suffix in English OCR.
+            let prefix = words.prefix(2).joined(separator: " ")
+            let partialHeading = words.count >= 2 && prefix.count >= 7 && text.contains(where: { !$0.isASCII })
+                && page.contains(prefix) && title.contains(#/[一-鿿]/#)
+            let heading = box.minX < 0.18 && (partialHeading || (words.count >= 3 && page.contains(words.joined(separator: " "))))
             let clock = text.contains(#/\d+:\d{2}\s*\/\s*\d+:\d{2}/#)
             if heading || clock { bottom = max(bottom, box.maxY) }
         }
@@ -85,7 +92,39 @@ enum Reader {
         // brightness check for a neighbor aligned with a verified caption.
         let bright = pixels.filter { $0 > (adjacent ? 157 : 195) }.count
         let dark = pixels.filter { $0 < 110 }.count
-        return bright > (adjacent ? 25 : 55) && dark > (adjacent ? 710 : 850)
+        if bright > (adjacent ? 25 : 55) && dark > (adjacent ? 710 : 850) { return true }
+        // Burned-in yellow captions can be darker than the white-letter threshold.
+        // Require yellow strokes beside a dark outline across the row, even on a bright stage.
+        return outlinedYellow(crop)
+    }
+
+    private static func rgbContext(_ crop: CGImage) -> CGContext? {
+        guard let rgb = CGContext(data: nil, width: crop.width, height: crop.height, bitsPerComponent: 8,
+                                  bytesPerRow: crop.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        rgb.draw(crop, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
+        return rgb
+    }
+
+    private static func outlinedYellow(_ crop: CGImage) -> Bool {
+        guard crop.width >= 3, crop.height >= 3, let rgb = rgbContext(crop),
+              let buffer = rgb.data?.assumingMemoryBound(to: UInt8.self) else { return false }
+        defer { withExtendedLifetime(rgb) {} }
+        let step = max(1, crop.height / 12)
+        var outlined = 0
+        for x in stride(from: 0, to: crop.width, by: step) {
+            for y in step..<(crop.height - step) {
+                let p = buffer + (y * crop.width + x) * 4
+                guard p[0] > 190, p[1] > 130, p[2] < 100 else { continue }
+                let distance = step * crop.width * 4
+                if max(p[-distance], p[-distance + 1], p[-distance + 2]) < 95 ||
+                    max(p[distance], p[distance + 1], p[distance + 2]) < 95 {
+                    outlined += 1
+                    break
+                }
+            }
+        }
+        return outlined * step > crop.width / 5
     }
 
     // Re-read a complete caption band. Nearby chart labels can be merged into a
@@ -102,10 +141,24 @@ enum Reader {
                                    bitsPerComponent: 8, bytesPerRow: crop.width,
                                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0),
               let data = gray.data else { return nil }
-        gray.draw(crop, in: CGRect(origin: .zero, size: rect.size))
         let pixels = data.assumingMemoryBound(to: UInt8.self)
-        for index in 0..<(crop.width * crop.height) {
-            pixels[index] = pixels[index] > 145 ? 255 : 0
+        // At low resolution Vision can merge both languages into one tall box.
+        // Isolate yellow glyphs before trying to split the rows again.
+        let anchorRect = CGRect(x: anchor.minX * width, y: (1 - anchor.maxY) * height,
+                                width: anchor.width * width, height: anchor.height * height)
+        if anchor.height > 0.05, let line = image.cropping(to: anchorRect.integral), outlinedYellow(line),
+           let rgb = rgbContext(crop), let source = rgb.data?.assumingMemoryBound(to: UInt8.self) {
+            withExtendedLifetime(rgb) {
+                for index in 0..<(crop.width * crop.height) {
+                    let pixel = source + index * 4
+                    pixels[index] = pixel[0] > 150 && pixel[1] > 90 && pixel[2] < 110 ? 255 : 0
+                }
+            }
+        } else {
+            gray.draw(crop, in: CGRect(origin: .zero, size: rect.size))
+            for index in 0..<(crop.width * crop.height) {
+                pixels[index] = pixels[index] > 145 ? 255 : 0
+            }
         }
         guard let mask = gray.makeImage() else { return nil }
         let request = VNRecognizeTextRequest()
@@ -159,33 +212,76 @@ enum Reader {
             return Candidate(box: box, text: text, score: score)
         }
         guard let best = candidates.max(by: { $0.score < $1.score }) else { return "" }
-        var group = candidates.filter { other in
-            abs(other.box.midY - best.box.midY) < best.box.height * 1.9 &&
-            abs(other.box.midX - best.box.midX) < 0.095 &&
-            abs(other.box.height - best.box.height) < best.box.height * 0.55
+        // Vision sometimes splits a long subtitle horizontally. Reassemble touching
+        // fragments before cropping the second pass around the center of the line.
+        var fragments = [best]
+        if web {
+            for observation in observations {
+                let box = observation.boundingBox
+                let gap = max(box.minX - best.box.maxX, best.box.minX - box.maxX)
+                guard abs(box.midY - best.box.midY) < best.box.height * 0.3,
+                      (0.6...1.5).contains(box.height / best.box.height),
+                      (-0.006...0.015).contains(gap), box != best.box, band.contains(box.midY),
+                      let raw = observation.topCandidates(1).first?.string,
+                      let text = englishRow(raw), !isPageText(text, title: title),
+                      contrast(image, box: box, adjacent: true) else { continue }
+                fragments.append(Candidate(box: box, text: text, score: 0))
+            }
+        }
+        let anchor = Candidate(box: fragments.reduce(CGRect.null) { $0.union($1.box) },
+                               text: fragments.sorted { $0.box.minX < $1.box.minX }.map(\.text).joined(separator: " "),
+                               score: best.score)
+        var group = [anchor] + candidates.filter { other in
+            !fragments.contains(where: { $0.box == other.box }) &&
+            abs(other.box.midY - anchor.box.midY) < anchor.box.height * 1.9 &&
+            abs(other.box.midX - anchor.box.midX) < 0.095 &&
+            abs(other.box.height - anchor.box.height) < anchor.box.height * 0.55
         }
         if web && group.count == 1 {
             // Recover the other line symmetrically, even if the first pass
             // rejected it during contrast filtering.
             for observation in observations {
                 let box = observation.boundingBox
-                let distance = abs(box.midY - best.box.midY) / best.box.height
-                let centered = (0.65...1.65).contains(distance) && abs(box.midX - best.box.midX) < 0.045
-                    && (0.65...1.45).contains(box.height / best.box.height)
-                guard band.contains(box.midY), centered || leftAligned(box, best.box),
+                let distance = abs(box.midY - anchor.box.midY) / anchor.box.height
+                let centered = (0.65...1.65).contains(distance) && abs(box.midX - anchor.box.midX) < 0.045
+                    && (0.65...1.45).contains(box.height / anchor.box.height)
+                guard band.contains(box.midY), centered || leftAligned(box, anchor.box),
                       let raw = observation.topCandidates(1).first?.string,
                       let text = englishRow(raw), !isPageText(text, title: title),
                       contrast(image, box: box, adjacent: true) else { continue }
                 group.append(Candidate(box: box, text: text, score: 0))
             }
         }
-        if let mask {
-            let english = group.map { SubtitleMask.map($0.box, from: request.regionOfInterest) }
-            mask(try? SubtitleMask.locate(in: image, english: english, band: band))
+        // English-first Vision can mistake a whole Chinese row for Latin letters.
+        // Reuse the mask's bilingual pass to exclude those rows from both outputs.
+        let originalCount = group.count
+        if mask != nil || (web && group.count > 1) {
+            var english = group.map { SubtitleMask.map($0.box, from: request.regionOfInterest) }
+            let rows = (try? SubtitleMask.nearbyRows(in: image, english: english)) ?? []
+            if web && group.count > 1 {
+                group.removeAll { candidate in
+                    rows.contains { box, text in
+                        box.contains(CGPoint(x: candidate.box.midX, y: candidate.box.midY)) && text.contains(#/[一-鿿]{2}/#)
+                    }
+                }
+                english = group.map(\.box)
+            }
+            // A merged bilingual box would protect the Chinese line as English too.
+            // Use the narrower English bounds only when both rows were found inside it.
+            if web, english.count == 1, let merged = english.first, merged.height > 0.05 {
+                let inside = rows.filter { box, _ in
+                    merged.contains(CGPoint(x: box.midX, y: box.midY)) && box.height < merged.height * 0.8
+                }
+                if inside.contains(where: { $0.1.contains(#/[一-鿿]{2}/#) }),
+                   let line = inside.first(where: { englishRow($0.1) != nil && abs($0.0.midX - merged.midX) < 0.05 }) {
+                    english = [line.0]
+                }
+            }
+            mask?(SubtitleMask.automaticBox(rows: rows, english: english, band: band))
         }
-        if web, group.allSatisfy({ abs($0.box.midX - best.box.midX) < 0.085 }),
-           let refined = try? captionBand(image, anchor: best.box, title: title, band: band),
-           refined.count >= best.text.count * 2 / 3 && (group.count == 1 || refined.count >= group.map({ $0.text.count }).reduce(0, +) - 5) {
+        if web, group.count == originalCount, group.allSatisfy({ abs($0.box.midX - anchor.box.midX) < 0.085 }),
+           let refined = try? captionBand(image, anchor: anchor.box, title: title, band: band),
+           refined.count >= anchor.text.count - 1 && (group.count == 1 || refined.count >= group.map({ $0.text.count }).reduce(0, +) - 5) {
             return refined
         }
         return group.sorted { $0.box.midY > $1.box.midY }.map(\.text).joined(separator: " ")
@@ -215,14 +311,13 @@ enum Reader {
     struct Capture {
         let id: CGWindowID
         let text: String
-        let frame: CGRect
-        let maskBox: CGRect?
-        let tile: CGImage?
         let preview: CGImage?
     }
 
     static func capture(pid: pid_t, source: VideoSource? = nil, mask: SubtitleMask = .off,
-                        preview: Bool = false, event: StudyEvent? = nil) async throws -> Capture {
+                        maskHint: CGRect? = nil, readText: Bool = true, preview: Bool = false,
+                        showMask: (@MainActor (CGImage?, CGRect?, CGRect) -> Void)? = nil,
+                        event: StudyEvent? = nil) async throws -> Capture {
         let target: VideoSource
         if let source { target = source }
         else {
@@ -240,17 +335,35 @@ enum Reader {
         await event?("定位窗口", nil)
         let image = try await snapshot(window, maxWidth: 2200)
         await event?("截取画面", nil)
+        try Task.checkCancellation()
         var box: CGRect?
-        let text: String
-        if mask == .automatic {
-            text = try subtitle(image, web: web, title: target.title) { box = $0 }
-        } else {
-            if case .fixed(let selection) = mask { box = selection }
+        var text: String?
+        switch mask {
+        case .off: break
+        case .fixed(let selection): box = selection
+        case .automatic:
+            if let maskHint {
+                box = try? SubtitleMask.track(in: image, near: maskHint, web: web, title: target.title)
+            }
+            if box == nil {
+                try Task.checkCancellation()
+                text = try subtitle(image, web: web, title: target.title) { box = $0 }
+            }
+        }
+        // A blank frame leaves the last automatic tile to expire on its original deadline.
+        // An English-only result clears it immediately so a relocated line stays readable.
+        let blank = mask == .automatic && box == nil && text == ""
+        if mask != .off, !blank, let showMask {
+            let tile = box.flatMap { SubtitleMask.mosaic(image, box: $0) }
+            await showMask(tile, box, window.frame)
+        }
+        // A follow session still needs accurate English, but the overlay can already be visible.
+        if readText && text == nil {
+            try Task.checkCancellation()
             text = try subtitle(image, web: web, title: target.title)
         }
         await event?("OCR 与字幕合并", nil)
-        return Capture(id: window.windowID, text: text, frame: window.frame, maskBox: box,
-                       tile: box.flatMap { SubtitleMask.mosaic(image, box: $0) }, preview: preview ? image : nil)
+        return Capture(id: window.windowID, text: text ?? "", preview: preview ? image : nil)
     }
 }
 

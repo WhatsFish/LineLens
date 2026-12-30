@@ -663,8 +663,13 @@ private final class ReadingPanel: StudyPanel {
     func resizeReading(required: CGFloat? = nil, presenting: Bool = false) {
         guard let reading, presenting || reading.isVisible, let screen = reading.screen ?? NSScreen.main else { return }
         let bounds = screen.visibleFrame.insetBy(dx: 10, dy: 10)
-        let height = required.map { Self.readingHeight(required: $0, available: bounds.height) }
-            ?? min(bounds.height, busy ? 154 : 216)
+        let height: CGFloat
+        if line.isEmpty && !readingReady {
+            height = min(bounds.height, ceil(required ?? 110))
+        } else {
+            height = required.map { Self.readingHeight(required: $0, available: bounds.height) }
+                ?? min(bounds.height, busy ? 154 : 216)
+        }
         var frame = reading.frame
         frame.origin.y = max(bounds.minY, min(frame.maxY, bounds.maxY) - height)
         frame.size.height = height

@@ -440,19 +440,19 @@ struct StudyView: View {
                         explanation.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 6).readingBlock()
                     }
                 } else { Spacer(minLength: 0) }
-            } else { Spacer(minLength: 0) }
+            } else if !state.line.isEmpty { Spacer(minLength: 0) }
             readingFooter.padding(.top, state.readingReady ? 10 : 0).readingBlock()
         }
         .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .onPreferenceChange(ReadingSize.self) { height in
-            guard state.readingReady else { return }
+            guard height > 0, state.readingReady || state.line.isEmpty else { return }
             state.resizeReading(required: height + 32)
         }
         .onChange(of: state.readingReady) { _, ready in
             if !ready { state.resizeReading() }
         }
-        .onChange(of: state.busy) { _, _ in
-            if !state.readingReady { state.resizeReading() }
+        .onChange(of: state.busy && !state.line.isEmpty) { _, _ in
+            if !state.readingReady && !state.line.isEmpty { state.resizeReading() }
         }
     }
 
