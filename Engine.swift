@@ -721,7 +721,7 @@ enum Tutor {
     static let base = "http://127.0.0.1:3425/v1"
     static let defaultModel = "copilot/gpt-4.1"
     static func explain(_ line: String, context: String, service: Service, focus: String = "", topic: LearningCard.Topic? = nil, occurrence: Int? = nil, event: @escaping StudyEvent = { _, _ in }) async throws -> String {
-        let key = try Secrets.read(service.account)
+        let key = try await Secrets.read(service.account)
         return try await explainWithKey(line, context: context, service: service, key: key, focus: focus, topic: topic, occurrence: occurrence, event: event)
     }
 

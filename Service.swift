@@ -275,12 +275,25 @@ struct Service: Equatable {
     }
 }
 
-enum Secrets {
+@MainActor enum Secrets {
     private static func query(_ account: String) -> [String:Any] {
         [kSecClass as String:kSecClassGenericPassword, kSecAttrService as String:"studio.linelens.mac.api",
          kSecAttrAccount as String:account]
     }
-    static func read(_ account: String) throws -> String {
+    static func read(_ account: String, interactive: Bool = true) throws -> String {
+        if interactive { return try readItem(account) }
+        // Existing file-based login keychain items ignore LAContext interaction policy.
+        // Scope the legacy flag to one synchronous lookup, serialized with other app reads.
+        var previous = DarwinBoolean(true)
+        guard SecKeychainGetUserInteractionAllowed(&previous) == errSecSuccess,
+              SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else {
+            throw Issue("暂时无法读取钥匙串。")
+        }
+        defer { SecKeychainSetUserInteractionAllowed(previous.boolValue) }
+        return try readItem(account)
+    }
+
+    private static func readItem(_ account: String) throws -> String {
         var search = query(account)
         search[kSecReturnData as String] = true
         var item: CFTypeRef?
