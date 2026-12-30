@@ -104,7 +104,7 @@ struct MaiMemoAPI {
 @MainActor final class MaiMemoSync: ObservableObject {
     private static let account = "maimemo.openapi.v1"
     private let session: URLSession
-    private let readToken: () throws -> String
+    private let readToken: (Bool) throws -> String
     private let storeToken: (String) throws -> Void
     private let book: Notebook
     private let defaults: UserDefaults
@@ -135,11 +135,11 @@ struct MaiMemoAPI {
 
     convenience init(book: Notebook) {
         self.init(book: book, defaults: .standard, session: URLSession(configuration: .ephemeral),
-                  readToken: { try Secrets.read(MaiMemoSync.account) },
+                  readToken: { try Secrets.read(MaiMemoSync.account, interactive: $0) },
                   storeToken: { try Secrets.store($0, account: MaiMemoSync.account) })
     }
     init(book: Notebook, defaults: UserDefaults, session: URLSession,
-         readToken: @escaping () throws -> String, storeToken: @escaping (String) throws -> Void) {
+         readToken: @escaping (Bool) throws -> String, storeToken: @escaping (String) throws -> Void) {
         self.session = session
         self.readToken = readToken
         self.storeToken = storeToken
@@ -233,13 +233,14 @@ struct MaiMemoAPI {
         task?.cancel()
         let wait = max(manual ? 0 : Double(delay), nextRun.timeIntervalSinceNow)
         if manual && wait > 0 { message = "稍后将自动同步…" }
+        let interactive = manual && !launchCheck
         task = Task { [weak self] in
             try? await Task.sleep(for: .seconds(wait))
             guard !Task.isCancelled else { return }
-            await self?.run(checkOnly: checkOnly)
+            await self?.run(checkOnly: checkOnly, interactive: interactive)
         }
     }
-    private func run(checkOnly: Bool) async {
+    private func run(checkOnly: Bool, interactive: Bool) async {
         guard connected, !needsRenewal, !busy else { return }
         busy = true
         rerun = false
@@ -261,7 +262,7 @@ struct MaiMemoAPI {
                 return
             }
             if cachedToken == nil {
-                do { cachedToken = try readToken() }
+                do { cachedToken = try readToken(interactive) }
                 catch {
                     needsUnlock = true
                     message = "钥匙串未授权，点「立即同步」重试。"

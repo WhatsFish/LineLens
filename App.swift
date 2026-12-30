@@ -399,10 +399,6 @@ private final class ReadingPanel: StudyPanel {
         }, 1, &event, nil, nil)
         registerShortcuts()
         show()
-        if !onboarding && !CommandLine.arguments.contains("--check-maimemo") {
-            let active = service
-            Task { _ = try? await active.models(key: Secrets.read(active.account)) }
-        }
         if CommandLine.arguments.contains("--check-access") { Task { await checkAccess() } }
     }
     func applicationWillHide(_ notification: Notification) { PronunciationPlayer.shared.stop() }

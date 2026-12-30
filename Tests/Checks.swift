@@ -742,7 +742,7 @@ extension Checks {
         var credential = ""
         var reads = 0
         let sync = MaiMemoSync(book: book, defaults: defaults, session: URLSession(configuration: config),
-                               readToken: { reads += 1; return credential }, storeToken: { credential = $0 })
+                               readToken: { _ in reads += 1; return credential }, storeToken: { credential = $0 })
         let records = "study/query_study_records"
         MemoProtocol.replies = [
             (records, 401, "{}"),
@@ -777,15 +777,25 @@ extension Checks {
         let backup = try book.backup()
         precondition(!String(decoding: backup, as: UTF8.self).contains("test-only"))
         sync.setAutomatic(false)
+        var modes: [Bool] = []
         let renewed = MaiMemoSync(book: book, defaults: defaults, session: URLSession(configuration: config),
-                                  readToken: { credential }, storeToken: { credential = $0 })
+                                  readToken: { interactive in
+                                      modes.append(interactive)
+                                      guard interactive else { throw Issue("locked") }
+                                      return credential
+                                  }, storeToken: { credential = $0 })
         MemoProtocol.replies = [("vocabulary/query", 401, "{}")]
         renewed.setAutomatic(true)
+        let unlockDeadline = ContinuousClock.now + .seconds(4)
+        while modes.isEmpty && ContinuousClock.now < unlockDeadline { try await Task.sleep(for: .milliseconds(20)) }
+        precondition(modes == [false] && renewed.message.contains("立即同步"))
+        precondition(!renewed.needsRenewal && renewed.automatic && MemoProtocol.replies.count == 1)
         renewed.syncNow(checkOnly: true)
         let expiryDeadline = ContinuousClock.now + .seconds(3)
         while !renewed.needsRenewal && ContinuousClock.now < expiryDeadline {
             try await Task.sleep(for: .milliseconds(20))
         }
+        precondition(modes == [false, true])
         precondition(renewed.needsRenewal && renewed.automatic && book.data.imported == ["audit"])
         MemoProtocol.expectedToken = "replacement"
         MemoProtocol.replies = [(records, 401, "{}"), (records, 200, #"{"count":1}"#)]
