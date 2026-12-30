@@ -2,11 +2,11 @@
 <h1 align="center">LineLens · 台词精读</h1>
 <p align="center">看英文视频时，暂停一下，弄懂刚才那句话。</p>
 <p align="center">LineLens 在本机识别视频窗口里的英文字幕，结合台词讲解生词和习语。错过一句？从跟看历史里点回来。</p>
-<p align="center"><a href="https://github.com/WhatsFish/LineLens/releases/download/stable-0.8.3/LineLens-0.8.3-arm64.dmg">下载 macOS 版</a> · <a href="https://github.com/WhatsFish/LineLens/releases/download/stable-0.8.0/LineLens-0.8.0-preview-win-x64.zip">下载 Windows 预览版 ZIP</a> · <a href="https://whatsfish.github.io/LineLens/">官网</a> · <a href="https://github.com/WhatsFish/LineLens/issues/new/choose">反馈问题</a></p>
+<p align="center"><a href="https://github.com/WhatsFish/LineLens/releases/download/stable-0.8.4/LineLens-0.8.4-arm64.dmg">下载 macOS 版</a> · <a href="https://github.com/WhatsFish/LineLens/releases/download/stable-0.8.0/LineLens-0.8.0-preview-win-x64.zip">下载 Windows 预览版 ZIP</a> · <a href="https://whatsfish.github.io/LineLens/">官网</a> · <a href="https://github.com/WhatsFish/LineLens/issues/new/choose">反馈问题</a></p>
 
 | 平台 | 当前进展 | 运行环境 |
 | --- | --- | --- |
-| **macOS** | [0.8.3 正式版](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.8.3)，应用和 DMG 均已通过 Apple 公证 | Apple 芯片 · macOS 14+ |
+| **macOS** | [0.8.4 正式版](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.8.4)，应用和 DMG 均已通过 Apple 公证 | Apple 芯片 · macOS 14+ |
 | **Windows** | [0.8.0 预览版 ZIP 与发布说明](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.8.0)，支持精读、跟看和[本地单词本](windows/README.md#单词本与墨墨) | Windows 11 22H2+ · x64 · 自带 .NET 10 和离线 OCR |
 
 ## 每个词都认识，整句却没看懂？
@@ -32,7 +32,7 @@
 
 ### macOS 正式版
 
-1. [下载 0.8.3 DMG](https://github.com/WhatsFish/LineLens/releases/download/stable-0.8.3/LineLens-0.8.3-arm64.dmg)，打开后把 LineLens 拖到「应用程序」。也可以[从源码构建](#从源码构建)。
+1. [下载 0.8.4 DMG](https://github.com/WhatsFish/LineLens/releases/download/stable-0.8.4/LineLens-0.8.4-arm64.dmg)，打开后把 LineLens 拖到「应用程序」。也可以[从源码构建](#从源码构建)。
 2. 按 `⌘,` 打开设置，连好模型后点「试一句」，再点精读按钮体验讲解。
 3. 要从视频取句，请在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」中允许 LineLens 访问屏幕，按系统提示重新打开应用。
 
@@ -44,7 +44,7 @@
 
 ### 连接模型
 
-Mac 0.8.3 首次打开可体验离线精读，译文和讲解逐步显示，点词即可直接查义。已有用户可从「LineLens → 入门体验…」进入。打开「设置 → 模型与连接」，点服务行切换，点右侧图标编辑或测试。绿点表示模型列表中有当前模型，勾选表示正在使用。
+Mac 0.8.4 首次打开可体验离线精读，译文和讲解逐步显示，点词即可直接查义。已有用户可从「LineLens → 入门体验…」进入。打开「设置 → 模型与连接」，点服务行切换，点右侧图标编辑或测试。绿点表示模型列表中有当前模型，勾选表示正在使用。
 
 macOS 和 Windows 从 0.8.0 起均提供模型预设（Beta），包括 DeepSeek、通义千问（百炼北京）、Kimi（国内）、小米 MiMo 和 OpenAI。选择服务并粘贴自己的 API Key，使用预填模型或手动选择账号可用的模型。Mac 首次配置时点「验证并开始」。Windows 需在设置中核对接收方、允许发送文字并保存；可随时取消勾选并保存以撤回。测试和使用可能消耗服务商额度。具体模型的可用性以账号权限和实际测试为准。
 
@@ -54,13 +54,14 @@ Mac 默认请求流式输出，服务支持时会先显示译文或词义。若 
 
 ## 看视频时怎么用
 
-在播放器或浏览器里打开英文字幕，让视频窗口位于前台。以下是 0.8.0 的默认操作。
+在播放器或浏览器里打开英文字幕，让视频窗口位于前台。以下为各平台默认操作。
 
 | 想做什么 | macOS | Windows |
 | --- | --- | --- |
 | 暂停并精读当前台词 | `⌥1` | `Alt+1` |
 | 只查一个生词，了解本句用法 | 点英文原句、短语、搭配或句式标题里的词，也可用「指定查词」 | 浮窗点「…」→「指定查词」，主页直接点「指定查词」 |
 | 开始或停止跟看 | `⌥2` | `Alt+2` |
+| 开关遮中文（实验） | `⌥3` 自动识别，跟看底栏可手动框选 | 暂未提供 |
 | 回看错过的台词 | 点跟看历史中的一句 | 展开「历史」，点选一句 |
 | 返回视频 | `Esc` 收起精读，跟看时只留跟看面板，单独精读时恢复就绪浮窗 | `Esc`，选词菜单打开时先收起菜单 |
 
