@@ -58,7 +58,8 @@ internal static class Program
             return 0;
         }
         if (args.Length == 0) return 0;
-        if (args is not (["--ocr"] or ["--ocr-eval", "create" or "system" or "tiny" or "en" or "small", _, "development" or "holdout"]
+        if (args is not (["--models-ui"] or ["--models-ui", _]
+            or ["--ocr"] or ["--ocr-eval", "create" or "system" or "tiny" or "en" or "small", _, "development" or "holdout"]
             or ["--live"] or ["--live", _] or ["--video"] or ["--browser", "chrome" or "edge"]
             or ["--notebook-ui" or "--watch-ui" or "--controls-ui"] or ["--notebook-ui" or "--watch-ui" or "--controls-ui", _]
             or ["--study"] or ["--study", _] or ["--image" or "--image-prefix", _, _] or ["--magpie"] or ["--discover"]
@@ -75,6 +76,7 @@ internal static class Program
         {
             run = args[0] switch
             {
+                "--models-ui" => ModelSettingsCheck.RunAsync(args.ElementAtOrDefault(1)),
                 "--ocr" => OcrCheck.CheckBundledAsync(),
                 "--ocr-eval" => OcrCheck.RunAsync(args[1], args[2], args[3] == "holdout"),
                 "--video" => VideoCheck.PlayAsync(),

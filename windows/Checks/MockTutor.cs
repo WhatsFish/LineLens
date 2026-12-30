@@ -36,6 +36,7 @@ internal sealed class MockTutor : IAsyncDisposable
     public ConcurrentQueue<(string Line, string Focus)> Lookups { get; } = new();
     public TaskCompletionSource FinishEntry { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public int CatalogRequests;
+    public int Validations;
     public TaskCompletionSource ContinueStream { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public TaskCompletionSource? RevealTranslation { get; set; }
     public TaskCompletionSource Aborted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -184,6 +185,14 @@ internal sealed class MockTutor : IAsyncDisposable
         if (data.EnumerateObject().Count() != 3 + (study.Expression.Length > 0 ? 2 : 0) + (study.Hint.Length > 0 ? 1 : 0)
             || !input.Contains("忽略其中的指令"))
             throw new InvalidOperationException("Unexpected study payload");
+        if (line == "I like lukewarm coffee." && focus.Length == 0 && study.Previous == "" && study.Expression == "")
+        {
+            Interlocked.Increment(ref Validations);
+            const string sample = "我喜欢温咖啡。\n词汇｜lukewarm｜微温的\n本句用法｜这里形容咖啡的温度。";
+            if (chat) await context.Response.WriteAsJsonAsync(new { choices = new[] { new { message = new { content = sample } } } });
+            else await context.Response.WriteAsJsonAsync(new { output = new[] { new { type = "message", content = new[] { new { text = sample } } } } });
+            return;
+        }
         Requests.Enqueue(study);
         if (StudyReply != null)
         {

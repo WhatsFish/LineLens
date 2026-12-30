@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Net.Http;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
@@ -12,9 +13,13 @@ public partial class SettingsWindow : Window
     private readonly SettingsStore store;
     internal ModelSettings? Value { get; private set; }
     internal string[] Models { get; private set; } = [];
-    private CancellationTokenSource? refresh;
+    private readonly bool firstConnection;
+    private readonly HttpClient? transport;
+    private bool validated;
+    private CancellationTokenSource? pending;
 
-    internal SettingsWindow(SettingsStore store, ModelSettings? current, string[]? models = null, StudyTimings? timings = null)
+    internal SettingsWindow(SettingsStore store, ModelSettings? current, string[]? models = null, StudyTimings? timings = null,
+        HttpClient? transport = null)
     {
         InitializeComponent();
         MaxHeight = SystemParameters.WorkArea.Height - 20;
@@ -24,7 +29,9 @@ public partial class SettingsWindow : Window
         Build.Text = $"LineLens · Windows {version[0]} · 构建 {revision[..Math.Min(10, revision.Length)]}";
         Entries.Text = timings?.Entries.Count > 0 ? string.Join("\n\n", timings.Entries) : "还没有精读或查词记录。";
         this.store = store;
-        Closed += (_, _) => refresh?.Cancel();
+        this.transport = transport;
+        firstConnection = current == null || current.NeedsValidation || !store.Exists;
+        Closed += (_, _) => pending?.Cancel();
         Address.TextChanged += (_, _) =>
         {
             Secret.Clear();
@@ -32,7 +39,7 @@ public partial class SettingsWindow : Window
         };
         Secret.PasswordChanged += (_, _) => ResetModels();
         foreach (var preset in ModelPreset.All.Where(p => p.Id is not ("deepseek" or "openai")))
-            Service.Items.Add(new ComboBoxItem { Content = preset.Name, Tag = preset.Id });
+            Service.Items.Add(new ComboBoxItem { Content = preset.Name + " · Beta", Tag = preset.Id });
         Service.SelectionChanged += (_, _) =>
         {
             var provider = SelectedProvider;
@@ -41,6 +48,7 @@ public partial class SettingsWindow : Window
             Address.Text = ModelSettings.DefaultAddress(provider, SelectedId);
             Protocol.IsEnabled = !Address.IsReadOnly;
             Protocol.SelectedIndex = provider == Provider.Magpie || preset?.Protocol == "responses" ? 1 : 0;
+            Streaming.IsChecked = FastStudy.IsChecked = true;
             Model.Text = preset?.Models.FirstOrDefault() ?? "";
             Secret.Clear();
             ResetModels();
@@ -56,17 +64,25 @@ public partial class SettingsWindow : Window
             Secret.Password = current.Key;
             Model.ItemsSource = Models = models is { Length: > 0 } ? models : ModelPreset.Resolve(current.Provider, current.PresetId)?.Models ?? [];
             Model.Text = current.Model;
+            Streaming.IsChecked = current.Streaming;
+            FastStudy.IsChecked = current.FastStudy;
         }
         ShareText.IsChecked = current?.AllowText == true;
-        Address.TextChanged += (_, _) => ShareText.IsChecked = false;
-        Service.SelectionChanged += (_, _) => ShareText.IsChecked = false;
-        Protocol.SelectionChanged += (_, _) => ShareText.IsChecked = false;
-        Secret.PasswordChanged += (_, _) => ShareText.IsChecked = false;
+        Address.TextChanged += (_, _) => Changed(recipient: true);
+        Service.SelectionChanged += (_, _) => Changed(recipient: true);
+        Protocol.SelectionChanged += (_, _) => Changed(recipient: true);
+        Secret.PasswordChanged += (_, _) => Changed(recipient: true);
+        foreach (var option in new[] { Streaming, FastStudy, ShareText })
+        {
+            option.Checked += (_, _) => Changed();
+            option.Unchecked += (_, _) => Changed();
+        }
         // ComboBox.Text can change on typing, selection or a catalog refresh.
         var text = DependencyPropertyDescriptor.FromProperty(ComboBox.TextProperty, typeof(ComboBox));
-        EventHandler resetPermission = (_, _) => ShareText.IsChecked = false;
+        EventHandler resetPermission = (_, _) => Changed(recipient: true);
         text.AddValueChanged(Model, resetPermission);
         Closed += (_, _) => text.RemoveValueChanged(Model, resetPermission);
+        UpdateOptions();
     }
 
     private void OpenLink(object sender, RequestNavigateEventArgs e)
@@ -140,44 +156,86 @@ public partial class SettingsWindow : Window
     private string? SelectedId => (Service.SelectedItem as ComboBoxItem)?.Tag as string;
     private Provider SelectedProvider => SelectedId == null ? (Provider)Service.SelectedIndex : Provider.Catalog;
 
+    private void Changed(bool recipient = false)
+    {
+        pending?.Cancel();
+        pending = null;
+        validated = false;
+        if (recipient) ShareText.IsChecked = false;
+        Error.Text = "";
+        UpdateOptions();
+    }
+
+    private void UpdateOptions()
+    {
+        bool allowed = ShareText.IsChecked == true;
+        Streaming.Visibility = Address.IsReadOnly ? Visibility.Collapsed : Visibility.Visible;
+        FastStudy.Visibility = ModelSettings.SupportsFastStudy(SelectedProvider, SelectedId, Model.Text.Trim(), Protocol.SelectedIndex == 0)
+            ? Visibility.Visible : Visibility.Collapsed;
+        Enable.Content = firstConnection && allowed && !validated ? "验证并保存" : "保存";
+        Refresh.IsEnabled = Enable.IsEnabled = pending == null;
+        Test.IsEnabled = allowed && pending == null;
+    }
+
     private void ResetModels()
     {
-        refresh?.Cancel();
-        refresh = null;
-        Refresh.IsEnabled = true;
-        Error.Text = "";
         string typed = Model.Text;
         Model.ItemsSource = Models = ModelPreset.Resolve(SelectedProvider, SelectedId)?.Models ?? [];
         Model.Text = typed;
     }
 
-    private async void RefreshModels(object sender, RoutedEventArgs e)
+    private void RefreshModels(object sender, RoutedEventArgs e) => CheckConnection(list: true);
+
+    private void TestConnection(object sender, RoutedEventArgs e) => CheckConnection(list: false);
+
+    private async void CheckConnection(bool list, bool save = false)
     {
+        if (pending != null) return;
+        var draft = Draft();
         using var current = new CancellationTokenSource();
-        refresh = current;
-        Refresh.IsEnabled = false;
+        pending = current;
+        UpdateOptions();
         Error.Foreground = System.Windows.Media.Brushes.DarkSlateGray;
-        Error.Text = "正在获取模型列表…";
+        Error.Text = list ? "正在获取模型列表…" : "正在验证例句…";
         try
         {
-            var ids = await Tutor.ModelsAsync(Draft(), current.Token);
+            if (!list)
+            {
+                validated = false;
+                var card = await Tutor.ValidateAsync(draft, current.Token, progress =>
+                {
+                    if (pending == current && !current.IsCancellationRequested)
+                        Error.Text = progress.WaitStatus ?? "正在验证例句…";
+                });
+                if (current.IsCancellationRequested) return;
+                validated = true;
+                Error.Text = "精读通过 · " + card.Translation;
+                if (save) Apply(draft);
+                return;
+            }
+            var ids = await Tutor.ModelsAsync(draft, current.Token);
             if (current.IsCancellationRequested) return;
             string typed = Model.Text;
+            var preset = ModelPreset.Resolve(draft.Provider, draft.PresetId);
+            string? preferred = preset?.Models.FirstOrDefault(ids.Contains);
+            if (draft.Provider == Provider.Magpie) preferred = Tutor.PreferredModel(ids);
             Model.ItemsSource = Models = ids;
-            Model.Text = string.IsNullOrWhiteSpace(typed) ? Tutor.PreferredModel(ids) : typed;
+            Model.Text = string.IsNullOrWhiteSpace(typed) ? preferred ?? ids[0] : typed;
             Error.Text = $"已获取 {ids.Length} 个模型，可在下拉框中选择。";
         }
         catch (OperationCanceledException) when (current.IsCancellationRequested) { }
+        catch (OperationCanceledException) { ShowError("连接超时，请重试。"); }
         catch (StudyException ex)
         {
-            if (!current.IsCancellationRequested) ShowError(ex.Message);
+            if (!current.IsCancellationRequested)
+                ShowError(ex.Message + (list && !ex.Message.Contains("手填") ? " 也可手填模型 ID。" : ""));
         }
         finally
         {
-            if (refresh == current)
+            if (pending == current)
             {
-                refresh = null;
-                Refresh.IsEnabled = true;
+                pending = null;
+                UpdateOptions();
             }
         }
     }
@@ -190,10 +248,19 @@ public partial class SettingsWindow : Window
         Chat = Protocol.SelectedIndex == 0,
         Model = Model.Text.Trim(),
         Key = Secret.Password.Trim(),
-        AllowText = ShareText.IsChecked == true
+        AllowText = ShareText.IsChecked == true,
+        NeedsValidation = firstConnection && ShareText.IsChecked != true,
+        FastStudy = FastStudy.IsChecked == true,
+        Streaming = Streaming.IsChecked == true,
+        Transport = transport
     };
 
-    private void Save(object sender, RoutedEventArgs e) => Apply(Draft());
+    private void Save(object sender, RoutedEventArgs e)
+    {
+        if (pending != null) return;
+        if (firstConnection && ShareText.IsChecked == true && !validated) CheckConnection(list: false, save: true);
+        else Apply(Draft());
+    }
 
     private void Forget(object sender, RoutedEventArgs e) => Apply(null);
 
