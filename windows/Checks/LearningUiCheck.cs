@@ -477,6 +477,7 @@ internal static class LearningUiCheck
         learning.Observe(new Caption("Queued only.", DateTimeOffset.Now));
         Click(window.Settings);
         var page = window.Preferences!;
+        if (page.Rows.Items.Count > 0) Click(ConnectionButton(page, 0, true));
         page.Service.SelectedIndex = (int)Provider.Custom;
         page.Address.Text = mock.Address;
         page.Model.Text = "local-mock";

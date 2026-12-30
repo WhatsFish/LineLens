@@ -8,7 +8,8 @@ namespace LineLens;
 // These numeric IDs are persisted in the encrypted settings file.
 internal enum Provider { OpenAI = 0, DeepSeek = 1, Custom = 2, Magpie = 3, Catalog = 4 }
 
-internal sealed record ModelPreset(string Id, string Name, string Address, string Protocol, bool Local, string[] Models)
+internal sealed record ModelPreset(string Id, string Name, string Address, string Protocol, bool Local, string[] Models,
+    Uri? Dashboard, string? Hint)
 {
     public static IReadOnlyList<ModelPreset> All { get; } = Load();
 
@@ -52,6 +53,9 @@ internal sealed class ModelSettings
     public bool NeedsValidation { get; init; }
     internal HttpClient? Transport { get; init; }
     internal bool IsKimi => Provider == Provider.Catalog && PresetId == "moonshotai-cn";
+    internal string ServiceId => ModelPreset.Resolve(Provider, PresetId)?.Id ??
+        (Provider == Provider.Magpie ? "magpie" : "custom");
+    internal string ConnectionId => Provider == Provider.Custom ? ModelsEndpoint().AbsoluteUri : ServiceId;
     public static bool SupportsFastStudy(Provider provider, string? presetId, string model, bool chat) =>
         chat ? provider == Provider.Catalog && presetId == "moonshotai-cn" && model == "kimi-k3.2-flash"
             : provider == Provider.Magpie && model == "copilot/gpt-6.1-terra";
@@ -100,6 +104,24 @@ internal sealed class ModelSettings
     }
 }
 
+internal sealed record Connections(ModelSettings[] Profiles, string? Selected)
+{
+    internal ModelSettings? Active => Profiles.FirstOrDefault(p => p.ConnectionId == Selected);
+
+    internal Connections Replace(ModelSettings? previous, ModelSettings? next)
+    {
+        var remaining = Profiles.Where(p => p != previous).ToList();
+        if (next == null)
+            return new([.. remaining], previous == Active ? null : Selected);
+        next.Endpoint();
+        if (remaining.Any(p => p.ConnectionId == next.ConnectionId))
+            throw new StudyException("这个服务已添加，请在列表中编辑。");
+        if (previous == null) remaining.Add(next);
+        else remaining.Insert(Array.IndexOf(Profiles, previous), next);
+        return new([.. remaining], next.ConnectionId);
+    }
+}
+
 internal sealed class SettingsStore(string path)
 {
     public bool Exists => File.Exists(path);
@@ -107,18 +129,36 @@ internal sealed class SettingsStore(string path)
     public static SettingsStore ForUser() => new(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LineLens", "model.dat"));
 
-    public ModelSettings? Load()
+    public ModelSettings? Load() => Read().Active;
+
+    public Connections Read()
     {
-        if (!File.Exists(path)) return null;
+        if (!File.Exists(path)) return new([], null);
         try
         {
             var data = ProtectedData.Unprotect(File.ReadAllBytes(path), null, DataProtectionScope.CurrentUser);
             try
             {
-                var settings = JsonSerializer.Deserialize<ModelSettings>(data)
-                    ?? throw new StudyException("模型设置为空，请重新配置。");
-                settings.Endpoint();
-                return settings;
+                using var document = JsonDocument.Parse(data);
+                var root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Object) throw new JsonException();
+                if (!root.TryGetProperty(nameof(Connections.Profiles), out _))
+                {
+                    var legacy = root.Deserialize<ModelSettings>() ?? throw new JsonException();
+                    legacy.Endpoint();
+                    return new([legacy], legacy.ConnectionId);
+                }
+                var saved = root.Deserialize<Connections>() ?? throw new JsonException();
+                if (saved.Profiles == null) throw new JsonException();
+                var ids = new HashSet<string>();
+                foreach (var profile in saved.Profiles)
+                {
+                    if (profile == null) throw new JsonException();
+                    profile.Endpoint();
+                    if (!ids.Add(profile.ConnectionId)) throw new JsonException();
+                }
+                if (saved.Selected != null && !ids.Contains(saved.Selected)) throw new JsonException();
+                return saved;
             }
             finally { CryptographicOperations.ZeroMemory(data); }
         }
@@ -128,16 +168,19 @@ internal sealed class SettingsStore(string path)
         }
     }
 
-    public void Save(ModelSettings? settings)
+    public void Save(ModelSettings? settings) =>
+        Write(settings == null ? new([], null) : new([settings], settings.ConnectionId));
+
+    public void Write(Connections settings)
     {
         try
         {
-            if (settings == null)
+            if (settings.Profiles.Length == 0)
             {
                 File.Delete(path);
                 return;
             }
-            settings.Endpoint();
+            foreach (var profile in settings.Profiles) profile.Endpoint();
             var data = JsonSerializer.SerializeToUtf8Bytes(settings);
             try
             {
@@ -146,7 +189,11 @@ internal sealed class SettingsStore(string path)
                 var temp = path + "." + Guid.NewGuid().ToString("N");
                 try
                 {
-                    File.WriteAllBytes(temp, encrypted);
+                    using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    {
+                        file.Write(encrypted);
+                        file.Flush(flushToDisk: true);
+                    }
                     File.Move(temp, path, overwrite: true);
                 }
                 finally { File.Delete(temp); }

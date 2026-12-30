@@ -98,7 +98,11 @@ Windows 的 JSON 备份会保留重复单词的位置。Mac 0.7.5 及未区分�
 
 **DeepSeek（0.8.5 起）**：官方预设的 `deepseek-flash`、`deepseek-v4-pro` 和两个 Flash 旧名在精读、切换重点、查词和首项补问时关闭默认思考，继续流式接收正文。跟看后台提取、自定义网关和明确的推理模型不变。诊断中「首段推理」不是译文；判断等待时间请看「首段正文」和「首译」。
 
-一次只保存一组配置，含密钥的配置由 Windows DPAPI 按当前用户加密，写入 `%LOCALAPPDATA%\LineLens\model.dat`，在「模型设置」中可清除。清除后本次运行仅本地识别，下次启动会重新发现 Magpie。更换服务或编辑地址会清空密钥输入框。模型就绪后，主动精读或查词会把原句、选词、提示和模型 ID 发给所选服务；从跟看点读或在同一跟看窗口按精读热键时还会附带前文。不会发送窗口标题、时间或截图。若想先确认 OCR 文字，请先用「识别字幕」。
+**源码版（0.8.5 之后）**：「模型与连接」可分别保存预设和多个不同基础地址的自定义接口。点行使用该连接，✓ 是当前选择，绿点只表示目录包含这个模型，不保证生成权限。「编辑」可测试、撤回或移除该连接；要保留原地址，请用「添加服务」。更换服务或编辑地址会清空密钥输入框。新连接及未授权配置勾选后须验证，空主页复用验证例句，已有输入不会被替换或自动提交。切换会取消旧精读、清空待提取队列和前文快照；需要时手动重新开启提取。移除当前连接不会改用另一项。
+
+打开设置或重新检测时，匿名并行查询 Magpie、Ollama、LM Studio 的 `127.0.0.1` 预设端口 3425、11434、1234 的 `/v1/models`，每项限时 2 秒，不带密钥或台词，不写入缓存。已授权的内置云端预设会分别用自己的密钥查询目录；自定义地址只在主动操作时访问。可通过云端的「创建密钥」链接进入服务商网站，Kimi 使用 `api.moonshot.cn`。地址和协议在「高级设置」。
+
+配置和密钥由 Windows DPAPI 按当前用户加密，写入 `%LOCALAPPDATA%\LineLens\model.dat`。0.8.5 仍只保存一组；新版读取旧配置时不改写，首次保存或切换时整体替换，旧版不能读取新格式。模型就绪后，主动精读或查词会把原句、选词、提示和模型 ID 发给所选服务；从跟看点读或在同一跟看窗口按精读热键时还会附带前文。不会发送窗口标题、时间或截图。若想先确认 OCR 文字，请先用「识别字幕」。
 
 ## 工作范围
 
@@ -182,7 +186,7 @@ dotnet run --project .\windows\Checks -c Release --no-build -- --browser edge
 
 `--notebook` uses temporary Windows SQLite databases and a v1 interchange fixture. `--notebook-ui` checks streamed stars, local editing, Markdown and cached card layout. `--maimemo` injects an HTTP handler; no account, real token or plan is used. `--watch-ui` injects a shortcut registrar and an owned video window to check conflicts, restart, standby, follow and Escape without global registration. Both UI modes accept an empty screenshot directory. `--home-ready` times a fresh test process through its first sample action after rendering, without model discovery or global shortcuts.
 
-**模型接口离线验收**：`python .\scripts\model_catalog.py` 只检查随包目录。`--models` 使用回环 HTTP 服务，含一次完整 53 秒等待，检查双协议、取消、重试次数和 Kimi 调度。`--models-ui [已有空目录]` 使用临时 DPAPI 配置和模拟 HTTP，不注册热键；提供目录时在最小主窗按 96、120、144 DPI 渲染首次设置。详见[多模型验收表](../design/FEATURE_PARITY.md#多模型-api)。
+**模型接口离线验收**：`python .\scripts\model_catalog.py` 只检查随包目录。`--models` 使用回环 HTTP 服务，含一次完整 53 秒等待，检查双协议、取消、重试次数和 Kimi 调度。`--models-ui [已有空目录]` 使用临时 DPAPI 配置和模拟 HTTP，不注册热键；覆盖迁移写入失败、三路本机探测、同名自定义模型在途切换、首验复用及九类三入口。提供目录时按 96、120、144 DPI 渲染首次设置，并保存连接列表、编辑器和首验卡。「--magpie」也支持 `LINELENS_WPF_CAPTURE=1` 的自制样例离屏识别。详见[多模型验收表](../design/FEATURE_PARITY.md#多模型-api)。
 
 用同一组[15 句固定输入](Checks/StudyEvaluation.cs)与人工编写的分段回答做回环测量，记录放在仓库外：
 

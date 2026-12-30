@@ -14,12 +14,15 @@ internal static class UiCapture
 
     // WGC has no frames on an inactive desktop. Keep the owned sample and real OCR;
     // only substitute the WPF client pixels when explicitly requested by Checks.
-    internal static FollowSession? Sample(SampleWindow video, string folder)
+    internal static FollowSession? Sample(SampleWindow video, string folder) => Sample(() => video, folder);
+
+    internal static FollowSession? Sample(Func<SampleWindow> resolve, string folder)
     {
         if (!Offscreen) return null;
         Console.WriteLine("WPF client rendering and sample OCR (no WGC or system input)");
         return new FollowSession(async (target, token) =>
         {
+            var video = resolve();
             if (target != Program.Target(video)) throw new InvalidOperationException("Unexpected sample window");
             var bitmap = Render((FrameworkElement)video.Content, video.Background);
             int w = bitmap.PixelWidth, h = bitmap.PixelHeight;

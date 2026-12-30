@@ -24,6 +24,15 @@ internal sealed class StudySession(string source, string previous, ModelSettings
     public bool ParentPending => beforeLookup?.Retry == true;
     public WordLookup.Target? Selection => Request.WordIndex is int index ? new(Request.Word, index) : null;
 
+    public static StudySession FromValidation(ModelSettings settings, StudyCard card)
+    {
+        var session = new StudySession(Tutor.Sample, "", settings)
+            { Card = card, sentence = card, sentenceComplete = true };
+        if (card.Selected is { } topic)
+            session.details[session.Key(topic.Kind, topic.Expression, null)] = card;
+        return session;
+    }
+
     private (string, string, int?) Key(string kind, string expression, int? index)
     {
         if (kind == "词汇" && index == null)

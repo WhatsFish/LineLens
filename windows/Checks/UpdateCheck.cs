@@ -167,7 +167,9 @@ internal sealed class UpdateCheck : HttpMessageHandler
         Require(handler.requests == 1 && main.OwnedWindows.Count == 0, "Startup interrupted user");
         Click(main.Settings);
         var dialog = main.Preferences!;
-        await Until(() => dialog.Install.IsVisible && dialog.SettingsScroll.VerticalOffset > 0, "update entry");
+        await Until(() => dialog.Install.IsVisible && dialog.Install.ActualHeight > 0 &&
+            dialog.Install.TranslatePoint(new System.Windows.Point(0, dialog.Install.ActualHeight), dialog.SettingsScroll).Y
+                <= dialog.SettingsScroll.ViewportHeight, "update entry");
         handler.mode = "hold";
         Click(dialog.Install);
         Require(main.SettingsActivity.Text.Contains("下载"), "No download status");

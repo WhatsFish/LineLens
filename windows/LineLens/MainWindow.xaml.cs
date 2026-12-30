@@ -29,6 +29,7 @@ public partial class MainWindow : Window
     private CancellationTokenSource? discovery;
     private string[] models = [];
     internal SettingsPage? Preferences => SettingsHost.Content as SettingsPage;
+    internal System.Net.Http.HttpClient? SettingsTransport { get; init; }
     private bool Configuring => Preferences != null;
     private UIElement? settingsOrigin;
     private double readingOffset;
@@ -153,7 +154,7 @@ public partial class MainWindow : Window
         try
         {
             settings = store.Load();
-            if (settings == null && magpieAddress != null)
+            if (!store.Exists && magpieAddress != null)
             {
                 async void DiscoverOnce(object sender, RoutedEventArgs e)
                 {
@@ -258,7 +259,7 @@ public partial class MainWindow : Window
         ModelName.Text = "正在连接 Magpie…";
         try
         {
-            var ids = await Tutor.ModelsAsync(ModelSettings.Magpie(address: address), current.Token);
+            var ids = await Tutor.ModelsAsync(ModelSettings.Magpie(address: address), current.Token, 2);
             if (current.IsCancellationRequested) return;
             models = ids;
             settings = ModelSettings.Magpie(Tutor.PreferredModel(ids), address);
@@ -400,7 +401,7 @@ public partial class MainWindow : Window
         if (Configuring) return;
         settingsOrigin = sender as UIElement;
         readingOffset = Page.VerticalOffset;
-        var page = new SettingsPage(store, settings, models, Timings);
+        var page = new SettingsPage(store, settings, models, Timings, SettingsTransport);
         page.ApplyTheme(Answer.DarkTheme);
         page.Resources[typeof(Button)] = Resources[typeof(Button)];
         page.Saved += () => LeaveSettings(true);
@@ -436,7 +437,14 @@ public partial class MainWindow : Window
             settings = page.Value;
             ClearContext();
             UpdateModel();
-            Notice(settings == null ? "已清除设置，仅本地识别。" : !settings.AllowText ? "已保存，仅本地识别。"
+            if (settings is { AllowText: true } && page.FirstLesson is { } lesson && Result.Text.Length == 0)
+            {
+                SetLine(Tutor.Sample);
+                studySession = StudySession.FromValidation(settings, lesson);
+                DisplayCard();
+                Notice("已启用模型。", showOnHome: false);
+            }
+            else Notice(settings == null ? "未选择模型，仅本地识别。" : !settings.AllowText ? "已保存，仅本地识别。"
                 : Follow.Live ? "已保存。在跟看浮窗打开「AI 提取」即可从当前句开始。" : "已启用模型。");
         }
         UpdateLayout();
@@ -680,7 +688,7 @@ public partial class MainWindow : Window
 
     private void SetBusy(bool busy)
     {
-        SourceButton.IsEnabled = Sample.IsEnabled = Settings.IsEnabled = ModelButton.IsEnabled = !busy;
+        SourceButton.IsEnabled = Sample.IsEnabled = !busy;
         Capture.IsEnabled = !busy && selected != null;
         Result.IsReadOnly = busy;
         ContextActions.IsEnabled = !busy;

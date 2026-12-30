@@ -67,11 +67,12 @@ internal static class Tutor
         MaxResponseContentBufferSize = 2 * 1024 * 1024
     };
 
-    public static async Task<string[]> ModelsAsync(ModelSettings settings, CancellationToken cancellation)
+    public static async Task<string[]> ModelsAsync(ModelSettings settings, CancellationToken cancellation, int timeoutSeconds = 8)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, settings.ModelsEndpoint());
+        request.Headers.CacheControl = new() { NoCache = true, NoStore = true };
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        timeout.CancelAfter(TimeSpan.FromSeconds(8));
+        timeout.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
         try
         {
             using var response = await SendAsync(settings, request, timeout.Token);

@@ -96,13 +96,219 @@ internal static class ModelSettingsCheck
             await CheckDeepSeekPreview(mock);
             await CheckProfiles(store, path);
             await CheckKimiContention();
+            await CheckConnections(store, path, folder.FullName, directory);
+            await CheckSwitch(store, folder.FullName, directory);
         }
-        finally
+            finally
+            {
+                store.Save(null);
+                folder.Delete(true);
+            }
+        }
+
+        private sealed class CatalogApi(string key) : HttpMessageHandler
         {
-            store.Save(null);
-            folder.Delete(true);
+            public bool Offline = true;
+            public List<string> Routes { get; } = [];
+
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+            {
+                var uri = request.RequestUri!;
+                Routes.Add(uri.AbsoluteUri);
+                Require(request.Method == HttpMethod.Get && request.Content == null &&
+                    request.Headers.CacheControl is { NoCache: true, NoStore: true }, "Discovery must only read uncached catalogs");
+                string model;
+                if (uri.AbsoluteUri == "https://api.moonshot.cn/v1/models")
+                {
+                    Require(request.Headers.Authorization?.Parameter == key, "Wrong Kimi credential");
+                    model = "kimi-k3.2-flash";
+                }
+                else
+                {
+                    Require(uri.Host == "127.0.0.1" && uri.AbsolutePath == "/v1/models" && request.Headers.Authorization == null,
+                        "Unexpected local address or key");
+                    if (Offline)
+                    {
+                        if (uri.Port == 3425) throw new HttpRequestException();
+                        if (uri.Port == 11434) return new(HttpStatusCode.OK) { Content = new StringContent("""{"data":[]}""") };
+                        await Task.Delay(Timeout.Infinite, token);
+                    }
+                    model = uri.Port switch { 3425 => "English", 11434 => "ollama-text", 1234 => "studio-text",
+                        _ => throw new InvalidOperationException("Unexpected discovery port") };
+                }
+                return new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new { data = new[] { new { id = model } } })) };
+            }
         }
-    }
+
+        private static async Task CheckConnections(SettingsStore store, string path, string folder, string? directory)
+        {
+            var key = Guid.NewGuid().ToString("N");
+            var kimi = new ModelSettings { Provider = Provider.Catalog, PresetId = "moonshotai-cn", Model = "kimi-k3.2-flash",
+                Address = "https://api.moonshot.cn/v1", Chat = true, Key = key, AllowText = true };
+            foreach (bool allowed in new[] { false, true })
+            {
+                var legacy = new { Provider = 3, Model = "English", Address = ModelSettings.MagpieAddress,
+                    Key = Guid.NewGuid().ToString("N"), Chat = false, AllowText = allowed, Streaming = false };
+                var bytes = ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(legacy), null, DataProtectionScope.CurrentUser);
+                File.WriteAllBytes(path, bytes);
+                var next = store.Read().Replace(null, kimi);
+                using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    try { store.Write(next); throw new InvalidOperationException("Replaced a locked profile"); }
+                    catch (StudyException) { }
+                }
+                var restart = new SettingsStore(path);
+                Require(File.ReadAllBytes(path).SequenceEqual(bytes) && restart.Load() is
+                    { Provider: Provider.Magpie, Chat: false, Model: "English", Streaming: false } restored &&
+                    restored.AllowText == allowed && restored.Key == legacy.Key, "Interrupted migration lost the original profile");
+                restart.Write(next);
+                Require(store.Read().Profiles.Length == 2 && store.Read().Profiles[0].AllowText == allowed &&
+                    store.Load()?.Key == key && File.ReadAllBytes(path).AsSpan().IndexOf(Encoding.UTF8.GetBytes(key)) < 0,
+                    "Migration lost consent or exposed a key");
+            }
+            var saved = store.Read();
+            ModelSettings Custom(string host) => new() { Provider = Provider.Custom, Address = $"https://{host}.example.invalid/v1",
+                Model = "fixture-text", Key = Guid.NewGuid().ToString("N"), Chat = true, AllowText = host == "a" };
+            store.Write(new([saved.Profiles[1], saved.Profiles[0], Custom("a"), Custom("b")], "magpie"));
+            var api = new CatalogApi(key);
+            using var client = new HttpClient(api);
+            var main = new MainWindow(store, null, dataFolder: folder)
+                { Width = 492, Height = 610, ShowActivated = false, ShowInTaskbar = false, Opacity = 0, SettingsTransport = client };
+            main.Show();
+            try
+            {
+                await main.Book.InitializeAsync();
+                Click(main.Settings);
+                var page = main.Preferences!;
+                await Until(() => page.DiscoveryStatus.Text.StartsWith("未检测"), "offline, empty and slow local catalogs");
+                Require(api.Routes.Count == 4 && api.Routes.Distinct().Count() == 4, "Unexpected discovery fan-out");
+                api.Offline = false;
+                Click(page.Detect);
+                await Until(() => page.DiscoveryStatus.Text.Contains("LM Studio"), "local recheck");
+                Require(api.Routes.Count == 8 && page.DiscoveryStatus.Text.Contains("Ollama"), "Catalog was cached");
+                async Task Shot(string name, int dpi)
+                {
+                    main.ApplyTheme(dpi == 144);
+                    VisualTreeHelper.SetRootDpi(main, new DpiScale(dpi / 96d, dpi / 96d));
+                    main.InvalidateMeasure();
+                    await main.Dispatcher.InvokeAsync(main.UpdateLayout, DispatcherPriority.ApplicationIdle);
+                    Require(page.SettingsScroll.ScrollableWidth == 0, "Connection page overflow");
+                    if (directory != null)
+                        UiCapture.Save(UiCapture.Render((FrameworkElement)main.Content, main.Background, dpi), Path.Combine(directory, name + ".png"));
+                }
+                await Shot("connections-narrow", 96);
+                await Shot("connections-dark", 144);
+                main.Width = 580;
+                main.Height = 750;
+                await Shot("connections-default", 96);
+                await Shot("connections-default-dark", 144);
+                Require(LearningUiCheck.Descendants(page.Rows).OfType<TextBlock>().Count(t => t.Text == "已连接") == 2 &&
+                    LearningUiCheck.Descendants(page.Rows).OfType<TextBlock>().Count(t => t.Text == "✓") == 1, "Status and selection conflated");
+                Click(ConnectionButton(page, 0, true));
+                Require(page.Secret.Password == key && page.Dashboard.NavigateUri.Host == "platform.moonshot.cn" &&
+                    page.ProviderHint.Text.Contains("api.moonshot.cn") && !page.Advanced.IsExpanded, "Kimi editor or key entry");
+                await Shot("connection-editor", 144);
+                Click(page.BackToList);
+                Click(page.AddService);
+                Require(page.Secret.Password == "" && page.ShareText.IsChecked == false, "New connection inherited credentials");
+                foreach (var id in new[] { "ollama", "lm-studio" })
+                {
+                    page.Service.SelectedItem = page.Service.Items.OfType<ComboBoxItem>().Single(i => i.Tag as string == id);
+                    Require(page.Model.Text == (id == "ollama" ? "ollama-text" : "studio-text"), "Local model not selectable");
+                }
+                page.Model.Text = "manual";
+                Click(page.Detect);
+                await Until(() => api.Routes.Count >= 11 && page.DiscoveryStatus.Text.Contains("LM Studio"), "manual recheck");
+                Require(page.Model.Text == "manual" && store.Load()?.Model == "English", "Detection overwrote a draft or active service");
+                Click(main.ReturnToStudy);
+                Click(page.Discard);
+                var all = store.Read();
+                store.Write(all.Replace(all.Profiles[0], null));
+                Require(store.Read().Profiles.Length == 3 && store.Load()?.Model == "English", "Removing inactive profile changed selection");
+                var remaining = store.Read();
+                store.Write(remaining.Replace(remaining.Active, null));
+                Require(store.Read().Profiles.Length == 2 && store.Load() == null, "Removal silently activated another service");
+                Console.WriteLine("PASS interrupted DPAPI migration with/without consent, local offline/empty/timeout/recheck, Kimi and Magpie status, add/edit/remove");
+            }
+            finally { main.Close(); }
+        }
+
+        private static async Task CheckSwitch(SettingsStore store, string folder, string? directory)
+        {
+            await using var a = new MockTutor();
+            await using var b = new MockTutor();
+            await a.StartAsync();
+            await b.StartAsync();
+            store.Save(null);
+            var main = new MainWindow(store, null, dataFolder: folder) { ShowActivated = false, ShowInTaskbar = false, Opacity = 0 };
+            var late = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            main.Show();
+            try
+            {
+                await main.Book.InitializeAsync();
+                await Configure(main, a);
+                Require(a.Validations == 1 && main.Result.Text == Tutor.Sample && main.Answer.Translation.Text == "我喜欢温咖啡。",
+                    "First validation did not yield one reusable lesson");
+                if (directory != null) await UiCapture.Home(main, directory, "first-lesson");
+                Click(main.Study);
+                await Until(() => main.CopyNotes.IsEnabled, "reuse validated card");
+                Require(a.Validations == 1 && main.Status.Text.Contains("复用"), "Validation was posted twice");
+                main.Result.Text = "Keep my draft.";
+                Click(main.Settings);
+                var page = main.Preferences!;
+                Click(page.AddService);
+                page.Service.SelectedIndex = (int)Provider.Custom;
+                page.Address.Text = b.Address;
+                page.Model.Text = "local-mock";
+                page.Secret.Password = b.Key;
+                Click(page.Enable);
+                Require(store.Read().Profiles.Length == 2 && store.Load() is { AllowText: false, NeedsValidation: true } &&
+                    b.Validations == 0, "Custom B inherited A permission");
+                Click(main.Settings);
+                page = main.Preferences!;
+                Click(ConnectionButton(page, 1, true));
+                Require(page.Secret.Password == b.Key && !page.Test.IsEnabled, "B editor leaked A key or permission");
+                page.ShareText.IsChecked = true;
+                Click(page.Enable);
+                await Until(() => main.Preferences == null, "enable B");
+                Require(b.Validations == 1 && main.Result.Text == "Keep my draft." && b.Requests.IsEmpty, "Draft replaced or sent");
+                void Select(int index, MockTutor expected)
+                {
+                    Click(main.Settings);
+                    Click(ConnectionButton(main.Preferences!, index, false));
+                    Require(store.Load() is { AllowText: true } active && active.Address == expected.Address &&
+                        active.Key == expected.Key && main.Preferences == null, "Switch lost receiver or permission");
+                }
+                Select(0, a);
+                a.StudyReply = (_, _) => late.Task;
+                Click(main.Study);
+                await Until(() => a.Requests.Count == 1, "A in flight");
+                var learning = main.Follow.Learning;
+                learning.Enable(store.Load()!, new Caption("Never forward this.", DateTimeOffset.Now));
+                learning.Observe(new Caption("Queued only.", DateTimeOffset.Now));
+                Require(learning.PendingCount == 2 && learning.Busy, "No queued A extraction");
+                Select(1, b);
+                await learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+                Require(!learning.Enabled && learning.PendingCount == 0 && a.Batches.IsEmpty && b.Batches.IsEmpty &&
+                    b.Requests.IsEmpty && main.Study.IsEnabled, "Switch forwarded a queued line");
+                main.Result.Text = "We chose coffee.";
+                b.StudyReply = (_, _) => Task.FromResult("我们选了咖啡。\n词汇｜coffee｜咖啡\n本句用法｜这里指饮品。");
+                Click(main.Study);
+                await Until(() => main.CopyNotes.IsEnabled, "B answer");
+                late.SetResult("迟到。\n词汇｜draft｜草稿\n本句用法｜指草稿。");
+                await Task.Delay(120);
+                Require(main.Answer.Translation.Text == "我们选了咖啡。" && b.Requests.Single().Previous == "" &&
+                    b.Batches.IsEmpty && a.Batches.IsEmpty, "Late A answer or context reached B");
+                Select(0, a);
+                Require(a.Validations == 1 && b.Validations == 1 && !main.CopyNotes.IsEnabled, "Switch retried validation or reused B answer");
+                a.StudyReply = (_, _) => Task.FromResult("回到原服务。\n词汇｜coffee｜咖啡\n本句用法｜这里指饮品。");
+                Click(main.Study);
+                await Until(() => main.Answer.Translation.Text == "回到原服务。", "A after returning");
+                Require(a.Requests.Count == 2 && b.Requests.Count == 1, "Switch back used the wrong custom endpoint");
+                Console.WriteLine("PASS two same-model custom addresses, independent keys and grants, one sample, draft preserved, A in flight + queued -> B -> A");
+            }
+            finally { late.TrySetResult(""); main.Close(); }
+        }
 
     private sealed class LoopbackChat(MockTutor mock) : DelegatingHandler(
         new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false, UseCookies = false })
@@ -331,7 +537,7 @@ internal static class ModelSettingsCheck
         Console.WriteLine($"PASS simulated Kimi: invalid/empty/revoked batches cost 0 slots; follow 429 -> study -> lookup, cancelled drain; manual pair {timer.ElapsedMilliseconds} ms including shared cooldown");
     }
 
-    private sealed class SampleApi(string address, string model, string key, bool chat, bool fast) : HttpMessageHandler
+    internal sealed class SampleApi(string address, string model, string key, bool chat, bool fast) : HttpMessageHandler
     {
         public List<string> Calls { get; } = [];
         public bool Fast { get; set; } = fast;

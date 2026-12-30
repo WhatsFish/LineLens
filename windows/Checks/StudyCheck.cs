@@ -70,13 +70,17 @@ internal static class StudyCheck
         var folder = Directory.CreateTempSubdirectory("LineLens-Magpie-");
         var path = Path.Combine(folder.FullName, "test.dat");
         var store = new SettingsStore(path);
-        var main = new MainWindow(store, null, mock.Address);
+        var main = new MainWindow(store, null, mock.Address, dataFolder: folder.FullName,
+            follow: UiCapture.Sample(() => Application.Current.Windows.OfType<SampleWindow>().Single(), folder.FullName));
         try
         {
             main.Show();
             await Until(() => main.ModelName.Text.Contains(ModelSettings.DefaultModel), "automatic model");
             Require(mock.CatalogRequests == 1 && !File.Exists(path), "Auto discovery must not change settings.");
             await SetPermission(main, true);
+            Require(main.Result.Text == Tutor.Sample && main.Answer.Translation.Text == "我喜欢温咖啡。" &&
+                mock.Validations == 1, "First lesson was not reused");
+            main.Result.Clear();
             main.ShowStudyShortcut(VideoChord.AlternateStudy);
             main.ShowFollowShortcut(VideoChord.AlternateFollow);
             Require(main.Guide.IsVisible && main.Placeholder.Text.Contains("Ctrl+1") && main.FollowHint.Text == "Ctrl+2" &&
@@ -123,7 +127,7 @@ internal static class StudyCheck
             Click(main.Study);
             await Until(() => Answer(main).Contains("正在模拟"), "first stream delta");
             Require(main.Stop.IsVisible && main.Result.IsReadOnly && !main.Actions.IsVisible &&
-                !main.CopyNotes.IsVisible && !main.ModelButton.IsEnabled && !main.Settings.IsEnabled &&
+                !main.CopyNotes.IsVisible && main.ModelButton.IsEnabled && main.Settings.IsEnabled &&
                 !main.Guide.IsVisible, "Busy home exposes duplicate actions");
             await InspectHome("Busy");
             mock.ContinueStream.TrySetResult();
@@ -355,6 +359,13 @@ internal static class StudyCheck
     internal static Task SetPermission(MainWindow main, bool allowed) =>
         SaveModel(main, dialog => dialog.ShareText.IsChecked = allowed);
 
+    internal static Button ConnectionButton(SettingsPage page, int index, bool edit)
+    {
+        page.UpdateLayout();
+        var row = page.Rows.ItemContainerGenerator.ContainerFromIndex(index);
+        return LearningUiCheck.Descendants(row).OfType<Button>().Single(b => Equals(b.Content, "编辑") == edit);
+    }
+
     internal static Task Configure(MainWindow main, MockTutor mock) => SaveModel(main, dialog =>
     {
         dialog.Service.SelectedIndex = (int)Provider.Custom;
@@ -368,6 +379,7 @@ internal static class StudyCheck
     {
         Click(main.Settings);
         var page = main.Preferences!;
+        if (page.Rows.Items.Count > 0) Click(ConnectionButton(page, 0, true));
         configure(page);
         Click(page.Enable);
         await Until(() => main.Preferences == null || page.Enable.IsEnabled, "save model");
