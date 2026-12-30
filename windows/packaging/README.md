@@ -46,7 +46,9 @@ first ten characters of the source revision (or a module ID for source archives)
 Only use outputs from a successful run. Verification checks the digest, extracts
 into a new path with spaces, and checks the launcher, x64 host and CLR, WPF,
 WinRT, application version, model, dictionary, runtime hashes, dependency files and notices against the expected layout. Run the verifier
-from the matching checkout. A checksum detects corruption, not publisher identity.
+from the matching checkout. Source builds with the shared model catalog must
+include its original `models.dev-LICENSE.txt`. The pinned 0.7.1 preview predates
+the catalog. A checksum detects corruption, not publisher identity.
 
 The CPU DLL imports MSVCP140, MSVCP140_1, VCRUNTIME140 and VCRUNTIME140_1.
 Use the [Microsoft x64 redistributable](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)
@@ -116,7 +118,8 @@ and installed uninstaller signatures. Do not use a real profile for smoke tests.
 ## Optional unsigned MSIX
 
 With Windows SDK `MakeAppx.exe` on PATH or in the default x64 SDK tools directory
-(tested with 10.0.19041.0), build both formats from the same publish:
+(tested with 10.0.19041.0), build both formats from the same publish. The
+`-Msix` flag uses the **developer** manifest, not the reserved Store identity:
 
 ```powershell
 .\windows\packaging\build.ps1 -Msix
@@ -128,10 +131,47 @@ files matched the ZIP. MSIX timestamps can change its digest between builds.
 **This unsigned package is not an installer to distribute.** No signing,
 installation or packaged OCR test is performed.
 
-Before distribution, replace the placeholder identity in `AppxManifest.xml`,
-increment its four-part version and rebuild. For sideloading, `Publisher` must
+For sideloading, `Publisher` in the developer manifest must
 exactly match the subject of a trusted code-signing certificate. [Sign and verify](https://learn.microsoft.com/windows/msix/package/signing-package-overview)
-with SHA-256, then recompute the checksum after signing. For Store distribution,
-use the assigned identity and account for the restricted `runFullTrust` capability.
-Install and launch via Start, confirm package identity, then test sample OCR,
-window capture, settings, upgrade and uninstall on a clean Windows machine.
+with SHA-256, then recompute the checksum after signing.
+
+## Local Microsoft Store candidate
+
+Use the original 0.7.1 Release ZIP and its sidecar, not a rebuilt ZIP, the
+developer MSIX or the standalone setup EXE. The following requires the Windows
+SDK's `MakeAppx.exe` and `MakePri.exe` in the same directory. It does not build
+the app, download dependencies, register, sign or submit anything.
+
+```powershell
+.\windows\packaging\build.ps1 -StoreZip $zip -OutputDirectory $newOutput
+.\windows\packaging\verify.ps1 -Store -Path "$newOutput\LineLens-Store-1.7.1.0-x64.msix"
+```
+
+The Store package has its own [manifest](AppxManifest.Store.xml). Product
+version `0.7.1-preview` and Store version `1.7.1.0` are independent. Keep the
+first field positive and the final field zero; increase the Store version for
+updates. The expected family is `WhatsFish.LineLens_a8q7rksj5cjv2`. The
+entry point is the WPF `app\LineLens.exe` at medium integrity, not a script.
+Only the original application, licenses, visual assets, resource index and
+package metadata are included. The `.sha256` is for local verification only.
+
+Use the [Desktop VCLibs framework](https://learn.microsoft.com/troubleshoot/developer/visualstudio/cpp/libraries/c-runtime-packages-desktop-bridge)
+through the package graph, not a VC installer or copied runtime DLLs.
+`14.0.33728.0` is the tested framework package version, **not** a DLL file
+version. Its four VC libraries are `14.40.33728.0` here. All direct VC imports
+resolved and off-screen OCR worked with those modules in an isolated component
+test. The bundled ONNX Runtime was linked with 14.44. This does not establish
+[toolset support](https://learn.microsoft.com/cpp/porting/binary-compat-2015-2017)
+or prove that a clean Store installation will load the same modules. Resolve
+that compatibility question before submission; do not assume an installed
+system-wide redistributable will fix a packaged dependency.
+
+Before submitting, follow the [Store checklist](https://learn.microsoft.com/windows/apps/publish/store-readiness-checklist).
+Verify Store dependency resolution and activation on a clean test device,
+including first OCR, selected-window capture, hotkeys, tray, local settings,
+notebook persistence, upgrade and removal. Run WACK, keyboard and accessibility
+checks. Explain `runFullTrust` for the desktop WPF process, tray, registered
+hotkeys and user-initiated window capture; no elevation is requested.
+Provide a privacy policy URL, accurate screenshots, listing, age rating and
+reviewer instructions for the local sample without an AI account. The Store
+signs accepted packages. This unsigned candidate is not a sideload installer.

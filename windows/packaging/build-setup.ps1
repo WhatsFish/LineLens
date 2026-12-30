@@ -23,10 +23,7 @@ $compiler = (Get-Item -LiteralPath $Iscc).FullName
 $project = [xml](Get-Content -LiteralPath "$PSScriptRoot\..\LineLens\LineLens.csproj" -Raw)
 $version = $project.Project.PropertyGroup.VersionPrefix
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a numeric application version.' }
-if ((Get-FileHash -LiteralPath $zipFile.FullName).Hash -ne 'ff30de30a5d2a77dde5e1aa0e284e10934f4188f02261cc101a5adc6f078b83e') {
-    throw 'Expected the original Windows 0.7.1 preview ZIP; review the release digest before updating this pin.'
-}
-& "$PSScriptRoot\verify.ps1" -Path $zipFile.FullName
+& "$PSScriptRoot\verify.ps1" -Path $zipFile.FullName -ReleaseZip
 
 function Write-SetupIcon([string]$Path) {
     Add-Type -AssemblyName System.Drawing

@@ -1,6 +1,7 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([switch]$Offline, [switch]$Msix, [string]$OutputDirectory = "$PSScriptRoot\out", [string]$VCRedist)
+param([switch]$Offline, [switch]$Msix, [string]$OutputDirectory = "$PSScriptRoot\out", [string]$VCRedist,
+    [ValidateNotNullOrEmpty()][string]$StoreZip)
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -12,16 +13,61 @@ $out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($
 function Complete-Package($Path) {
     $hash = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
     "$hash  $([IO.Path]::GetFileName($Path))" | Set-Content -LiteralPath "$Path.sha256" -Encoding ASCII
-    & "$PSScriptRoot\verify.ps1" -Path $Path -RequireVCRedist:([bool]$VCRedist)
-    Move-Item -LiteralPath $Path, "$Path.sha256" -Destination $out -Force
+    & "$PSScriptRoot\verify.ps1" -Path $Path -RequireVCRedist:([bool]$VCRedist) -Store:([bool]$StoreZip)
+    Move-Item -LiteralPath $Path, "$Path.sha256" -Destination $out -Force:(!$StoreZip)
 }
 
-if ($Msix) {
+function New-DesktopPackage {
+    . "$PSScriptRoot\msix-assets.ps1"
+    $store = [bool]$StoreZip
+    $manifest = if ($store) { 'AppxManifest.Store.xml' } else { 'AppxManifest.xml' }
+    $name = 'LineLens-win-x64-unsigned.msix'
+    if ($store) {
+        $identity = ([xml](Get-Content -LiteralPath "$PSScriptRoot\$manifest" -Raw -Encoding UTF8)).Package.Identity
+        $name = "LineLens-Store-$($identity.Version)-x64.msix"
+        if ((Test-Path -LiteralPath "$out\$name") -or (Test-Path -LiteralPath "$out\$name.sha256")) {
+            throw 'Choose a fresh output directory for the Store candidate.'
+        }
+    }
+    Remove-Item -LiteralPath "$stage\LineLens.cmd", "$stage\README.txt"
+    Copy-Item -LiteralPath "$PSScriptRoot\$manifest" -Destination "$stage\AppxManifest.xml"
+    Add-Type -AssemblyName System.Drawing
+    $assets = New-Item -ItemType Directory -Path "$work\resources\Assets"
+    $icon = [Drawing.Image]::FromFile("$PSScriptRoot\..\..\Icon.png")
+    try {
+        foreach ($item in (Get-MsixLogos $store).GetEnumerator()) {
+            $logo = [Drawing.Bitmap]::new($icon, $item.Value, $item.Value)
+            try { $logo.Save("$assets\$($item.Key)", [Drawing.Imaging.ImageFormat]::Png) }
+            finally { $logo.Dispose() }
+        }
+    } finally { $icon.Dispose() }
+
+    if ($store) {
+        $makePri = Join-Path (Split-Path -Parent $makeAppx) 'MakePri.exe'
+        $configPath = "$work\pri.xml"
+        & $makePri createconfig /cf $configPath /dq zh-CN /pv 10.0.0 | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'MakePri createconfig failed.' }
+        # Index only the artwork, keeping all scales together in one x64 package.
+        $pri = [xml](Get-Content -LiteralPath $configPath -Raw -Encoding UTF8)
+        [void]$pri.resources.RemoveChild($pri.resources.packaging)
+        $pri.Save($configPath)
+        & $makePri new /pr "$work\resources" /cf $configPath /mn "$stage\AppxManifest.xml" /of "$stage\resources.pri" | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'MakePri indexing failed.' }
+    }
+    Move-Item -LiteralPath $assets.FullName -Destination $stage
+    $package = "$work\$name"
+    $log = & $makeAppx pack /d $stage /p $package /h SHA256 /no
+    if ($LASTEXITCODE -ne 0) { throw "MakeAppx failed:`n$($log -join "`n")" }
+    Complete-Package $package
+}
+
+if ($Msix -or $StoreZip) {
     if ($VCRedist) { throw 'The standalone VC++ installer is only for ZIP deployments.' }
-    $makeAppx = Get-Command MakeAppx.exe -CommandType Application -ErrorAction SilentlyContinue
+    if ($Msix -and $StoreZip) { throw 'Choose the developer MSIX or a Store ZIP source, not both.' }
+    $makeAppx = (Get-Command MakeAppx.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
     if (!$makeAppx) {
         $makeAppx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\MakeAppx.exe" -File |
-            Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
+            Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1 -ExpandProperty FullName
     }
     if (!$makeAppx) { throw 'MSIX requires MakeAppx.exe from the Windows SDK.' }
 }
@@ -32,6 +78,13 @@ $previousCertificate = $env:DOTNET_GENERATE_ASPNET_CERTIFICATE
 $previousTelemetry = $env:DOTNET_CLI_TELEMETRY_OPTOUT
 $previousWorkloadCheck = $env:DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE
 try {
+    if ($StoreZip) {
+        $source = Get-Item -LiteralPath $StoreZip
+        & "$PSScriptRoot\verify.ps1" -Path $source.FullName -ReleaseZip
+        [IO.Compression.ZipFile]::ExtractToDirectory($source.FullName, $stage)
+        New-DesktopPackage
+        return
+    }
     $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
     $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
     $env:DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE = 'true'
@@ -94,25 +147,7 @@ try {
     } finally { $archive.Dispose() }
     Complete-Package $zip
 
-    if ($Msix) {
-        Remove-Item -LiteralPath "$stage\LineLens.cmd", "$stage\README.txt"
-        Copy-Item -LiteralPath "$PSScriptRoot\AppxManifest.xml" -Destination $stage
-        Add-Type -AssemblyName System.Drawing
-        $assets = New-Item -ItemType Directory -Path "$stage\Assets"
-        $icon = [Drawing.Image]::FromFile("$PSScriptRoot\..\..\Icon.png")
-        try {
-            foreach ($size in 44, 50, 150) {
-                $logo = [Drawing.Bitmap]::new($icon, $size, $size)
-                try { $logo.Save("$assets\Logo$size.png", [Drawing.Imaging.ImageFormat]::Png) }
-                finally { $logo.Dispose() }
-            }
-        } finally { $icon.Dispose() }
-
-        $package = "$work\LineLens-win-x64-unsigned.msix"
-        $log = & $makeAppx pack /d $stage /p $package /no
-        if ($LASTEXITCODE -ne 0) { throw "MakeAppx failed:`n$($log -join "`n")" }
-        Complete-Package $package
-    }
+    if ($Msix) { New-DesktopPackage }
 } finally {
     $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = $previousCertificate
     $env:DOTNET_CLI_TELEMETRY_OPTOUT = $previousTelemetry

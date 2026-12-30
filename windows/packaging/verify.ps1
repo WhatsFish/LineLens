@@ -1,6 +1,6 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([string]$Path, [switch]$RequireVCRedist)
+param([string]$Path, [switch]$RequireVCRedist, [switch]$Store, [switch]$ReleaseZip)
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -10,6 +10,13 @@ $version = "$($properties.VersionPrefix)-$($properties.VersionSuffix)"
 if (!$Path) { $Path = "$PSScriptRoot\out\LineLens-$version-win-x64.zip" }
 $package = Get-Item -LiteralPath $Path
 $hash = (Get-FileHash -LiteralPath $package.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($ReleaseZip -and ($package.Extension -ne '.zip' -or
+    $hash -ne 'ff30de30a5d2a77dde5e1aa0e284e10934f4188f02261cc101a5adc6f078b83e')) {
+    throw 'Expected the original Windows 0.7.1 preview ZIP; review the release digest before updating this pin.'
+}
+if ($Store -and ($package.Extension -ne '.msix' -or $RequireVCRedist)) {
+    throw 'Store validation requires an MSIX without an installer.'
+}
 $checksum = Get-Content -LiteralPath "$($package.FullName).sha256" -Raw
 if ($checksum.TrimEnd() -ne "$hash  $($package.Name)") { throw "SHA-256 mismatch: $($package.Name)" }
 
@@ -28,14 +35,31 @@ $test = New-Item -ItemType Directory -Path "$PSScriptRoot\out\Extract test $([IO
 try {
     [IO.Compression.ZipFile]::ExtractToDirectory($package.FullName, $test.FullName)
     if ($package.Extension -eq '.msix') {
+        . "$PSScriptRoot\msix-assets.ps1"
         $inputs = @('AppxManifest.xml')
-        $metadata = @('AppxBlockMap.xml', '[Content_Types].xml', 'Assets\Logo44.png', 'Assets\Logo50.png', 'Assets\Logo150.png')
+        $metadata = @('AppxBlockMap.xml', '[Content_Types].xml')
+        if ($Store) {
+            $metadata += 'resources.pri'
+            $map = [xml](Get-Content -LiteralPath "$test\AppxBlockMap.xml" -Raw -Encoding UTF8)
+            if ($map.BlockMap.HashMethod -cne 'http://www.w3.org/2001/04/xmlenc#sha256') { throw 'Expected SHA-256 block map.' }
+        }
+        Add-Type -AssemblyName System.Drawing
+        foreach ($item in (Get-MsixLogos $Store.IsPresent).GetEnumerator()) {
+            $file = "Assets\$($item.Key)"
+            $metadata += $file
+            $image = [Drawing.Image]::FromFile("$test\$file")
+            try {
+                if ($image.RawFormat.Guid -ne [Drawing.Imaging.ImageFormat]::Png.Guid -or
+                    $image.Width -ne $item.Value -or $image.Height -ne $item.Value) { throw "Invalid $file" }
+            } finally { $image.Dispose() }
+        }
     } else {
         $inputs = @('LineLens.cmd', 'README.txt')
         $metadata = @()
     }
     foreach ($file in $inputs) {
-        if ((Get-FileHash -LiteralPath "$test\$file").Hash -ne (Get-FileHash -LiteralPath "$PSScriptRoot\$file").Hash) {
+        $reference = if ($Store) { 'AppxManifest.Store.xml' } else { $file }
+        if ((Get-FileHash -LiteralPath "$test\$file").Hash -ne (Get-FileHash -LiteralPath "$PSScriptRoot\$reference").Hash) {
             throw "Unexpected $file"
         }
     }
@@ -43,6 +67,10 @@ try {
     Assert-X64 "$test\app\coreclr.dll"
     $product = (Get-Item -LiteralPath "$test\app\LineLens.dll").VersionInfo.ProductVersion
     if ($product.Split('+')[0] -ne $version) { throw "Unexpected application version: $product" }
+    $releaseProduct = '0.7.1-preview+0b1a51d4ede4401a9ca9c7777f7de34196bcfabc'
+    if (($Store -or $ReleaseZip) -and $product -cne $releaseProduct) {
+        throw 'Unexpected application revision in Store package.'
+    }
     $options = (Get-Content -LiteralPath "$test\app\LineLens.runtimeconfig.json" -Raw | ConvertFrom-Json).runtimeOptions
     $deps = Get-Content -LiteralPath "$test\app\LineLens.deps.json" -Raw | ConvertFrom-Json
     $target = $deps.runtimeTarget.name
@@ -59,6 +87,9 @@ try {
         'app\System.Numerics.Tensors.dll' = '9d96dc759fdb54cbc3c26ee65cfd78ff32e3745f418119cc0811e63d3f29ecb9'
         'licenses\PaddleOCR.txt' = (Get-FileHash -LiteralPath "$PSScriptRoot\PaddleOCR.txt").Hash
     }
+    if ($product -cne $releaseProduct) {
+        $digests['app\models.dev-LICENSE.txt'] = (Get-FileHash -LiteralPath "$PSScriptRoot\..\..\shared\models.dev-LICENSE.txt").Hash
+    }
     foreach ($asset in $models.Project.ItemGroup[0].OcrNative) {
         $digests["app\$($asset.Include)"] = $asset.Sha256
     }
@@ -70,7 +101,7 @@ try {
         $digests[$vc] = 'cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b'
     }
     foreach ($name in $digests.Keys) {
-        if ((Get-FileHash -LiteralPath "$test\$name").Hash -ne $digests[$name]) { throw "Unexpected OCR dependency: $name" }
+        if ((Get-FileHash -LiteralPath "$test\$name").Hash -ne $digests[$name]) { throw "Unexpected package dependency: $name" }
         $expected[$name] = $true
     }
     Assert-X64 "$test\app\onnxruntime.dll"
