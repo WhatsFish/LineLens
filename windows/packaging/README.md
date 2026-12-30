@@ -1,15 +1,16 @@
 # Windows x64 preview
 
-**[Windows 0.8.0 x64 preview](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.8.0)** · [Download ZIP](https://github.com/WhatsFish/LineLens/releases/download/stable-0.8.0/LineLens-0.8.0-preview-win-x64.zip) · [SHA-256](https://github.com/WhatsFish/LineLens/releases/download/stable-0.8.0/LineLens-0.8.0-preview-win-x64.zip.sha256)
+**[Windows 0.8.5 x64 preview](https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.8.5)** · [Unsigned Setup](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.8.5/LineLens-0.8.5-preview-win-x64-unsigned-setup.exe) · [Setup SHA-256](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.8.5/LineLens-0.8.5-preview-win-x64-unsigned-setup.exe.sha256) · [Fallback ZIP](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.8.5/LineLens-0.8.5-preview-win-x64.zip) · [ZIP SHA-256](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.8.5/LineLens-0.8.5-preview-win-x64.zip.sha256)
 
-On Windows 11 22H2 or newer, exit any earlier copy from the tray and use
+On Windows 11 22H2 or newer, exit any earlier copy from the tray and run
+Setup (Simplified Chinese by default, English available). For the ZIP, use
 **Extract All**, double-click `app\LineLens.exe` and keep the folder intact.
 The .NET 10 desktop runtime is included. Install [Microsoft Visual C++ x64](https://aka.ms/vs/17/release/vc_redist.x64.exe)
 14.44 or later if missing. The public ZIP does not include that installer.
 The preview is unsigned and has no package identity. The optional [Windows.Media.Ocr fallback](https://learn.microsoft.com/uwp/api/windows.media.ocr)
 is unsupported in unpackaged apps and requires the separate English (US) OCR feature.
 
-**Bundled offline OCR.** Windows 0.8.0 ships PP-OCRv6
+**Bundled offline OCR.** Windows 0.8.5 ships PP-OCRv6
 Tiny detection, Small recognition and the embedded character dictionary. CPU
 inference uses Microsoft ONNX Runtime 1.24.4. No OCR pack, Windows package
 identity or runtime model download is needed. The original system reader remains

@@ -11,7 +11,7 @@ macOS 和 Windows 的开发者及 AI 会话都可以维护本文。打开任务�
 - **轻量写法** 例如「Windows · 精读和跟看默认用 Alt+1、Alt+2，冲突时整组尝试 Ctrl+1、Ctrl+2。两组都被占用时仍能手动选窗。」
 - **功能同步** 任何一端先实现的产品能力都要评估另一端。用[验收表](design/FEATURE_PARITY.md)追踪入口、实际行为、异常恢复和版本覆盖。模型服务按[多模型 API](design/FEATURE_PARITY.md#多模型-api)逐项复核，区分目录可选、实际可用和已发布。
 - **界面基线** [设计参考](design/README.md)按场景标注 Mac 稳定版本、Build 和源提交。两端用同一份台词和回复截图，[验收表](design/FEATURE_PARITY.md)分别记录功能、实机证据和下一步。Windows 的可撤销授权单独验收。
-- **发布协作** [联合发布](CONTRIBUTING.md#联合发布)按同一提交准备两端安装包，先完成的一端上传 GitHub 草稿。大版本和次版本联合发布，单端功能或修复可独立发补丁。Mac 通过 Sparkle 推送，GitHub Latest 留给含 Windows 包的版本，商店进度单列。
+- **发布协作** [联合发布](CONTRIBUTING.md#联合发布)按同一提交准备两端安装包，先完成的一端上传 GitHub 草稿。大版本和次版本联合发布，单端功能或修复可独立发补丁。Mac 通过 Sparkle 推送，Windows 补丁用 `windows-vX.Y.Z` 预发布，GitHub Latest 留给联合版，商店进度单列。
 
 ## 看视频时的取舍
 

@@ -2,12 +2,12 @@
 <h1 align="center">LineLens · 台词精读</h1>
 <p align="center">看英文视频时，暂停一下，弄懂刚才那句话。</p>
 <p align="center">LineLens 在本机识别视频窗口里的英文字幕，结合台词讲解生词和习语。错过一句？从跟看历史里点回来。</p>
-<p align="center"><a href="https://github.com/WhatsFish/LineLens/releases/download/stable-0.8.4/LineLens-0.8.4-arm64.dmg">下载 macOS 版</a> · <a href="https://github.com/WhatsFish/LineLens/releases/download/stable-0.8.0/LineLens-0.8.0-preview-win-x64.zip">下载 Windows 预览版 ZIP</a> · <a href="https://whatsfish.github.io/LineLens/">官网</a> · <a href="https://github.com/WhatsFish/LineLens/issues/new/choose">反馈问题</a></p>
+<p align="center"><a href="https://github.com/WhatsFish/LineLens/releases/download/stable-0.8.4/LineLens-0.8.4-arm64.dmg">下载 macOS 版</a> · <a href="https://github.com/WhatsFish/LineLens/releases/download/windows-v0.8.5/LineLens-0.8.5-preview-win-x64-unsigned-setup.exe">下载 Windows 安装向导</a> · <a href="https://whatsfish.github.io/LineLens/">官网</a> · <a href="https://github.com/WhatsFish/LineLens/issues/new/choose">反馈问题</a></p>
 
 | 平台 | 当前进展 | 运行环境 |
 | --- | --- | --- |
 | **macOS** | [0.8.4 正式版](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.8.4)，应用和 DMG 均已通过 Apple 公证 | Apple 芯片 · macOS 14+ |
-| **Windows** | [0.8.0 预览版 ZIP 与发布说明](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.8.0)，支持精读、跟看和[本地单词本](windows/README.md#单词本与墨墨) | Windows 11 22H2+ · x64 · 自带 .NET 10 和离线 OCR |
+| **Windows** | [0.8.5 未签名预览版、备用 ZIP 与校验文件](https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.8.5)，支持精读、跟看和[本地单词本](windows/README.md#单词本与墨墨) | Windows 11 22H2+ · x64 · 自带 .NET 10 和离线 OCR |
 
 ## 每个词都认识，整句却没看懂？
 
@@ -38,7 +38,7 @@
 
 ### Windows 预览版
 
-1. [下载 Windows x64 ZIP](https://github.com/WhatsFish/LineLens/releases/download/stable-0.8.0/LineLens-0.8.0-preview-win-x64.zip)，先从托盘退出旧版。选择「全部解压」，双击 app 目录中的 LineLens.exe，保留整个文件夹。预览版未签名，可能被系统或组织策略阻止。
+1. 从托盘退出旧版，运行 [Windows x64 安装向导](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.8.5/LineLens-0.8.5-preview-win-x64-unsigned-setup.exe)（默认简体中文，可选 English）。也可将[备用 ZIP](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.8.5/LineLens-0.8.5-preview-win-x64.zip) 全部解压到新目录，双击 app 目录中的 LineLens.exe。预览版未签名，可能被系统或组织策略阻止。
 2. 内置识别需要 VC++ x64 14.44 或更高版本。缺少时请[安装运行库](https://aka.ms/vs/17/release/vc_redist.x64.exe)。详见 [Windows 指南](windows/README.md)。
 3. 从「本地取句」打开示例，再从同一菜单点「识别字幕」，可在本地试读 *We decided to call it a day.*。这一步无需 API Key。想看讲解时，再打开「设置」配置服务。
 
@@ -97,7 +97,7 @@ Windows 默认键有冲突时，整组改用 `Ctrl+1` 和 `Ctrl+2`，以主页�
 
 **密钥放在哪里？** macOS 使用钥匙串，可在「设置 → 性能诊断」查看最近十次精读或查词的耗时。Windows 使用当前用户的 DPAPI 加密保存含密钥的配置，详见 [Windows 模型与隐私](windows/README.md#模型与隐私)。
 
-**如何更新？** macOS 可在应用菜单中点「检查更新…」，也可从 [Releases](https://github.com/WhatsFish/LineLens/releases) 下载。从 0.5.2 起，Mac 版支持通过 [Sparkle](https://sparkle-project.org/) 检查正式更新，安装前会请求确认。0.5.1 需手动升级。Windows 请从托盘退出旧版，将新版 ZIP 完整解压到新文件夹，再启动其中的应用。
+**如何更新？** macOS 可在应用菜单中点「检查更新…」，也可从 [Releases](https://github.com/WhatsFish/LineLens/releases) 下载。从 0.5.2 起，Mac 版支持通过 [Sparkle](https://sparkle-project.org/) 检查正式更新，安装前会请求确认。0.5.1 需手动升级。Windows 0.8.0 ZIP 需手动更新；0.8.5 起独立预览版可在「设置」检查联合版和 Windows 预发布补丁，确认升级后才下载安装程序。
 
 ## 从源码构建
 

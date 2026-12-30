@@ -43,7 +43,7 @@
 | Magpie / `copilot/gpt-4.1` | Responses | 我喜欢温咖啡。✓ | 微温的 ✓ | lukewarm ✓ |
 | 自定义 / `fixture-text` | Chat | 我喜欢温咖啡。✓ | 微温的 ✓ | lukewarm ✓ |
 
-**DeepSeek 首译 · [Windows 源码 0e8e9a2](https://github.com/WhatsFish/LineLens/commit/0e8e9a267218046ccdc6c1e66205a0762bd09bfe)，未发布**：0.8.0 两端未关闭[默认高强度思考](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)。`--models` 检查官方 Chat 的 Flash、V4 Pro 和两个 Flash 旧名，前台带 `thinking.type=disabled`，明确推理模型、未知 ID 和 Responses 不带。Mac 源码用同一句 I like lukewarm coffee. 检查 4 个模型 ID 的请求体与首个模拟 SSE 文本事件，各 1 次。未测服务商线上耗时。
+**DeepSeek 首译 · [Windows 源码 0e8e9a2](https://github.com/WhatsFish/LineLens/commit/0e8e9a267218046ccdc6c1e66205a0762bd09bfe)，已随 Windows 0.8.5 发布**：0.8.0 两端未关闭[默认高强度思考](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)。`--models` 检查官方 Chat 的 Flash、V4 Pro 和两个 Flash 旧名，前台带 `thinking.type=disabled`，明确推理模型、未知 ID 和 Responses 不带。Mac 源码用同一句 I like lukewarm coffee. 检查 4 个模型 ID 的请求体与首个模拟 SSE 文本事件，各 1 次。未测服务商线上耗时。
 
 `--models-ui` 用 `I like lukewarm coffee.` 回环模拟 SSE：未指定关闭时插入 300 ms 推理，首行到达后等 WPF 译文控件可见才放行尾段。各 3 次，从发出请求到响应头 / 首段正文 / 首译控件 / 首轮完成的中位数（ms，不含绘屏）：官方 Flash 0.56 / 0.67 / 0.87 / 1.13；V4 Pro 0.40 / 0.43 / 0.64 / 0.95；同名 Flash 自定义对照 4.23 / 321.52 / 323.44 / 325.32。完整回答 1 次 POST；Pro 夹具刻意缺讲解，仅针对 lukewarm 补问 1 次。只验证请求参数与显示顺序，不代表真实供应商延迟或教学质量。
 
@@ -66,19 +66,19 @@ Windows 列依据[使用指南和测试入口](../windows/README.md)。实现记
 
 | 优先级 | 场景和 Mac 目标 | Windows 当前证据 | 实机对照 |
 |---|---|---|---|
-| P0 | 精读浮窗标题操作 | Windows 源码 `--watch-ui`：call it a day → 点 call → 收藏原短语 → 返回，核对发音与星标等宽等高、对齐首行。另用 Be that as it may 和折行释义在 388 DIP 宽、96/120/144 DPI 离屏渲染 | 对照 Mac，短语发音和收藏在标题右侧，单词英美发音仍在音标旁。未改系统缩放，未发布 |
-| P0 | 快捷键精读等待 | Windows 源码 `--cards-ui`：示例字幕 I am asking you to take a few ounces of lukewarm coffee.，模拟延迟和分段回复；原句保留，首译替换占位，生成中可停止，隐藏、取消、失败、Esc 和完成均停止动画 | 对照 Mac `StudyProgress`，识别时不显示占位，关闭动画保留静态波形。Windows 独立桌面渲染，未验证物理热键和播放器前台焦点；未发布 |
+| P0 | 精读浮窗标题操作 | Windows 源码 `--watch-ui`：call it a day → 点 call → 收藏原短语 → 返回，核对发音与星标等宽等高、对齐首行。另用 Be that as it may 和折行释义在 388 DIP 宽、96/120/144 DPI 离屏渲染 | 对照 Mac，短语发音和收藏在标题右侧，单词英美发音仍在音标旁。未改系统缩放，Windows 0.8.5 已发布 |
+| P0 | 快捷键精读等待 | Windows 源码 `--cards-ui`：示例字幕 I am asking you to take a few ounces of lukewarm coffee.，模拟延迟和分段回复；原句保留，首译替换占位，生成中可停止，隐藏、取消、失败、Esc 和完成均停止动画 | 对照 Mac `StudyProgress`，识别时不显示占位，关闭动画保留静态波形。Windows 独立桌面渲染，未验证物理热键和播放器前台焦点；Windows 0.8.5 已发布 |
 | P0 | 输入、精读、深浅色信息层级 | `--cards-ui` [主页](https://github.com/user-attachments/assets/faafeb1f-9b94-4c98-a413-cfcdfd8cff03) → [精读](https://github.com/user-attachments/assets/66b4905b-ff49-4a67-a074-5b6adaea1047) · [深色](https://github.com/user-attachments/assets/5626861d-3ac0-4d83-a741-8462894feec2)；默认 580×750、窄窗 492×610 DIP，长页与切页通过 | 固定场景 520×680；窄窗使用单层纵向滚动，末行可达。待实屏变更 DPI |
 | P0 | 跟看、历史、双窗、Esc | `--watch-ui` 当前句与倒序历史分别点读，旧句不带后文。[双窗](https://github.com/user-attachments/assets/46712775-b18c-48ac-94c1-35c6a46ba823)移动避让，Esc 先关菜单再[仅留跟看](https://github.com/user-attachments/assets/95400cae-9dbc-45f7-8a2f-e3fe1902d1fa) | Windows 跟看按句号拆分最后一帧，暂停精读保留完整输入。浅灰、黑底两档已渲染；样例窗口恢复 WPF 激活，真实前台焦点、WGC 与桌面合成待测 |
 | P0 | 原句和短语内直接点词 | `--cards`、`--cards-ui`、`--watch-ui` [标题点 call](https://github.com/user-attachments/assets/20755e96-c480-4292-b3d9-873fc6b1ea66) → [独立星标](https://github.com/user-attachments/assets/5310172f-9e65-4887-909b-bc56148d5a88)，等待中切词、返回原卡和分页通过。复审 `db20285`：3D and D 仅独立 D 可选且序号为 1；Chat 和 Responses 均不提交 3D 内的 D | 原生选文、键盘与过滤菜单保留；检查使用 WPF 字形命中和路由事件，非物理鼠标。Mac Build 50 同步词界，离线检查覆盖 3D and D |
 | P0 | 跟看小结收藏和词形还原 | `--watch-ui` [小结](https://github.com/user-attachments/assets/5be7b277-ab07-4205-a932-3657bd814ac6)与[单词本](https://github.com/user-attachments/assets/f30bc75a-1df4-4abb-abcd-423d688db34a)共用星标；`--notebook-ui` 另验两种词形和编辑重开 | Windows 保留独立单词本窗口，不发送同步请求 |
 | P0 | AI 提取授权和撤回 | `--controls-ui` [设置（同步主线后 db20285）](https://github.com/user-attachments/assets/480ba801-2b32-4e0f-a64b-aba20d045e4e)：切换接收方重置授权，撤回清空停止后的队列，迟到回复与重启均不恢复 | 保留 Windows 模态设置和独立授权；公开 0.7.1 预览版不含该授权 |
-| P1 | [设置分区](macos/0.7.5/settings.png) | Windows 源码 `--models-ui`：Magpie / English 首连，WPF 96、120、144 DPI 离屏渲染；`--controls-ui`：已授权重开、480 高度展开详情、Tab 焦点和模拟更新；`--cards-ui`：展开诊断、滚到第十条并收起 | 对齐 Mac 模型区内测试与保存、底部折叠诊断。Windows 保留主动授权及模态取消，已应用的改键等不回滚。未发布；未改系统缩放或复测 Mac |
+| P1 | [设置分区](macos/0.7.5/settings.png) | Windows 源码 `--models-ui`：Magpie / English 首连，WPF 96、120、144 DPI 离屏渲染；`--controls-ui`：已授权重开、480 高度展开详情、Tab 焦点和模拟更新；`--cards-ui`：展开诊断、滚到第十条并收起 | 对齐 Mac 模型区内测试与保存、底部折叠诊断。Windows 保留主动授权及模态取消，已应用的改键等不回滚。Windows 0.8.5 已发布；未改系统缩放或复测 Mac |
 | P1 | 就绪条展开回主页、关闭、改键 | `--watch-ui` [就绪条](https://github.com/user-attachments/assets/90c5b354-8482-45e5-9da5-b9296d9d9608)：就绪恢复单词本，箭头回精读，× 后按键仍可用；改键与冲突回退通过 | 模拟注册，未占用全局热键；设置不参与最小化 |
-| P1 | [就绪条](macos/0.7.5/standby.png)精读与跟看 | Windows `--watch-ui` 检查非激活样式、无目标重试与不复用旧窗口。交互桌面以独立 `--source` 播放自制字幕，系统鼠标输入分别点击两项，对照 Ctrl+Shift+Alt+7/8 | Mac 两项为平面快捷操作。Windows 源码实测四次均取到样例 WGC 字幕，未弹主页；跟看保持视频前台，精读卡获焦。鼠标精读 Esc 一次返回，组合键精读后首次 Esc 未收起，原因待核。未发布 |
+| P1 | [就绪条](macos/0.7.5/standby.png)精读与跟看 | Windows `--watch-ui` 检查非激活样式、无目标重试与不复用旧窗口。交互桌面以独立 `--source` 播放自制字幕，系统鼠标输入分别点击两项，对照 Ctrl+Shift+Alt+7/8 | Mac 两项为平面快捷操作。Windows 源码实测四次均取到样例 WGC 字幕，未弹主页；跟看保持视频前台，精读卡获焦。鼠标精读 Esc 一次返回，组合键精读后首次 Esc 未收起，原因待核。Windows 0.8.5 已发布 |
 | P1 | 读音与音标位置 | `--notebook-ui` 核对英美入口、短语与详情；en-US 本地内存合成成功，未安装的 en-GB 禁用 | 未外放，英式合成、听感和中断待实机复核 |
 | 平台独立 | macOS 0.8.0 用 Sparkle；设置中可手动检查、关闭自动检查 | Windows 0.8.5 预览版从联合正式版与 Windows 预发布中按数字选最高可安装版本，跳过 Mac 单发、草稿及其他预览；离线模拟 0.9.10、0.10.2、0.11.0 与分页。仅 ZIP 时不执行，损坏包不退出，验证通过才交给安装向导；跟看中拒绝升级。商店版只打开 Store | 公开 Windows 0.8.0 ZIP 无此入口。待下一次补丁用已发布客户端核对系统提示、退出、设置与单词本保留，另测商店包 |
-| 独立安装 | macOS 沿用 DMG 和 Sparkle | Windows 11 隔离向导（重定向身份、路径及快捷方式）实测默认简中、切换英文、两种语言新装、0.7.1 升级至本地 0.8.0、占用及降级拦截；升级和卸载后设置、SQLite 样本摘要不变 | 未发布。新版 stable 包需从支持更新的旧构建复测真实交接、首次启动与单词本可读性；另测缺 VC++ 的干净环境 |
+| 独立安装 | macOS 沿用 DMG 和 Sparkle | [Windows 0.8.5 预发布](https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.8.5) · 原版向导默认简中、切换英文后取消；重定向身份、路径及快捷方式实测双语新装、0.7.1 升级、占用与降级拦截、卸载。发行 DLL 在私有桌面显示 abf3765f44，重读测试设置和 SQLite 收藏；升级、卸载后摘要不变 | 发行 DLL 注入 0.8.0 版本号，实连 GitHub 下载验包，在系统启动前截停；0.8.5 不自更新。待下一补丁实测完整系统交接，另测缺 VC++ 的干净环境 |
 
 ## 交接格式
 

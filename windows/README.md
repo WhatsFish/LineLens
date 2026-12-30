@@ -1,8 +1,8 @@
 # LineLens for Windows · 台词精读与本地跟看
 
-**Windows 11 22H2 或更高版本 · x64** · [下载 0.8.0 预览版 ZIP](https://github.com/WhatsFish/LineLens/releases/download/stable-0.8.0/LineLens-0.8.0-preview-win-x64.zip) · [SHA-256](https://github.com/WhatsFish/LineLens/releases/download/stable-0.8.0/LineLens-0.8.0-preview-win-x64.zip.sha256) · [发布说明](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.8.0)
+**Windows 11 22H2 或更高版本 · x64** · [下载 0.8.5 安装向导](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.8.5/LineLens-0.8.5-preview-win-x64-unsigned-setup.exe) · [安装包 SHA-256](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.8.5/LineLens-0.8.5-preview-win-x64-unsigned-setup.exe.sha256) · [备用 ZIP](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.8.5/LineLens-0.8.5-preview-win-x64.zip) · [ZIP SHA-256](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.8.5/LineLens-0.8.5-preview-win-x64.zip.sha256) · [发布说明](https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.8.5)
 
-从系统托盘退出旧版。选择「全部解压」，保留整个文件夹，双击 app 目录下的 LineLens.exe。预览版未签名，系统或组织策略可能阻止运行。设置和单词本保存在用户目录。
+从系统托盘退出旧版，运行安装向导（默认简体中文，可选 English），完成后从开始菜单打开。使用备用 ZIP 时选择「全部解压」，保留整个文件夹，双击 app 目录下的 LineLens.exe。预览版未签名，系统或组织策略可能阻止运行。设置和单词本保存在用户目录。
 
 **应用内更新（0.8.5 起）**：独立预览版启动时向 GitHub 检查联合正式版和 Windows 预发布补丁，只在主页「设置」处提示「有更新」。可在设置中关闭自动检查，或点「检查更新」查看版本说明。先保存设置、结束学习并关闭单词本，再点「下载并退出升级」。校验通过并启动安装向导后才会退出；请按 Windows 安全提示操作。设置和单词本留在用户目录。原 ZIP 目录不会被替换，安装后请从新快捷方式启动。若尚无配套安装程序和校验文件，可查看官方发布页，退出旧版后将新版 ZIP 解压至新目录。0.8.0 ZIP 需手动更新。商店版仅通过 Microsoft Store 更新。
 
@@ -22,7 +22,7 @@ ZIP 自带 .NET 10 和 OCR 模型。内置识别需要 Microsoft Visual C++ x64 
 
 同句中切换分页、回到已完成的重点、重复查同一个词都直接复用内存结果。首项缺少详解，或短语、搭配缺少本句用法、关键结构或例句时，会保留译文和选项，针对首项补问一次。仍不完整时由你决定是否重试。编辑台词、重新取句、换来源、开始新一轮跟看或保存模型设置会清除讲解缓存。从浮窗「前文」或主页「回看前文」选定另一句，或点「上一句」，会发起新的精读请求。切换重点和查词沿用点读时的前文快照，之后的字幕不会加入。
 
-**设置（源码版）**：在「模型与连接」中测试精读、保存模型设置或清除配置。授权旁可展开「发送详情与撤回」。底部「取消」放弃未保存的模型更改，不撤销已应用的快捷键、墨墨同步或自动更新偏好。主页显示「有更新」时，点击可直接查看「关于与更新」。
+**设置（0.8.5 起）**：在「模型与连接」中测试精读、保存模型设置或清除配置。授权旁可展开「发送详情与撤回」。底部「取消」放弃未保存的模型更改，不撤销已应用的快捷键、墨墨同步或自动更新偏好。主页显示「有更新」时，点击可直接查看「关于与更新」。
 
 「关于与更新」显示当前构建标识。展开底部「性能诊断」可查看仅在内存保留的最近十次操作的类型、接口、结果状态和阶段耗时，不记录原句、选词、回答、地址或密钥。诊断区分发出请求、响应头（流式或整包）、首段推理、首段正文和完整响应，不展示推理内容。首译、首个重点、首段详解按解析出可用内容的时间记录；一次性返回时可能同时出现。截图精读包含取帧和 OCR，文本精读、切换和查词从发起该操作算起，均不等待屏幕绘制。缓存复用单独标注。
 
