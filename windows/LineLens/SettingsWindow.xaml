@@ -35,8 +35,8 @@
         </ScrollViewer>
         <StackPanel x:Name="Configuration">
         <ComboBox x:Name="Service" AutomationProperties.Name="服务商">
-            <ComboBoxItem Content="OpenAI"/>
-            <ComboBoxItem Content="DeepSeek"/>
+            <ComboBoxItem Content="OpenAI · Beta"/>
+            <ComboBoxItem Content="DeepSeek · Beta"/>
             <ComboBoxItem Content="自定义 · OpenAI 兼容服务"/>
             <ComboBoxItem Content="Magpie · 本机服务"/>
         </ComboBox>
@@ -57,6 +57,9 @@
         <PasswordBox x:Name="Secret" AutomationProperties.Name="API Key" Padding="8,6" Margin="0,5,0,10"/>
         <TextBlock TextWrapping="Wrap" Foreground="#456460" FontSize="13" LineHeight="20"
                    Text="密钥由当前 Windows 用户加密保护。刷新列表会向上方服务发送已填密钥，不发送台词。"/>
+        <CheckBox x:Name="Streaming" Content="流式输出" IsChecked="True" Margin="0,8,0,0"
+                  ToolTip="兼容服务不接受流式请求时，可关闭后再试。"/>
+        <CheckBox x:Name="FastStudy" Content="快速精读与查词（低推理强度）" IsChecked="True" Margin="0,8,0,0"/>
         <Border Background="White" CornerRadius="8" Padding="12,10" Margin="0,10,0,0">
             <StackPanel>
                 <TextBlock TextWrapping="Wrap" Foreground="#365556" FontSize="13" LineHeight="20">
@@ -70,6 +73,14 @@
                           Content="允许向上方服务和所选模型发送文字"/>
             </StackPanel>
         </Border>
+        <TextBlock TextWrapping="Wrap" Foreground="#456460" FontSize="13" LineHeight="20" Margin="0,8,0,0"
+                   Text="测试和首次验证只发送固定例句 I like lukewarm coffee.，可能消耗服务商额度。"/>
+        <TextBlock x:Name="Error" Foreground="Firebrick" TextWrapping="Wrap" Margin="0,8"/>
+        <DockPanel>
+            <Button DockPanel.Dock="Right" x:Name="Enable" Content="保存" Click="Save" IsDefault="True" Background="#176B60" Foreground="White"/>
+            <Button DockPanel.Dock="Right" Content="取消" IsCancel="True" Margin="0,0,8,0"/>
+            <Button x:Name="Test" Content="测试精读" Click="TestConnection" HorizontalAlignment="Left"/>
+        </DockPanel>
         <TextBlock TextWrapping="Wrap" Foreground="#456460" FontSize="13" LineHeight="20" Margin="0,8,0,0">
             讲解和学习重点由生成式 AI 提供，可能有误。
             <Hyperlink x:Name="ReportContent" NavigateUri="https://github.com/WhatsFish/LineLens/issues" RequestNavigate="OpenLink">反馈不当内容</Hyperlink>
@@ -78,12 +89,9 @@
         <Expander x:Name="Shortcuts" Header="视频快捷键" Expanded="LoadShortcuts" Margin="0,12,0,0">
             <StackPanel x:Name="ShortcutRows"/>
         </Expander>
-        <Button x:Name="Memo" Content="墨墨背单词 · Beta" Click="ShowMemo" Margin="0,12,0,0" HorizontalAlignment="Left"/>
-        <TextBlock x:Name="Error" Foreground="Firebrick" TextWrapping="Wrap" Margin="0,8"/>
-        <DockPanel>
-            <Button DockPanel.Dock="Right" x:Name="Enable" Content="保存" Click="Save" IsDefault="True" Background="#176B60" Foreground="White"/>
-            <Button DockPanel.Dock="Right" Content="取消" IsCancel="True" Margin="0,0,8,0"/>
-            <Button Content="清除配置" Click="Forget" HorizontalAlignment="Left"/>
+        <DockPanel Margin="0,12,0,0">
+            <Button DockPanel.Dock="Right" Content="清除配置" Click="Forget"/>
+            <Button x:Name="Memo" Content="墨墨背单词 · Beta" Click="ShowMemo" HorizontalAlignment="Left"/>
         </DockPanel>
         </StackPanel>
     </StackPanel>
