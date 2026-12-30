@@ -60,7 +60,8 @@ internal static class ModelCheck
     private static async Task ProtocolAsync(MockTutor mock, bool chat)
     {
         int requests = 0;
-        const string answer = "译文。\n正文";
+        const string answer = "译文。\n正文 <think>literal</think>";
+        const string prefixed = " \n<think>first</think> \r\n<think>second</think>\n" + answer;
         foreach (bool stream in new[] { true, false })
         {
             foreach (bool sse in new[] { true, false })
@@ -76,30 +77,32 @@ internal static class ModelCheck
                     if (!sse)
                     {
                         if (chat) await context.Response.WriteAsJsonAsync(new
-                            { choices = new[] { new { message = new { content = "<think>hidden</think>\n" + answer, reasoning_content = "hidden" } } } });
+                            { choices = new[] { new { message = new { content = prefixed, reasoning_content = "hidden" } } } });
                         else await context.Response.WriteAsJsonAsync(new { output = new[] { new { type = "message",
-                            content = new[] { new { type = "reasoning_text", text = "hidden" }, new { type = "output_text", text = answer } } } } });
+                            content = new[] { new { type = "reasoning_text", text = "hidden" }, new { type = "output_text", text = prefixed } } } } });
                         return;
                     }
                     if (chat)
                     {
                         await Event(context, new { choices = new[] { new { index = 1, delta = new { content = "ignored" } } } });
                         await Event(context, new { choices = new[] { new { delta = new { reasoning_content = "hidden" } } } });
-                        foreach (string part in new[] { "<th", "ink>\nhidden", "\n</thi", "nk>" })
-                            await Event(context, Delta(true, part));
                     }
                     else await Event(context, new { type = "response.reasoning_summary_text.delta", delta = "hidden" });
+                    foreach (string part in new[] { " \n<th", "ink>first", "</thi", "nk> ", "\r\n<th", "ink>second</think>\n" })
+                        await Event(context, Delta(chat, part));
                     await Event(context, Delta(chat, "译"));
                     await Event(context, Delta(chat, "文。\n"));
-                    await Event(context, Delta(chat, "正文"));
+                    await Event(context, Delta(chat, "正文 <think>literal</think>"));
                     await Event(context, Stop(chat));
                 };
                 var result = await Tutor.ExplainAsync(Local(mock, chat, stream), "Test.", default, previews.Add,
                     progress: p => stages.Add(p.Stage));
-                Require(result == answer && (sse ? previews.Take(2).SequenceEqual(["译", "译文。\n"]) &&
+                Require(result == answer && previews.All(p => p.Length > 0 && answer.StartsWith(p, StringComparison.Ordinal)),
+                    $"Leading reasoning escaped (chat={chat}, sse={sse}): previews={string.Join(" | ", previews)} final={result}");
+                Require(sse ? previews.Take(2).SequenceEqual(["译", "译文。\n"]) &&
                     stages.SequenceEqual([ModelStage.Sending, ModelStage.StreamHeaders, ModelStage.Reasoning,
                         ModelStage.FirstText, ModelStage.Completed]) : previews.Count == 0 &&
-                    stages.SequenceEqual([ModelStage.Sending, ModelStage.JsonHeaders, ModelStage.Completed])),
+                    stages.SequenceEqual([ModelStage.Sending, ModelStage.JsonHeaders, ModelStage.Completed]),
                     "Stream preview, reasoning isolation or header diagnostics");
             }
         }

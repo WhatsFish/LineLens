@@ -323,41 +323,46 @@ internal static class Tutor
         return text;
     }
 
-    // Some local gateways put a leading <think> block in content instead of a
+    // Some local gateways put leading <think> blocks in content instead of a
     // separate field. Hold only enough of a split tag to recognize the boundary.
     private sealed class AnswerPrefix
     {
         private const string Open = "<think>", Close = "</think>";
         private string pending = "";
-        private bool visible;
+        private bool visible, inside;
         public bool Reasoning { get; private set; }
 
         public string Read(string delta)
         {
             if (visible) return delta;
-            string value = pending + delta;
-            if (!Reasoning)
+            var value = (pending + delta).AsSpan();
+            while (true)
             {
-                value = value.TrimStart();
-                if (value.Length < Open.Length && Open.StartsWith(value, StringComparison.OrdinalIgnoreCase))
+                if (!inside)
                 {
-                    pending = value;
-                    return "";
+                    value = value.TrimStart();
+                    if (value.Length < Open.Length && Open.AsSpan().StartsWith(value, StringComparison.OrdinalIgnoreCase))
+                    {
+                        pending = value.ToString();
+                        return "";
+                    }
+                    if (!value.StartsWith(Open, StringComparison.OrdinalIgnoreCase))
+                    {
+                        visible = true;
+                        return value.ToString();
+                    }
+                    inside = Reasoning = true;
+                    value = value[Open.Length..];
                 }
-                Reasoning = value.StartsWith(Open, StringComparison.OrdinalIgnoreCase);
-            }
-            if (Reasoning)
-            {
                 int end = value.IndexOf(Close, StringComparison.OrdinalIgnoreCase);
                 if (end < 0)
                 {
-                    pending = value[Math.Max(0, value.Length - Close.Length + 1)..];
+                    pending = value[Math.Max(0, value.Length - Close.Length + 1)..].ToString();
                     return "";
                 }
-                value = value[(end + Close.Length)..].TrimStart();
+                inside = false;
+                value = value[(end + Close.Length)..];
             }
-            visible = true;
-            return value;
         }
     }
 
