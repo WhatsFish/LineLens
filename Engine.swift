@@ -41,7 +41,7 @@ enum Reader {
         return text
     }
 
-    private static func isPageText(_ text: String, title: String) -> Bool {
+    static func isPageText(_ text: String, title: String) -> Bool {
         if text.contains(" | ") || text.contains("｜") { return true }
         let words = text.lowercased().split { !$0.isLetter && !$0.isNumber }
         guard words.count >= 4 else { return false }
@@ -215,14 +215,13 @@ enum Reader {
     struct Capture {
         let id: CGWindowID
         let text: String
-        let frame: CGRect
-        let maskBox: CGRect?
-        let tile: CGImage?
         let preview: CGImage?
     }
 
     static func capture(pid: pid_t, source: VideoSource? = nil, mask: SubtitleMask = .off,
-                        preview: Bool = false, event: StudyEvent? = nil) async throws -> Capture {
+                        maskHint: CGRect? = nil, readText: Bool = true, preview: Bool = false,
+                        showMask: (@MainActor (CGImage?, CGRect?, CGRect) -> Void)? = nil,
+                        event: StudyEvent? = nil) async throws -> Capture {
         let target: VideoSource
         if let source { target = source }
         else {
@@ -240,17 +239,32 @@ enum Reader {
         await event?("定位窗口", nil)
         let image = try await snapshot(window, maxWidth: 2200)
         await event?("截取画面", nil)
+        try Task.checkCancellation()
         var box: CGRect?
-        let text: String
-        if mask == .automatic {
-            text = try subtitle(image, web: web, title: target.title) { box = $0 }
-        } else {
-            if case .fixed(let selection) = mask { box = selection }
+        var text: String?
+        switch mask {
+        case .off: break
+        case .fixed(let selection): box = selection
+        case .automatic:
+            if let maskHint {
+                box = try? SubtitleMask.track(in: image, near: maskHint, web: web, title: target.title)
+            }
+            if box == nil {
+                try Task.checkCancellation()
+                text = try subtitle(image, web: web, title: target.title) { box = $0 }
+            }
+        }
+        if mask != .off, let showMask {
+            let tile = box.flatMap { SubtitleMask.mosaic(image, box: $0) }
+            await showMask(tile, box, window.frame)
+        }
+        // A follow session still needs accurate English, but the overlay can already be visible.
+        if readText && text == nil {
+            try Task.checkCancellation()
             text = try subtitle(image, web: web, title: target.title)
         }
         await event?("OCR 与字幕合并", nil)
-        return Capture(id: window.windowID, text: text, frame: window.frame, maskBox: box,
-                       tile: box.flatMap { SubtitleMask.mosaic(image, box: $0) }, preview: preview ? image : nil)
+        return Capture(id: window.windowID, text: text ?? "", preview: preview ? image : nil)
     }
 }
 

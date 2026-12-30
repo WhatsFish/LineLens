@@ -5,7 +5,9 @@ import AppKit
     @MainActor static func main() throws {
         let folder = URL(fileURLWithPath: ".build/mask-check")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var sequence: [(CGImage, CGRect, Bool)] = []
         for (name, chinese, above, web) in [("short", "今天就到这吧。", true, false),
+                                             ("wider", "我们从日出就一直忙到现在。", true, false),
                                              ("long", "我们从日出就一直忙到现在。", false, false),
                                              ("web", "明天再接着做吧。", true, true),
                                              ("english", "", true, false)] {
@@ -42,6 +44,11 @@ import AppKit
             guard text.contains("call") else { throw Issue("Lost English in " + name) }
             if chinese.isEmpty {
                 guard box == nil else { throw Issue("Covered English-only frame") }
+                for (_, previous, _) in sequence {
+                    guard try SubtitleMask.track(in: frame, near: previous, web: false, title: "") == nil else {
+                        throw Issue("Stale mask on an English-only frame")
+                    }
+                }
                 continue
             }
             guard let box, let tile = SubtitleMask.mosaic(frame, box: box) else { throw Issue("No mask for " + name) }
@@ -49,6 +56,7 @@ import AppKit
             guard rect.contains(target.insetBy(dx: 6, dy: 8)), !rect.intersects(english.insetBy(dx: 0, dy: 5)) else {
                 throw Issue("Unexpected mask bounds for " + name + " " + String(describing: rect) + " target " + String(describing: target))
             }
+            sequence.append((frame, box, web))
             if name == "short" {
                 _ = NSApplication.shared
                 let window = NSWindow(contentRect: CGRect(x: 80, y: 100, width: 640, height: 360),
@@ -80,5 +88,32 @@ import AppKit
             context.draw(tile, in: rect)
             try save(context.makeImage()!, suffix: "-after")
         }
+        guard try SubtitleMask.track(in: sequence[2].0, near: sequence[0].1, web: false, title: "") == nil else {
+            throw Issue("A reversed subtitle pair should require fresh positioning")
+        }
+        var full: [Duration] = [], tracked: [Duration] = []
+        for _ in 0..<4 {
+            for index in sequence.indices {
+                let (frame, expected, web) = sequence[index]
+                // Alternate short and long captions in the same position.
+                let previous = index < 2 ? sequence[1 - index].1 : expected
+                let start = ContinuousClock.now
+                var original: CGRect?
+                _ = try Reader.subtitle(frame, web: web) { original = $0 }
+                let middle = ContinuousClock.now
+                let box = try SubtitleMask.track(in: frame, near: previous, web: web, title: "")
+                tracked.append(middle.duration(to: .now))
+                full.append(start.duration(to: middle))
+                guard original != nil, let box, abs(box.width - expected.width) < 0.025,
+                      abs(box.midY - expected.midY) < 0.01 else {
+                    throw Issue("Tracking mismatch on frame \(index): \(String(describing: box)), expected \(expected)")
+                }
+            }
+        }
+        func median(_ samples: [Duration]) -> Duration {
+            let sorted = samples.sorted()
+            return (sorted[(sorted.count - 1) / 2] + sorted[sorted.count / 2]) / 2
+        }
+        print("PASS width changes and English protection. OCR only, \(full.count) pairs, median full \(median(full)), tracked \(median(tracked))")
     }
 }

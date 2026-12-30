@@ -33,14 +33,37 @@ enum SubtitleMask: Equatable {
         let bounds = english.reduce(CGRect.null) { $0.union($1.insetBy(dx: 0, dy: -3.5 * $1.height)) }
         let region = CGRect(x: 0, y: bounds.minY, width: 1, height: bounds.height).intersection(unit)
         guard !region.isEmpty else { return nil }
+        let rows = try recognize(image, in: region, correction: true)
+        return automaticBox(rows: rows, english: english, band: band)
+    }
+
+    private static func recognize(_ image: CGImage, in region: CGRect, correction: Bool) throws -> [(CGRect, String)] {
         let request = VNRecognizeTextRequest()
+        request.usesLanguageCorrection = correction
         request.recognitionLanguages = ["zh-Hans", "en-US"]
         request.regionOfInterest = region
         try VNImageRequestHandler(cgImage: image).perform([request])
-        let rows = (request.results ?? []).compactMap { row in
+        return (request.results ?? []).compactMap { row in
             row.topCandidates(1).first.map { (map(row.boundingBox, from: region), $0.string) }
         }
-        return automaticBox(rows: rows, english: english, band: band)
+    }
+
+    // Only reuse the search area. Both languages and the mask width must come from this frame.
+    static func track(in image: CGImage, near previous: CGRect, web: Bool, title: String) throws -> CGRect? {
+        let radius = min(0.22, previous.height * 2.5)
+        let region = CGRect(x: 0, y: previous.midY - radius, width: 1, height: 2 * radius).intersection(unit)
+        let rows = try recognize(image, in: region, correction: false)
+        let english = rows.compactMap { box, raw -> CGRect? in
+            guard let text = Reader.englishRow(raw), abs(box.midX - 0.5) < 0.34 else { return nil }
+            if web && (Reader.isPageText(text, title: title) || !Reader.contrast(image, box: box)) { return nil }
+            return box
+        }
+        let tolerance = previous.height * 0.45
+        let band = (previous.midY - tolerance)...(previous.midY + tolerance)
+        guard let box = automaticBox(rows: rows, english: english, band: band),
+              abs(box.midX - previous.midX) < 0.09,
+              (0.60...1.6).contains(box.height / previous.height) else { return nil }
+        return box
     }
 
     static func automaticBox(rows: [(CGRect, String)], english: [CGRect], band: ClosedRange<CGFloat>) -> CGRect? {
