@@ -1,17 +1,29 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using LineLens;
 using static StudyCheck;
 
 internal static class ViewingCheck
 {
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong(nint hwnd, int index);
+
+    private static void CheckStandbyActivation(StandbyWindow bar)
+    {
+        const int gwlExStyle = -20, wsExNoActivate = 0x08000000;
+        int style = GetWindowLong(new WindowInteropHelper(bar).Handle, gwlExStyle);
+        Require((style & wsExNoActivate) != 0, "Standby can activate before WPF receives the click");
+    }
+
     private sealed class Lease(Action release) : IDisposable
     {
         public void Dispose() => release();
@@ -184,6 +196,7 @@ internal static class ViewingCheck
             main.WindowState = WindowState.Minimized;
             await Until(() => main.Standby is { IsVisible: true }, "standby");
             var bar = main.Standby!;
+            CheckStandbyActivation(bar);
             bar.Left = SystemParameters.WorkArea.Left + 100;
             bar.Top = SystemParameters.WorkArea.Top + 100;
             await Shot(bar, "Standby");
@@ -213,6 +226,7 @@ internal static class ViewingCheck
             main.WindowState = WindowState.Normal;
             main.WindowState = WindowState.Minimized;
             await Until(() => bar.IsVisible, "minimize restores standby");
+            CheckStandbyActivation(bar);
             Click(bar.Follow);
             await Until(() => main.Follow.History.Current != null, "local follow");
             var panel = main.FollowPanel!;
