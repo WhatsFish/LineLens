@@ -46,6 +46,16 @@ internal static class Program
             StudyEvaluation.RunAsync(output).GetAwaiter().GetResult();
             return 0;
         }
+        if (args is ["--study-eval", var file, var provider, var model])
+        {
+            StudyEvaluation.EvaluateAsync(file, provider, model).GetAwaiter().GetResult();
+            return 0;
+        }
+        if (args is ["--study-fixture", "chat" or "responses", var capture])
+        {
+            StudyEvaluation.FixtureAsync(capture, args[1] == "chat").GetAwaiter().GetResult();
+            return 0;
+        }
         if (args is ["--cards"])
         {
             CardCheck.CheckRequestsAsync().GetAwaiter().GetResult();
@@ -66,6 +76,7 @@ internal static class Program
             or ["--words" or "--follow" or "--learning-ui" or "--learning-ui-local" or "--density" or "--cards-ui"]
             or ["--magpie" or "--words" or "--follow" or "--learning-ui" or "--density" or "--cards-ui", _] or ["--tray" or "--tray-local"]))
         {
+            Console.Error.WriteLine("Models: --models | --models-ui [screenshot directory] | --study-fixture chat|responses new.jsonl | --study-eval new.jsonl [preset-id model-id] (live model)");
             Console.Error.WriteLine("Checks [--ocr | --ocr-eval create|system|tiny|en|small directory development|holdout | --live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --image-prefix file.png prefix | --magpie [screenshot directory] | --discover | --words [screenshot directory] | --follow [screenshot directory] | --tray | --tray-local | --learning | --learning-ui [screenshot directory] | --learning-ui-local | --density [screenshot directory] | --cards | --cards-ui [screenshot directory] | --notebook | --notebook-ui [screenshot directory] | --maimemo | --watch-ui [screenshot directory] | --controls-ui [screenshot directory] | --home-ready | --study-replay existing.jsonl | --study-eval new.jsonl (live model)]");
             return 2;
         }
