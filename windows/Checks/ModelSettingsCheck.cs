@@ -1,4 +1,5 @@
 using System.IO;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
@@ -94,6 +95,7 @@ internal static class ModelSettingsCheck
             Require(mock.Validations == 2 && store.Load()?.AllowText == true, "Reposted after explicit test");
             Console.WriteLine("PASS WPF first validation, invalid and stale responses, test reuse, refresh, DPAPI, save and revoke");
             await CheckProfiles(store, path);
+            await CheckKimiContention();
         }
         finally
         {
@@ -189,10 +191,47 @@ internal static class ModelSettingsCheck
         }
     }
 
+    private static async Task CheckKimiContention()
+    {
+        string key = Guid.NewGuid().ToString("N");
+        var address = ModelSettings.DefaultAddress(Provider.Catalog, "moonshotai-cn");
+        var api = new SampleApi(address, "kimi-k3.2-flash", key, true, true) { ThrottleNext = true };
+        using var client = new HttpClient(api);
+        var service = new ModelSettings { Provider = Provider.Catalog, PresetId = "moonshotai-cn", Address = address,
+            Chat = true, Key = key, Model = "kimi-k3.2-flash", AllowText = true, Transport = client };
+        var learning = new LearningSession();
+        learning.Enable(service, new Caption(Tutor.Sample, DateTimeOffset.Now));
+        learning.Finish();
+        await Until(() => learning.WaitStatus?.Contains("自动继续") == true, "background 429 cooldown");
+        var timer = Stopwatch.StartNew();
+        await new StudySession(Tutor.Sample, "", service).LoadAsync(new(), default, _ => { });
+        await Until(() => learning.WaitStatus?.Contains("自动继续") == true, "manual reservation");
+        await new StudySession(Tutor.Sample, "", service).LoadAsync(new("lukewarm"), default, _ => { });
+        Require(api.Calls.SequenceEqual(["follow", "study", "lookup"]) && learning.Busy && learning.PendingCount == 1,
+            "Kimi drain used the reserved manual slot");
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        bool blocked = false;
+        try
+        {
+            await Tutor.ExplainAsync(service, Tutor.Sample, stop.Token, progress: p =>
+            {
+                if (p.WaitStatus?.Contains("自动继续") == true) { blocked = true; stop.Cancel(); }
+            });
+            throw new InvalidOperationException("Fourth Kimi request escaped the rolling budget");
+        }
+        catch (OperationCanceledException) when (blocked) { }
+        learning.Disable();
+        await learning.Completion.WaitAsync(TimeSpan.FromSeconds(2));
+        Require(api.Calls.Count == 3 && learning.WaitStatus == null && learning.End == ExtractionEnd.Cancelled,
+            "Cancelled final batch leaked a retry");
+        Console.WriteLine($"PASS simulated Kimi follow 429 -> study -> lookup, reserved slot, cancelled drain; manual pair {timer.ElapsedMilliseconds} ms including shared cooldown");
+    }
+
     private sealed class SampleApi(string address, string model, string key, bool chat, bool fast) : HttpMessageHandler
     {
         public List<string> Calls { get; } = [];
         public bool Fast { get; set; } = fast;
+        public bool ThrottleNext { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
@@ -218,6 +257,13 @@ internal static class ModelSettingsCheck
             string action = follow ? "follow" : data.GetProperty("focus").GetString() switch
                 { "lukewarm" => "lookup", "" => "study", _ => throw new InvalidDataException("Wrong focus") };
             Calls.Add(action);
+            if (ThrottleNext)
+            {
+                ThrottleNext = false;
+                var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+                response.Headers.RetryAfter = new(TimeSpan.FromSeconds(1));
+                return response;
+            }
             var answer = action switch
             {
                 "lookup" => """{"meaning":"微温的","form":"形容词","usage":"描述咖啡不冷也不热。"}""",

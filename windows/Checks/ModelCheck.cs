@@ -76,7 +76,7 @@ internal static class ModelCheck
                     if (!sse)
                     {
                         if (chat) await context.Response.WriteAsJsonAsync(new
-                            { choices = new[] { new { message = new { content = answer, reasoning_content = "hidden" } } } });
+                            { choices = new[] { new { message = new { content = "<think>hidden</think>\n" + answer, reasoning_content = "hidden" } } } });
                         else await context.Response.WriteAsJsonAsync(new { output = new[] { new { type = "message",
                             content = new[] { new { type = "reasoning_text", text = "hidden" }, new { type = "output_text", text = answer } } } } });
                         return;
@@ -85,6 +85,8 @@ internal static class ModelCheck
                     {
                         await Event(context, new { choices = new[] { new { index = 1, delta = new { content = "ignored" } } } });
                         await Event(context, new { choices = new[] { new { delta = new { reasoning_content = "hidden" } } } });
+                        foreach (string part in new[] { "<th", "ink>\nhidden", "\n</thi", "nk>" })
+                            await Event(context, Delta(true, part));
                     }
                     else await Event(context, new { type = "response.reasoning_summary_text.delta", delta = "hidden" });
                     await Event(context, Delta(chat, "译"));

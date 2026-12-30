@@ -224,6 +224,7 @@ internal static class Tutor
     {
         using var stream = await content.ReadAsStreamAsync(token);
         var text = new StringBuilder();
+        var prefix = new AnswerPrefix();
         long lastUpdate = 0;
         bool previewedLine = false, reasoning = false;
         await foreach (var item in SseParser.Create(stream).EnumerateAsync(token))
@@ -253,6 +254,15 @@ internal static class Tutor
                 ? packet.Delta.GetString() : choice?.Delta?.Content;
             if (!string.IsNullOrEmpty(delta))
             {
+                delta = prefix.Read(delta);
+                if (prefix.Reasoning && !reasoning)
+                {
+                    reasoning = true;
+                    progress?.Invoke(new(ModelStage.Reasoning));
+                }
+            }
+            if (!string.IsNullOrEmpty(delta))
+            {
                 if (text.Length == 0) progress?.Invoke(new(ModelStage.FirstText));
                 text.Append(delta);
                 if (text.Length > 1024 * 1024) throw new StudyException("模型返回内容过长。");
@@ -279,16 +289,57 @@ internal static class Tutor
         var choice = reply?.Choices?.FirstOrDefault(c => c?.Index == 0);
         if (reply?.Error != null || reply?.Status is "failed" or "incomplete" or "cancelled" or "in_progress"
             || choice?.FinishReason is { Length: > 0 } reason && reason != "stop") throw Unfinished();
-        var answer = choice?.Message?.Content;
-        if (!string.IsNullOrWhiteSpace(answer)) return answer.Trim();
-        var parts = reply?.Output?.Where(item => item?.Type == "message")
-            .SelectMany(item => item!.Content ?? []).Where(block => block?.Type is null or "output_text" or "text")
-            .Select(block => block?.Text)
-            .Where(text => !string.IsNullOrWhiteSpace(text));
-        var text = string.Join("\n", parts ?? []).Trim();
+        var text = choice?.Message?.Content;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            var parts = reply?.Output?.Where(item => item?.Type == "message")
+                .SelectMany(item => item!.Content ?? []).Where(block => block?.Type is null or "output_text" or "text")
+                .Select(block => block?.Text)
+                .Where(value => !string.IsNullOrWhiteSpace(value));
+            text = string.Join("\n", parts ?? []);
+        }
+        text = new AnswerPrefix().Read(text).Trim();
         if (text.Length == 0) text = fallback.Trim();
         if (text.Length == 0) throw new StudyException("模型没有返回文本，请检查协议或切换模型。");
         return text;
+    }
+
+    // Some local gateways put a leading <think> block in content instead of a
+    // separate field. Hold only enough of a split tag to recognize the boundary.
+    private sealed class AnswerPrefix
+    {
+        private const string Open = "<think>", Close = "</think>";
+        private string pending = "";
+        private bool visible;
+        public bool Reasoning { get; private set; }
+
+        public string Read(string delta)
+        {
+            if (visible) return delta;
+            string value = pending + delta;
+            if (!Reasoning)
+            {
+                value = value.TrimStart();
+                if (value.Length < Open.Length && Open.StartsWith(value, StringComparison.OrdinalIgnoreCase))
+                {
+                    pending = value;
+                    return "";
+                }
+                Reasoning = value.StartsWith(Open, StringComparison.OrdinalIgnoreCase);
+            }
+            if (Reasoning)
+            {
+                int end = value.IndexOf(Close, StringComparison.OrdinalIgnoreCase);
+                if (end < 0)
+                {
+                    pending = value[Math.Max(0, value.Length - Close.Length + 1)..];
+                    return "";
+                }
+                value = value[(end + Close.Length)..].TrimStart();
+            }
+            visible = true;
+            return value;
+        }
     }
 
     private sealed record Catalog(ModelId?[]? Data);
