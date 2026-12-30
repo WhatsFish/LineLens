@@ -243,6 +243,7 @@ import Foundation
         precondition(ranked?.topics.map(\.label) == ["audit"])
         print("PASS vocabulary over transparent preference constructions")
 
+        try checkStudyStreaming()
         let presets = Provider.presets
         let ids = Set(presets.map(\.id))
         precondition(ids.count == presets.count && ids.isSuperset(of: ["openai", "deepseek", "xiaomi", "alibaba-cn", "moonshotai-cn", "ollama", "lm-studio"]))
@@ -686,5 +687,39 @@ extension Checks {
         renewed.disconnect()
         precondition(!renewed.connected && credential.isEmpty && book.data.imported.isEmpty && book.entries.count == 5)
         print("PASS MaiMemo token verification, automatic batching, existing terms, partial writes and disconnect")
+    }
+}
+
+
+extension Checks {
+    static func checkStudyStreaming() throws {
+        let kimi = Provider.presets.first { $0.id == "moonshotai-cn" }!
+        var service = Service(provider: kimi, address: kimi.address, model: "kimi-k3.2-flash", chat: true)
+        let body = service.studyBody("test", lowReasoning: true)
+        precondition(body["stream"] as? Bool == true && body["reasoning_effort"] as? String == "low")
+        precondition(service.studyBody("test", lowReasoning: false)["reasoning_effort"] == nil)
+        service.model = "kimi-k3"
+        precondition(service.studyBody("test", lowReasoning: true)["reasoning_effort"] == nil)
+        func check(_ json: String, _ expected: Service.StreamEvent) throws {
+            let event = try service.streamEvent(json, accumulated: "译文")
+            precondition(event == expected)
+        }
+        try check(#"{"choices":[{"delta":{"role":"assistant"}}]}"#, .ignored)
+        try check(#"{"choices":[{"delta":{"reasoning_content":"hidden"}}]}"#, .reasoning)
+        try check(#"{"choices":[{"delta":{"content":"正文"}}]}"#, .text("正文"))
+        try check(#"{"choices":[],"usage":{}}"#, .ignored)
+        try check(#"{"choices":[{"delta":{"content":"。"},"finish_reason":"stop"}]}"#, .finished("译文。"))
+        try check("[DONE]", .finished("译文"))
+        for packet in [#"{"choices":[{"finish_reason":"length"}]}"#, #"{"error":{"message":"failed"}}"#] {
+            precondition((try? service.streamEvent(packet, accumulated: "partial")) == nil)
+        }
+        service.provider = .custom
+        precondition(service.studyBody("test", lowReasoning: false)["stream"] as? Bool == false)
+        service = Service.load(.magpie)
+        service.chat = false
+        try check(#"{"type":"response.output_text.delta","delta":"正文"}"#, .text("正文"))
+        try check(#"{"type":"response.completed"}"#, .finished("译文"))
+        precondition((try? service.streamEvent("[DONE]", accumulated: "partial")) == nil)
+        print("PASS Kimi streaming, reasoning isolation, completion and Responses compatibility")
     }
 }
