@@ -231,6 +231,12 @@ internal static class Program
     internal static async Task ScreenshotAsync(Window main, string path)
     {
         await Task.Delay(350);
+        if (UiCapture.Offscreen)
+        {
+            var root = (FrameworkElement)System.Windows.Media.VisualTreeHelper.GetChild(main, 0);
+            UiCapture.Save(UiCapture.Render(root, main.Background), path);
+            return;
+        }
         using var image = await WindowCapture.SnapshotAsync(Target(main));
         using var output = File.Open(path, FileMode.CreateNew, FileAccess.ReadWrite);
         using var stream = output.AsRandomAccessStream();

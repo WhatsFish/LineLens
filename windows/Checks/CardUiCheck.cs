@@ -57,7 +57,8 @@ internal static class CardUiCheck
         var video = new SampleWindow();
         video.Captions.Text = "I am asking you to take a few\nounces of lukewarm coffee.";
         var main = new MainWindow(store, null, mock.Address, value => copied = value,
-            availableWindows: () => [Program.Target(video)]);
+            availableWindows: () => [Program.Target(video)], dataFolder: temp.FullName,
+            follow: UiCapture.Sample(video, temp.FullName));
         var delayed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         const string pattern = "本句用法｜这里在提出明确的请求。\n关键结构｜ask + 人 + to + 动词原形\n例句｜I asked her to stay. 我请她留下。";
         int attempts = 0;
@@ -158,6 +159,7 @@ internal static class CardUiCheck
             Click(panel.Full);
             Require(main.Reading == null && Answer(main).Contains("派生词") && mock.Requests.Count == 10, "Lost page on full view");
             var report = new SettingsWindow(store, null, timings: main.Timings) { Owner = main };
+            report.MaxHeight = Math.Min(620, report.MaxHeight);
             report.Show();
             await report.Dispatcher.InvokeAsync(report.UpdateLayout, DispatcherPriority.ApplicationIdle);
             var settingsHeight = report.ActualHeight;

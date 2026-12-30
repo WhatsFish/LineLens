@@ -127,7 +127,8 @@ internal static class ViewingCheck
         video.Show();
         var target = Program.Target(video);
         var main = new MainWindow(new SettingsStore(Path.Combine(folder.FullName, "test.dat")), () => target, mock.Address,
-            _ => throw new Exception("Unexpected copy"), () => [target], folder.FullName, Register);
+            _ => throw new Exception("Unexpected copy"), () => [target], folder.FullName, Register,
+            UiCapture.Sample(video, folder.FullName));
         async Task Shot(Window window, string name)
         {
             await window.Dispatcher.InvokeAsync(window.UpdateLayout, DispatcherPriority.ApplicationIdle);
@@ -195,7 +196,9 @@ internal static class ViewingCheck
             main.HandleShortcut(Key.Escape, ModifierKeys.None);
             Require(panel.IsVisible && !bar.IsVisible && main.Reading == null, "Esc must leave only follow");
             bindings[follow]();
-            Require(!main.Follow.Live && !bar.IsVisible && panel.HistoryList.IsVisible, "History and standby overlap");
+            Require(!main.Follow.Live && !bar.IsVisible && panel.ReviewPane.IsVisible, "Stop must show only the learning review");
+            Click(panel.Expand);
+            Require(panel.HistoryList.IsVisible && !bar.IsVisible, "History and standby overlap");
             panel.Close();
             Require(bar.IsVisible && mock.Batches.Count == 1 && main.Follow.Extraction.Enabled,
                 "Closing last panel lost standby, resent a caption or changed the preference");

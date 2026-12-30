@@ -117,6 +117,8 @@ Remove-Item -LiteralPath $zip
 
 跨端 UI 改动先打开[按版本索引的 Mac 参考图](../design/README.md)。给 --cards-ui 传空目录后，reference-home.png 和 study.png 使用共享样例。在[对齐表](../design/FEATURE_PARITY.md)记录实际构建、缩放、截图和保留差异。
 
+`--cards-ui`、`--watch-ui`、`--notebook-ui` 默认用 Windows Graphics Capture 截取测试窗口。独立桌面无可捕获帧时，可以只在检查进程设置 `LINELENS_WPF_CAPTURE=1`，直接渲染 WPF 客户区，仍对自制字幕运行本地 OCR。此模式需要可创建窗口的桌面，不会自动隔离桌面；不验证 WGC、系统焦点或原生窗口装饰。`--controls-ui` 始终渲染测试控件。每项传不同的空目录。
+
 在仓库根目录的 PowerShell 中依次运行。首次构建后，各项检查都可以离线运行，不需要账号、用户视频或 API Key。最后两项需要相应浏览器和可见的交互式桌面。
 
 ```powershell

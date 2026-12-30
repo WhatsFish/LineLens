@@ -583,8 +583,7 @@ public partial class MainWindow : Window
             {
                 SetLine("");
                 Notice($"正在{stage}…");
-                using var capture = new WindowCapture(target, Follow.UseSystemOcr);
-                var text = await capture.ReadCaptionAsync(token);
+                var text = await Follow.ReadOnceAsync(target, token);
                 token.ThrowIfCancellationRequested();
                 target.Validate();
                 if (study && Follow.RecordStudy(target, text) is { } sentence) SelectCaption(sentence);
