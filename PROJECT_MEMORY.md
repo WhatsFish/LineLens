@@ -24,7 +24,7 @@ macOS 和 Windows 的开发者及 AI 会话都可以维护本文。打开任务�
 
 macOS 0.7.2 Build 46 · 首次配置用 I like lukewarm coffee. 验证译文、重点和对应讲解后保存。已配置用户可直接保存设置。内置模型预设标为 Beta，区分目录校验、模拟接口和真实账号验证。Windows 0.7.1 预览包早于共享预设。
 
-Mac 和 Windows 的 [共享预设](shared/models.json) 随包交付。新增 Bearer 鉴权的 Chat Completions 或 Responses 服务时，在目录中增加稳定 ID、显示名、基础地址、协议和按优先级排列的文本模型。Magpie 的流式路径和自定义地址仍由客户端处理。已保存配置沿用旧标识，Windows 的枚举值 0–3 保留，新增服务持久化目录 ID。模型候选参考 Models.dev，公开目录只用于开发时核对，禁止用在线数据直接改写密钥接收地址。
+Mac 和 Windows 的 [共享预设](shared/models.json) 随包交付。新增 Bearer 鉴权的 Chat Completions 或 Responses 服务时，在目录中增加稳定 ID、显示名、基础地址、协议和按优先级排列的文本模型。macOS 0.7.3 两种协议默认请求流式输出，Magpie 和自定义网关可按服务关闭。服务端返回完整 JSON 时直接解析，避免重复计费。Kimi K3.2 Flash 默认使用低推理强度，可关闭「快速精读与查词」。性能诊断区分响应头、推理、首段正文和完整响应，推理内容不进入学习卡。Windows 的流式路径仍限 Magpie Responses。已保存配置沿用旧标识，Windows 的枚举值 0–3 保留，新增服务持久化目录 ID。模型候选参考 Models.dev，公开目录只用于开发时核对，禁止用在线数据直接改写密钥接收地址。
 
 运行 `python3 scripts/model_catalog.py` 校验配置，可追加 Models.dev 的 api.json 快照路径检查地址、文本能力与弃用状态。Mac 使用 `bash scripts/tool.sh model <服务 ID> [模型 ID]` 逐项验证精读、指定查词和跟看，按需从环境变量 LINELENS_TEST_KEY 读取该服务凭据。每次最多三次调用，可能计费。用固定咖啡例句，仅记录本次结果，精读耗时从调用 Tutor 到首段正文或完整回复。通过格式检查仍需人工判断学习质量。Windows 运行 Checks 验证目录和地址，再实测新旧设置切换。
 

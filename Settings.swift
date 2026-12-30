@@ -83,6 +83,10 @@ struct SettingsView: View {
                 }
                     .buttonStyle(.borderedProminent).disabled(!valid || loading)
             }
+            if draft.provider.editable {
+                Toggle("流式输出", isOn: $draft.streaming).toggleStyle(.switch).controlSize(.small)
+                    .help("如果接口拒绝流式请求，可关闭后再试。")
+            }
             if draft.supportsFastStudy {
                 Toggle("快速精读与查词（低推理强度）", isOn: Binding(
                     get: { !standardReasoning }, set: { standardReasoning = !$0 }
@@ -141,6 +145,7 @@ struct SettingsView: View {
         }
         .onDisappear { request?.cancel() }
         .onChange(of: draft.model) { _, _ in if manualModel { message = "" } }
+        .onChange(of: draft.streaming) { _, _ in message = "" }
         .onChange(of: draft.chat) { _, _ in message = "" }
     }
     private func updateKey(_ value: String) {

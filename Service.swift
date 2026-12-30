@@ -46,12 +46,16 @@ struct Provider: Decodable, Hashable {
 typealias StudyEvent = @MainActor (_ stage: String, _ partial: String?) -> Void
 
 struct Service: Equatable {
-    var supportsFastStudy: Bool { provider == .magpie && model == "copilot/gpt-6.1-terra" && !chat }
+    var supportsFastStudy: Bool {
+        if chat { return provider.id == "moonshotai-cn" && model == "kimi-k3.2-flash" }
+        return provider == .magpie && model == "copilot/gpt-6.1-terra"
+    }
     var fastStudy: Bool { supportsFastStudy && !UserDefaults.standard.bool(forKey: "standardReasoning") }
     var provider: Provider
     var address: String
     var model: String
     var chat: Bool
+    var streaming = true
 
     static func load(_ provider: Provider) -> Service {
         let defaults = UserDefaults.standard
@@ -65,7 +69,7 @@ struct Service: Equatable {
         if provider.editable { address = saved?["address"] as? String ?? address }
         let chat = provider.editable ? saved?["chat"] as? Bool : nil
         return Service(provider: provider, address: address, model: saved?["model"] as? String ?? model,
-                       chat: chat ?? (provider.protocol == .chat))
+                       chat: chat ?? (provider.protocol == .chat), streaming: saved?["streaming"] as? Bool ?? true)
     }
     static var active: Service {
         let name = UserDefaults.standard.string(forKey: "provider") ?? ""
@@ -74,7 +78,7 @@ struct Service: Equatable {
     var account: String { provider.storageID + "|" + address }
     func save() {
         let defaults = UserDefaults.standard
-        defaults.set(["model": model, "address": address, "chat": chat], forKey: "service." + provider.storageID)
+        defaults.set(["model": model, "address": address, "chat": chat, "streaming": streaming], forKey: "service." + provider.storageID)
         defaults.set(provider.storageID, forKey: "provider")
     }
     func url() throws -> URL {
@@ -139,19 +143,67 @@ struct Service: Equatable {
     }
     private static let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
 
-    // Only opt into SSE for the verified Magpie Responses route. Other providers
-    // can keep returning a single JSON response.
+    func studyBody(_ input: String, lowReasoning: Bool) -> [String: Any] {
+        var body: [String: Any] = ["model": model, "stream": streaming]
+        if chat {
+            body["messages"] = [["role": "user", "content": input]]
+            if lowReasoning && supportsFastStudy { body["reasoning_effort"] = "low" }
+        } else {
+            body["input"] = input
+            if lowReasoning && supportsFastStudy { body["reasoning"] = ["effort": "low"] }
+        }
+        return body
+    }
+
+    enum StreamEvent: Equatable {
+        case text(String)
+        case reasoning
+        case finished(String)
+        case ignored
+    }
+
+    func streamEvent(_ payload: String, accumulated: String) throws -> StreamEvent {
+        if payload == "[DONE]" {
+            guard chat else { throw Issue("流式响应提前中断，请重试。") }
+            return .finished(accumulated)
+        }
+        guard let packet = try JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any] else {
+            throw Issue("流式响应格式异常。")
+        }
+        if let error = packet["error"], !(error is NSNull) { throw Issue("模型未完成回答，请重试。") }
+        switch packet["type"] as? String {
+        case "response.output_text.delta":
+            return .text(packet["delta"] as? String ?? "")
+        case "response.reasoning_text.delta", "response.reasoning_summary_text.delta": return .reasoning
+        case "response.completed":
+            if let result = packet["response"] as? [String: Any] { return .finished((try? outputText(result)) ?? accumulated) }
+            return .finished(accumulated)
+        case "error", "response.failed", "response.incomplete":
+            throw Issue("模型未完成回答，请重试。")
+        default: break
+        }
+        guard chat, let choices = packet["choices"] as? [[String: Any]],
+              let choice = choices.first(where: { ($0["index"] as? Int ?? 0) == 0 }) else { return .ignored }
+        let reason = choice["finish_reason"] as? String ?? ""
+        if !reason.isEmpty && reason != "stop" {
+            throw Issue("模型未完成回答，请重试。")
+        }
+        let delta = choice["delta"] as? [String: Any]
+        let content = delta?["content"] as? String ?? ""
+        if reason == "stop" { return .finished(accumulated + content) }
+        if !content.isEmpty { return .text(content) }
+        let reasoning = delta?["reasoning_content"] as? String ?? delta?["reasoning"] as? String
+        if reasoning?.isEmpty == false { return .reasoning }
+        return .ignored
+    }
+
     func study(_ input: String, key: String, focus: String, event: StudyEvent) async throws -> String {
         guard !model.isEmpty else { throw Issue("请先选择模型。") }
-        let streaming = provider == .magpie && !chat
-        var body: [String: Any] = ["model": model, "stream": streaming]
-        if chat { body["messages"] = [["role": "user", "content": input]] }
-        else { body["input"] = input }
-        if fastStudy { body["reasoning"] = ["effort": "low"] }
+        let body = studyBody(input, lowReasoning: fastStudy)
         let request = try makeRequest(chat ? "chat/completions" : "responses", key: key, body: body)
         await event("发出请求", nil)
         let (bytes, response) = try await Self.session.bytes(for: request)
-        await event("收到响应头", nil)
+        await event(response.mimeType == "text/event-stream" ? "收到响应头 · 流式" : "收到响应头 · 整包", nil)
         try validate(response)
         guard response.mimeType == "text/event-stream" else {
             var data = Data()
@@ -161,6 +213,7 @@ struct Service: Equatable {
             return try outputText(json)
         }
         var text = ""
+        var sawReasoning = false
         var hasLine = false
         var preview = ""
         var lastUpdate = ContinuousClock.now
@@ -168,11 +221,16 @@ struct Service: Equatable {
             try Task.checkCancellation()
             guard row.hasPrefix("data:") else { continue }
             let payload = row.dropFirst(5).trimmingCharacters(in: .whitespaces)
-            if payload == "[DONE]" { break }
-            guard let packet = try JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any] else { continue }
-            switch packet["type"] as? String {
-            case "response.output_text.delta":
-                guard let delta = packet["delta"] as? String, !delta.isEmpty else { continue }
+            guard !payload.isEmpty else { continue }
+            switch try streamEvent(payload, accumulated: text) {
+            case .ignored: continue
+            case .reasoning:
+                if !sawReasoning {
+                    sawReasoning = true
+                    await event("收到首段推理", nil)
+                }
+            case .text(let delta):
+                guard !delta.isEmpty else { continue }
                 let first = text.isEmpty
                 text += delta
                 if !focus.isEmpty {
@@ -196,13 +254,10 @@ struct Service: Equatable {
                     await event("", text)
                     lastUpdate = .now
                 }
-            case "response.completed":
+            case .finished(let result):
+                guard !result.isEmpty else { throw Issue("模型没有返回文本。") }
                 await event("收到完整响应", nil)
-                if let result = packet["response"] as? [String: Any], let final = try? outputText(result) { return final }
-                guard !text.isEmpty else { throw Issue("模型没有返回文本。") }
-                return text
-            case "error", "response.failed", "response.incomplete": throw Issue("模型未完成回答，请重试。")
-            default: continue
+                return result
             }
         }
         try Task.checkCancellation()
