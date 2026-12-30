@@ -1,6 +1,11 @@
 using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -88,11 +93,141 @@ internal static class ModelSettingsCheck
             Save(draft);
             Require(mock.Validations == 2 && store.Load()?.AllowText == true, "Reposted after explicit test");
             Console.WriteLine("PASS WPF first validation, invalid and stale responses, test reuse, refresh, DPAPI, save and revoke");
+            await CheckProfiles(store, path);
         }
         finally
         {
             store.Save(null);
             folder.Delete();
+        }
+    }
+
+    private static async Task CheckProfiles(SettingsStore store, string path)
+    {
+        foreach (int id in Enumerable.Range(0, 4))
+        {
+            var address = id == 2 ? "https://example.invalid/v1" : ModelSettings.DefaultAddress((Provider)id);
+            var legacy = new { Provider = id, Address = address, Model = "legacy", Chat = id is 1 or 2, Key = Guid.NewGuid().ToString("N") };
+            File.WriteAllBytes(path, ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(legacy), null, DataProtectionScope.CurrentUser));
+            var loaded = store.Load()!;
+            Require((int)loaded.Provider == id && loaded.Key == legacy.Key && loaded.Address == address &&
+                loaded.Chat == legacy.Chat && !loaded.AllowText && !loaded.NeedsValidation && loaded.Streaming, "Legacy DPAPI profile");
+        }
+        foreach (string id in ModelPreset.All.Select(p => p.Id).Append("magpie").Append("custom"))
+        {
+            store.Save(null);
+            var preset = ModelPreset.All.SingleOrDefault(p => p.Id == id);
+            var provider = id switch { "openai" => Provider.OpenAI, "deepseek" => Provider.DeepSeek,
+                "magpie" => Provider.Magpie, "custom" => Provider.Custom, _ => Provider.Catalog };
+            bool chat = preset?.Protocol == "chat" || id == "custom";
+            var model = preset?.Models.FirstOrDefault() ?? (id == "magpie" ? ModelSettings.DefaultModel : "fixture-text");
+            var address = preset?.Address ?? (id == "magpie" ? ModelSettings.MagpieAddress : "https://example.invalid/v1");
+            var key = preset?.Local == true || id == "magpie" ? "" : Guid.NewGuid().ToString("N");
+            var api = new SampleApi(address, model, key, chat, id == "moonshotai-cn");
+            using var client = new HttpClient(api);
+            var dialog = new SettingsWindow(store, null, transport: client);
+            if (provider == Provider.Catalog)
+                dialog.Service.SelectedItem = dialog.Service.Items.OfType<ComboBoxItem>().Single(i => i.Tag as string == id);
+            else dialog.Service.SelectedIndex = (int)provider;
+            if (provider == Provider.Custom) dialog.Address.Text = address;
+            dialog.Secret.Password = key;
+            dialog.Model.Text = "manual";
+            Click(dialog.Refresh);
+            await Until(() => dialog.Refresh.IsEnabled, id + " models");
+            Require(dialog.Models.SequenceEqual([model]) && dialog.Model.Text == "manual" && api.Calls.Count == 0, id + " manual/list");
+            dialog.Model.SelectedItem = model;
+            dialog.ShareText.IsChecked = true;
+            Save(dialog);
+            var saved = store.Load()!;
+            Require(saved.Model == model && saved.Provider == provider && saved.Address == address && saved.Key == key &&
+                saved.Chat == chat && saved.AllowText && saved.Streaming && api.Calls.SequenceEqual(["study"]), id + " first save");
+            var service = dialog.Value!;
+            Require(ReferenceEquals(service.Transport, client), "Missing isolated transport");
+            var study = new StudySession(Tutor.Sample, "", service);
+            var timings = new StudyTimings();
+            timings.Begin(new(), false, chat);
+            bool preview = false, completed = false;
+            await study.LoadAsync(new(), default, card =>
+            {
+                if (card?.Translation == "我喜欢温咖啡。" && !completed) preview = true;
+            }, progress: p => { timings.Observe(p); completed |= p.Stage == ModelStage.Completed; });
+            timings.Finish("完成");
+            Require(preview && completed && study.Card is { Selected.Expression: "lukewarm", Selected.Meaning: "微温的" } &&
+                study.Card.HasExplanation() && !timings.Entries.Single().Contains("coffee"), id + " sentence");
+            var lookup = new StudySession(Tutor.Sample, "", service);
+            await lookup.LoadAsync(new("lukewarm"), default, _ => { });
+            Require(lookup.Card is { Selected.Expression: "lukewarm", Selected.Meaning: "微温的" }
+                && lookup.Card.HasExplanation(), id + " lookup");
+            var learning = new LearningSession();
+            learning.Enable(service, new Caption(Tutor.Sample, DateTimeOffset.Now));
+            learning.Finish();
+            await learning.Completion.WaitAsync(TimeSpan.FromSeconds(2));
+            Require(learning.Review.Single() is { Source: "I like lukewarm coffee.", Point.Quote: "lukewarm", Point.Meaning: "微温的" }
+                && api.Calls.SequenceEqual(["study", "study", "lookup", "follow"]), id + " follow");
+            var restored = new SettingsWindow(store, saved, transport: client);
+            Require(restored.ShareText.IsChecked == true && restored.Model.Text == model && restored.Secret.Password == key,
+                id + " restart");
+            if (saved.IsKimi)
+            {
+                Require(restored.FastStudy.Visibility == Visibility.Visible, "Kimi fast study hidden");
+                restored.FastStudy.IsChecked = false;
+                api.Fast = false;
+                Click(restored.Test);
+                await Until(() => restored.Test.IsEnabled, "Kimi standard reasoning");
+                Require(restored.Error.Text.Contains("精读通过"), "Kimi fast opt-out");
+            }
+            int before = api.Calls.Count;
+            restored.ShareText.IsChecked = false;
+            Save(restored);
+            Require(store.Load() is { AllowText: false } revoked && (!revoked.IsKimi || !revoked.FastStudy)
+                && api.Calls.Count == before, id + " revocation");
+            var changed = new SettingsWindow(store, saved, transport: client);
+            changed.Service.SelectedIndex = (int)(provider == Provider.OpenAI ? Provider.Custom : Provider.OpenAI);
+            Require(changed.ShareText.IsChecked == false && changed.Secret.Password == "", id + " receiver isolation");
+            changed.Close();
+            Console.WriteLine($"PASS simulated {id}/{model} {(chat ? "Chat" : "Responses")} list/manual, sample, study/lookup/follow, restart, revoke");
+        }
+    }
+
+    private sealed class SampleApi(string address, string model, string key, bool chat, bool fast) : HttpMessageHandler
+    {
+        public List<string> Calls { get; } = [];
+        public bool Fast { get; set; } = fast;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Require(request.Headers.Authorization?.ToString() == (key.Length == 0 ? null : "Bearer " + key), "Wrong credential");
+            if (request.Method == HttpMethod.Get)
+            {
+                Require(request.RequestUri!.AbsoluteUri == address + "/models", "Catalog route");
+                return new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new
+                    { data = new[] { model, "qwen-vl-ocr", "video-1", "image-only", model }.Select(id => new { id }) })) };
+            }
+            Require(request.RequestUri!.AbsoluteUri == address + (chat ? "/chat/completions" : "/responses"), "Study route");
+            using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+            var body = json.RootElement;
+            Require(body.GetProperty("model").GetString() == model && body.GetProperty("stream").GetBoolean()
+                && body.TryGetProperty("reasoning_effort", out var effort) == Fast && (!Fast || effort.GetString() == "low"), "Study options");
+            string input = (chat ? body.GetProperty("messages")[0].GetProperty("content") : body.GetProperty("input")).GetString()!;
+            using var payload = JsonDocument.Parse(input[(input.LastIndexOf('\n') + 1)..]);
+            var data = payload.RootElement;
+            bool follow = data.ValueKind == JsonValueKind.Array;
+            Require(follow ? data.GetArrayLength() == 1 && data[0].GetString() == "I like lukewarm coffee."
+                : data.GetProperty("current").GetString() == "I like lukewarm coffee." && data.GetProperty("previous").GetString() == "",
+                "Only the fixed sample may be sent");
+            string action = follow ? "follow" : data.GetProperty("focus").GetString() switch
+                { "lukewarm" => "lookup", "" => "study", _ => throw new InvalidDataException("Wrong focus") };
+            Calls.Add(action);
+            var answer = action switch
+            {
+                "lookup" => """{"meaning":"微温的","form":"形容词","usage":"描述咖啡不冷也不热。"}""",
+                "follow" => """[{"quote":"lukewarm","index":0,"kind":"词汇","meaning":"微温的"}]""",
+                _ => "我喜欢温咖啡。\n词汇｜lukewarm｜微温的\n本句用法｜这里形容咖啡的温度。"
+            };
+            int split = action == "study" ? answer.IndexOf('\n') + 1 : answer.Length / 2;
+            var packets = new[] { ModelCheck.Delta(chat, answer[..split]), ModelCheck.Delta(chat, answer[split..]), ModelCheck.Stop(chat) };
+            var events = string.Concat(packets.Select(packet => $"data: {JsonSerializer.Serialize(packet)}\n\n"));
+            return new(HttpStatusCode.OK) { Content = new StringContent(events, Encoding.UTF8, "text/event-stream") };
         }
     }
 
