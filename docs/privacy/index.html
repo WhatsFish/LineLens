@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>隐私政策 · LineLens</title>
+  <meta name="description" content="了解 LineLens 如何在本机识别字幕，何时向 AI 服务和墨墨发送文字，以及如何关闭提取、管理和删除学习数据。">
+  <link rel="icon" href="../assets/icon.png">
+  <link rel="stylesheet" href="../motion/motion.css">
+  <style>
+    .page { width: min(90%, 1040px); margin-inline: auto }
+    .columns { display: grid; grid-template-columns: max(215px, 26%) 1fr; gap: 6%; align-items: start }
+    header { position: static; display: block; height: auto; background: var(--ink) }
+    .bar { display: flex; align-items: center; justify-content: space-between; padding-block: 22px; border-bottom: 1px solid #ffffff30; font-size: 15px }
+    .intro { padding-block: clamp(30px, 5vw, 62px); line-height: 1.8 }
+    h1 { font-size: clamp(36px, 5vw, 52px); margin-bottom: 14px }
+    .meta { font-size: 15px; color: #c0d3cf; text-wrap: balance }
+    .lead { font-size: clamp(18px, 2vw, 21px); margin-bottom: 16px; text-wrap: balance }
+    .lead strong { color: var(--gold) }
+    main { padding-block: clamp(36px, 5vw, 64px) }
+    nav.contents { position: sticky; top: 32px; left: auto; transform: none; display: grid; gap: 4px; justify-items: start; color: #41615d }
+    nav.contents a { display: block; padding-block: 10px }
+    .contents a:hover, footer a:hover { text-decoration: underline; text-underline-offset: 4px }
+    section { scroll-margin-top: 28px; color: #334844; line-height: 1.9; font-size: 17px }
+    section + section { margin-top: 36px; padding-top: 36px; border-top: 1px solid #d5dcd9 }
+    h2, section strong { color: var(--ink) }
+    h2 { font-size: clamp(23px, 2.6vw, 28px); margin-bottom: 18px }
+    section p + p { margin-top: 14px }
+    section a { color: var(--teal); text-decoration: underline; text-underline-offset: 4px }
+    footer { justify-content: space-between }
+    @media (max-width: 800px) {
+      .columns { grid-template-columns: 1fr; gap: 24px }
+      .bar { padding-block: 16px }
+      h1 { margin-bottom: 8px }
+      .meta { font-size: 14px }
+      main { padding-top: 12px }
+      nav.contents { position: static; margin: 0; grid-template-columns: repeat(3, 1fr); gap: 0; justify-items: center; padding-bottom: 12px; border-bottom: 1px solid #d5dcd9 }
+      section { font-size: 16px }
+      section + section { margin-top: 28px; padding-top: 28px }
+    }
+  </style>
+</head>
+<body id="top">
+  <header>
+    <div class="page bar">
+      <a class="brand" href="../"><img src="../assets/icon.png" width="43" height="43" alt="">LineLens</a>
+      <a href="../">← 返回主页</a>
+    </div>
+    <div class="page columns intro">
+      <div>
+        <h1>隐私政策</h1>
+        <p class="meta">适用于 LineLens Windows 版、macOS 版及本网站</p>
+        <p class="meta">发布者：WhatsFish</p>
+        <p class="meta">生效日期：<time datetime="2026-12-30">2026 年 12 月 30 日</time></p>
+      </div>
+      <div>
+        <p class="lead"><strong>字幕在本机识别，截图不上传。</strong>使用 AI 时，所选模型服务会收到字幕文字。连接墨墨并核对或同步时，墨墨会收到收藏的表达。</p>
+        <p><strong>只想在本机跟看？</strong>「AI 提取」默认开启。点「跟看视频」，先关闭「AI 提取」，再选择窗口。应用会记住选择，跟看快捷键也会沿用。关闭提取后，主动精读或查词仍会发送文字。</p>
+      </div>
+    </div>
+  </header>
+
+  <main class="page columns">
+    <nav class="contents" aria-label="隐私政策目录">
+      <a href="#screen">屏幕与字幕</a>
+      <a href="#ai">AI 服务</a>
+      <a href="#storage">本地数据</a>
+      <a href="#maimemo">墨墨同步</a>
+      <a href="#network">更新与网站</a>
+      <a href="#contact">联系与变更</a>
+    </nav>
+    <div>
+      <section id="screen">
+        <h2>如何读取屏幕上的字幕？</h2>
+        <p>选窗时，LineLens 在本机读取窗口标题等信息，帮助你找到视频。Mac 还会在本机生成窗口预览；Windows 不抓取缩略图。Mac 需要屏幕录制权限，可在系统设置的「隐私与安全性」中撤销。</p>
+        <p>应用截取你选择的窗口或按快捷键时的前台窗口，在内存中识别文字（OCR），不把画面存成文件。跟看会持续读取同一窗口，切换应用后也会继续；点「停止」结束截取。Windows 的「本地取句 → 识别字幕」可单次识别，不调用 AI。</p>
+        <p>识别结果可能误含画面中的其他文字。请避开含个人信息的窗口，不要提交敏感内容或无权分享的他人信息。</p>
+      </section>
+
+      <section id="ai">
+        <h2>什么时候会向 AI 发送文字？</h2>
+        <p><strong>跟看提取。</strong>你主动开始跟看、模型已就绪且「AI 提取」开启时，应用会分批发送当前和后续字幕，生成学习重点和小结。跟看中也可关闭提取，本地识别继续。直接点「停止」后仍可能处理已排队的字幕；如不希望继续发送，请先关闭提取。</p>
+        <p><strong>精读和查词。</strong>点击台词、使用精读快捷键或提交输入的文字时，应用会发送原句、所选词或重点，以及同一来源中可用的最多八句前文，用于翻译和讲解。切换重点、自动补问缺失的讲解或重试时可能再次请求。取消不能撤回已发出的请求。</p>
+        <p><strong>连接和验证。</strong>获取模型列表不发送台词。Mac 配置后启动时会尝试刷新列表；「验证并开始」和「测试精读」会发送固定英文例句。Windows 保存配置本身不发请求；没有保存配置时，启动会尝试获取本机 Magpie 的模型列表，不带密钥。即使未手动配置，跟看提取也可能使用本机 Magpie。</p>
+        <p><strong>接收方。</strong>请求直接发往所用的模型服务（如 DeepSeek、OpenAI）或自定义地址。获取列表及调用模型时，如提供了 API 密钥，应用会将其发给该服务验证身份。调用模型还会发送模型标识和提示词。远程接口使用 HTTPS，本机接口可用 HTTP。本机服务或自定义网关也可能把内容转发给其他提供商，请先核对地址和服务方的数据政策。</p>
+      </section>
+
+      <section id="storage">
+        <h2>本机保存什么，如何删除？</h2>
+        <p><strong>历史和诊断。</strong>跟看历史和学习小结在内存中，开始新一轮跟看或退出应用时清空。精读结果可在本次运行中复用。「设置 → 性能诊断」仅在内存中保留最近十次操作的类型、模型或接口、阶段耗时等信息，用于排查延迟，退出即清空。Windows 请从托盘退出，关闭主窗口通常只是隐藏。</p>
+        <p><strong>单词本。</strong>收藏和导入的表达、原句、译文、讲解、笔记及收藏时间等保存在本机数据库中，直到你删除。可在「单词本」中查看、编辑、导出或批量删除。Mac 朗读时会把所选表达交给系统语音合成。</p>
+        <p><strong>设置和凭据。</strong>快捷键、提取偏好、服务地址和模型选择等保留在本机，直到你更改或清除。可在应用设置和选窗界面查看和调整。Mac 用钥匙串保存 API 密钥和墨墨令牌，可在对应模型设置中「删除已保存的密钥」。Windows 用当前用户的数据保护机制（DPAPI）加密保存模型配置和墨墨令牌，可在模型设置中「清除配置」。</p>
+        <p><strong>副本和保护。</strong>单词本及导出的 Anki 文本、CSV 和 JSON 备份未由应用另行加密，可能包含原句和个人笔记。请保护设备账户和文件。复制内容会进入系统剪贴板。删除收藏不会清除导出文件、剪贴板历史或云盘副本，请分别管理和删除。</p>
+      </section>
+
+      <section id="maimemo">
+        <h2>连接墨墨后会同步什么？</h2>
+        <p>墨墨背单词是可选服务。在设置或单词本中连接时，应用通过 HTTPS 向墨墨提交个人令牌，查询学习记录数量以验证授权。首次连接时，自动同步在 Mac 上默认勾选，在 Windows 上默认关闭，可在连接前更改。</p>
+        <p>核对或同步时，LineLens 向墨墨发送收藏的词汇、短语和搭配的拼写及对应词条标识，用于匹配词库和查询学习记录，不发送句式、原句、译文、讲解或笔记。「核对学习计划」仅查询。「立即同步」或开启自动同步会把匹配且没有学习记录的表达加入学习计划。自动同步包括已有和新增收藏。</p>
+        <p>可关闭自动同步，或点「断开连接」移除本机令牌和同步标记。断开连接或取消本地收藏不会删除墨墨的学习记录。请在墨墨管理远端数据和令牌授权。</p>
+      </section>
+
+      <section id="network">
+        <h2>还有哪些联网情形？</h2>
+        <p><strong>检查更新。</strong>Mac 版默认通过 Sparkle 自动访问 GitHub Pages 上的更新清单，也可手动检查，从 GitHub 下载更新。可在设置中关闭「自动检查新版本」。Windows 预览版由你手动下载更新。更新请求不包含字幕或笔记。</p>
+        <p><strong>访问网站。</strong>本网站由 GitHub Pages 托管，不使用广告或分析跟踪器。即使未登录，GitHub Pages 也会出于安全目的记录并保存访问者的 IP 地址。详见 <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub 隐私声明</a>。</p>
+        <p>网站另有墨墨授权回调页。若墨墨跳转到该页，访问地址可能含授权码或错误信息及状态参数。页面会清理地址栏，点击返回时才把结果交给应用。上述个人令牌连接不经过该页。</p>
+        <p>联网时，接收服务可获取 IP 地址等连接信息。模型服务、墨墨和 GitHub 各自按照其政策及你的账户设置处理和保留数据。清除本机数据不会删除对方已收到的信息；如需查阅或删除，请使用相应服务的账户工具或联系该服务方。</p>
+      </section>
+
+      <section id="contact">
+        <h2>隐私咨询与政策变更</h2>
+        <p>如有一般隐私问题，可通过 <a href="https://github.com/WhatsFish/LineLens/issues">LineLens 的 GitHub Issues</a> 联系发布者 WhatsFish。<strong>讨论区是公开的，请勿发布个人信息、截图、API 密钥或令牌。</strong></p>
+        <p>数据处理方式发生变化时，我们会在本页更新政策并标明新的生效日期。</p>
+      </section>
+    </div>
+  </main>
+  <footer class="page">
+    <a href="../">← 返回 LineLens 主页</a>
+    <a href="#top">回到顶部 ↑</a>
+  </footer>
+</body>
+</html>

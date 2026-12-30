@@ -287,6 +287,26 @@ private final class ReadingPanel: StudyPanel {
         set { updates.updater.automaticallyChecksForUpdates = newValue }
     }
     @objc func checkUpdates() { updates.checkForUpdates(nil) }
+
+    // Sparkle uses separate windows for checking, offering and installing updates.
+    // Only raise one once it takes focus, so scheduled checks stay in the background.
+    private weak var updateWindow: NSWindow?
+
+    @objc private func updateWindowBecameKey(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow,
+              let controller = window.windowController,
+              Bundle(for: type(of: controller)) == Bundle(for: SPUStandardUpdaterController.self) else { return }
+        updateWindow = window
+        raiseUpdateWindow()
+    }
+
+    private func raiseUpdateWindow() {
+        updateWindow?.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        updateWindow?.level = .normal
+    }
     #endif
 
     func setupPanels() {
@@ -325,6 +345,8 @@ private final class ReadingPanel: StudyPanel {
         onboarding = UserDefaults.standard.string(forKey: "provider") == nil && UserDefaults.standard.dictionary(forKey: "modelCache") == nil && UserDefaults.standard.string(forKey: "model") == nil
         settings = onboarding
         #if !LINELENS_TOOLS
+        NotificationCenter.default.addObserver(self, selector: #selector(updateWindowBecameKey(_:)),
+                                               name: NSWindow.didBecomeKeyNotification, object: nil)
         _ = updates
         #endif
         if CommandLine.arguments.contains("--check-maimemo") { showingNotebook = true }
@@ -498,6 +520,12 @@ private final class ReadingPanel: StudyPanel {
         follow.avoidOverlap(with: panel)
     }
     private func returnToVideo() {
+        #if !LINELENS_TOOLS
+        if let updateWindow, updateWindow.isVisible, !updateWindow.isMiniaturized {
+            updateWindow.makeKeyAndOrderFront(nil)
+            return
+        }
+        #endif
         if previousApp?.activate(options: []) != true { NSApp.deactivate() }
     }
     func dismiss() {
@@ -518,6 +546,9 @@ private final class ReadingPanel: StudyPanel {
     }
     func applicationDidBecomeActive(_ notification: Notification) {
         panel?.level = .floating
+        #if !LINELENS_TOOLS
+        if updateWindow?.isVisible == true { raiseUpdateWindow() }
+        #endif
     }
 
     func openScreenPermissions() {
