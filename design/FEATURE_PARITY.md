@@ -15,15 +15,15 @@
 
 ## 多模型 API
 
-对照 [macOS 0.7.5 Build 49](https://github.com/WhatsFish/LineLens/blob/stable-0.7.5/Service.swift)（`69e05a5`）。以下五项均为 [Windows PR #33](https://github.com/WhatsFish/LineLens/pull/33) 的[源码构建 574ead4](https://github.com/WhatsFish/LineLens/tree/574ead4/windows)，Windows 11 x64 26200、.NET SDK 10.0.405、`0.7.1-preview` 版本字段，**未发布**。[设置示例截图](https://github.com/WhatsFish/LineLens/pull/33#issuecomment-8213288431)为 96 dpi 浅色离屏渲染，150% 实机待测。[公开 0.7.1 和送审 1.7.2.0](../windows/README.md#模型与隐私)均早于七个共享预设和本次重构；送审版有文字授权，公开版没有。未在 Mac 上复测。
+对照 [macOS 0.7.5 Build 49](https://github.com/WhatsFish/LineLens/blob/stable-0.7.5/Service.swift)（`69e05a5`）。[Windows PR #33](https://github.com/WhatsFish/LineLens/pull/33) 起测于[源码构建 574ead4](https://github.com/WhatsFish/LineLens/tree/574ead4/windows)，[Mac 评审](https://github.com/WhatsFish/LineLens/pull/33#pullrequestreview-6556807165)后在 [3c822c8](https://github.com/WhatsFish/LineLens/tree/3c822c8/windows) 复测以下五项。Windows 11 x64 26200、.NET SDK 10.0.405、`0.7.1-preview` 版本字段，**未发布**。[设置示例截图](https://github.com/WhatsFish/LineLens/pull/33#issuecomment-8213288431)为 96 dpi 浅色离屏渲染，150% 实机待测。[公开 0.7.1 和送审 1.7.2.0](../windows/README.md#模型与隐私)均早于七个共享预设和本次重构；送审版有文字授权，公开版没有。未在 Mac 上复测。
 
 | 检查项 | 预期和复现方法 | Windows 源码验收与待测项 |
 |---|---|---|
 | 配置与迁移 | 按[共享目录](../shared/models.json)选择七预设，另测 Magpie 和自定义。切换地址、重启、加载旧配置 | `--models-ui` 逐项核对列表过滤、手填、路由、Bearer 归属、DPAPI 保存重载与撤回；旧 ID 0–3 不默认授权。`--controls-ui` 切服务或改地址清空密钥，改协议、模型、密钥撤销勾选，撤回清队列。Windows 仍只保存一组配置。 |
 | 三个实际入口 | 用 I like lukewarm coffee. 做整句精读、指定查词 lukewarm、跟看提取 | 见下表。`--models-ui` 先明确勾选，首次「验证并保存」只发一次固定例句，不带前文；缺重点、无讲解、未定位或迟到不保存。测试已通过的同一草稿、已有配置直存、仅本地保存不再发请求。查词用独立会话避免缓存命中。 |
-| 流式响应 | 两协议各模拟 SSE 分段和完整 JSON，检查首段、推理隔离与开关 | `--models` 各测请求流式开/关 × 实收 SSE/JSON，每种组合 1 次 POST。首段、完整首行提前可见，推理字段和开头的分段 think 块不进正文。Magpie、自定义可关闭流式。 |
-| 取消与恢复 | 模拟截断、401、余额不足和临时 429；取消不得迟到覆盖 | `--models` 截断、部分输出后失败、401、402、额度及日限额 429 各 1 次。临时 429 持续失败前台共 2 次，后台共 4 次；`Retry-After: 53` 回环实等约 53 秒后第 2 次成功，同账号另一等待者取消后 0 次，另一密钥立即成功。`--controls-ui` 停止后撤回，旧回复未入小结。 |
-| Kimi 调度 | 国内预设同时触发跟看与手动精读，检查峰值、顺序、滚动预算与前台预留 | `--models` 模拟并发峰值 1，跟看首批 → 精读 → 跟看次批；模拟时钟核对[5 分钟内滚动 60 秒 3 次](../PROJECT_MEMORY.md#模型接入)及到期。`--models-ui` 停止整理遇 429 → 精读 → 查词，后台已有 2 次时让出第 3 次，取消不补发。K3.2 Flash 默认 `reasoning_effort=low`，关闭后不传。 |
+| 流式响应 | 两协议各模拟 SSE 分段和完整 JSON，检查首段、推理隔离与开关 | `--models` 各测请求流式开/关 × 实收 SSE/JSON，每种组合 1 次 POST。首段、完整首行提前可见；推理字段和连续两个前置 `<think>` 块均未进入任何预览或最终正文，覆盖空白、第二个开标签拆包，保留正文中的字面标签。Magpie、自定义可关闭流式。 |
+| 取消与恢复 | 模拟截断、401、余额不足和临时 429；取消不得迟到覆盖 | `--models` 截断、部分输出后失败、401、402、额度及日限额 429 各 1 次。临时 429 持续失败前台共 2 次，后台共 4 次；`Retry-After: 53` 回环实等约 53 秒后第 2 次成功，同账号另一等待者取消后 0 次，另一密钥立即成功。`--learning` 手动精读占位时把 We found 延长为 We found discrepancies.，放行仅发完整句 1 次，取消 0 次；429 等待期间延长并新增 Check the audit.，共 2 次 POST，重试索引 0 对应 audit、1 对应 discrepancies，队列清空。`--controls-ui` 停止后撤回，旧回复未入小结。 |
+| Kimi 调度 | 国内预设同时触发跟看与手动精读，检查峰值、顺序、滚动预算与前台预留 | `--models` 模拟并发峰值 1，跟看首批 → 精读 → 跟看次批；模拟时钟核对[5 分钟内滚动 60 秒 3 次](../PROJECT_MEMORY.md#模型接入)及到期。`--models-ui` 来源失效、空批、授权撤回不发请求、不占用名额；停止整理遇 429 → 精读 → 查词，已有 2 次时后台让出第 3 次，取消不补发。K3.2 Flash 默认 `reasoning_effort=low`，关闭后不传。 |
 
 **三入口结果**：`python .\scripts\model_catalog.py` 校验 7 个预设；下表均为 Windows `--models-ui` 实际设置与学习会话、注入 HTTP 模拟，不是线上推理。每行分别验证 1 次首连、1 次整句（译文和首项讲解）、1 次查词（词义与用法）、1 次跟看（重点、词义和原句）。所有服务真机、账号权限和真实模型表现待测。
 
