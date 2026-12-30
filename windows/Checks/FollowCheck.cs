@@ -439,6 +439,7 @@ internal static class FollowCheck
         {
             main.Show();
             await Until(() => main.ModelName.Text.Contains(ModelSettings.DefaultModel), "mock discovery");
+            SetPermission(main, true);
             await CheckPickerAsync(main, mock, sources, directory);
             await CheckSourceSwitchAsync(main, mock, sources, directory);
             await CheckPlaybackAsync(main, mock, folder.FullName, directory, () => copied);

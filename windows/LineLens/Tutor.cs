@@ -128,6 +128,7 @@ internal static class Tutor
         bool stream, Action<string>? preview = null, string focus = "")
     {
         cancellation.ThrowIfCancellationRequested();
+        settings.RequireTextPermission();
         string model = settings.Model;
         var body = settings.Chat
             ? JsonSerializer.Serialize(new { model, stream = false, messages = new[] { new { role = "user", content = input } } })

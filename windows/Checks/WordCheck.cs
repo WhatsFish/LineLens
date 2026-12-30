@@ -53,6 +53,7 @@ internal static class WordCheck
         {
             main.Show();
             await Until(() => main.ModelName.Text.Contains(ModelSettings.DefaultModel), "mock discovery");
+            SetPermission(main, true);
             Click(main.Sample);
             var sample = Application.Current.Windows.OfType<SampleWindow>().Single();
             await Task.Delay(400);
@@ -132,12 +133,12 @@ internal static class WordCheck
             await Until(() => key.Handled && main.WindowState == WindowState.Minimized &&
                 VideoWindow.GetForegroundWindow() == source, "Esc back to owned sample");
             var custom = new ModelSettings { Provider = Provider.Custom, Key = mock.Key, Address = mock.Address,
-                Chat = true, Model = "local-mock" };
+                Chat = true, Model = "local-mock", AllowText = true };
             string result = await Tutor.ExplainAsync(custom, corrected, default, focus: "reluctant");
             Require(result.Contains("本句用法") && !result.Contains('{'), "Chat lookup returned raw JSON");
             Console.WriteLine("PASS invalid entry, cancel/new request, sentence notes, Esc back to sample and mock Chat");
         }
-        finally { main.Close(); }
+        finally { main.Close(); store.Save(null); }
     }
 
     internal static async Task ChooseAsync(MainWindow main, string word)

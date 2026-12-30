@@ -33,7 +33,7 @@ internal static class ControlsCheck
         }
         string copied = "";
         var store = new SettingsStore(Path.Combine(folder.FullName, "test.dat"));
-        var model = ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address);
+        var model = ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address, allowText: true);
         var settingsFile = Path.Combine(folder.FullName, "extraction.json");
         MainWindow Create(string? discovery = null)
         {
@@ -94,11 +94,66 @@ internal static class ControlsCheck
             store.Save(null);
             main = Create(mock.Address);
             registered[VideoChord.Follow]();
-            await Until(() => main.ModelName.Text == model.Model, "discovery");
+            await Until(() => main.ModelName.Text.Contains(model.Model), "discovery");
             await Caption("Not after discovery either.");
             Require(!main.Follow.Learning.Enabled && !main.Follow.Learning.Used && mock.Batches.IsEmpty,
                 "Discovery activated a session started offline");
             await Stop();
+            registered[VideoChord.Follow]();
+            await Caption("The discovered service has no permission.");
+            Require(!main.Follow.Learning.Used && mock.Batches.IsEmpty, "Hotkey treated discovery as authorization");
+            LearningUiCheck.Toggle(main.FollowPanel!.OptIn);
+            Require(!main.Follow.Learning.Enabled && main.FollowPanel.OptIn.IsChecked == false &&
+                main.Follow.Extraction.Enabled && mock.Batches.IsEmpty, "Header bypassed permission");
+            await Stop();
+            var local = OpenPicker();
+            Require(local.IsChecked && local.Header.ToString()!.Contains("未授权"), "Picker misrepresented permission");
+            Pick();
+            await Caption("Keep this one on the device.");
+            await Stop();
+            await Until(() => main.Standby is { IsVisible: true }, "unapproved standby");
+            Click(main.Standby!.Follow);
+            await Caption("Still local through the standby bar.");
+            Require(!main.Follow.Learning.Used && mock.Batches.IsEmpty, "Standby or picker bypassed permission");
+            await Stop();
+            main.WindowState = WindowState.Normal;
+            main.Result.Text = "Please bring the umbrella.";
+            Click(main.Study);
+            await WordCheck.ChooseAsync(main, "umbrella");
+            Require(mock.Requests.IsEmpty && main.Status.Text.Contains("允许"), "Unapproved study or lookup sent text");
+            await CloseMain();
+            WriteLegacyProfile(Path.Combine(folder.FullName, "test.dat"), new
+            {
+                model.Provider, model.Address, model.Model, model.Key, model.Chat
+            });
+            main = Create();
+            registered[VideoChord.Follow]();
+            await Caption("A saved connection is not consent.");
+            await Stop();
+            main.WindowState = WindowState.Normal;
+            Require(mock.CatalogRequests == 1 && mock.Batches.IsEmpty, "A saved profile bypassed consent");
+            SetPermission(main, true);
+            Require(store.Load()?.AllowText == true && mock.Batches.IsEmpty && mock.Requests.IsEmpty,
+                "Permission was not saved or saving sent text");
+            var privacy = new SettingsWindow(store, store.Load()) { Owner = main };
+            privacy.Show();
+            Require(privacy.ShareText.IsChecked == true &&
+                privacy.Privacy.NavigateUri.AbsoluteUri == "https://whatsfish.github.io/LineLens/privacy/" &&
+                privacy.ReportContent.NavigateUri.AbsoluteUri == "https://github.com/WhatsFish/LineLens/issues",
+                "Saved choice or policy unavailable");
+            privacy.Model.Text = "another";
+            Require(privacy.ShareText.IsChecked == false, "Changing the model retained permission");
+            privacy.ShareText.IsChecked = true;
+            privacy.Address.Text = mock.Address + "/new";
+            Require(privacy.ShareText.IsChecked == false, "Changing the recipient retained permission");
+            privacy.ShareText.IsChecked = true;
+            privacy.Protocol.SelectedIndex = 0;
+            Require(privacy.ShareText.IsChecked == false, "Changing the protocol retained permission");
+            privacy.ShareText.IsChecked = true;
+            privacy.Secret.Password = mock.Key;
+            Require(privacy.ShareText.IsChecked == false, "Changing the key retained permission");
+            privacy.Close();
+            CheckCatalogConsent(Path.Combine(folder.FullName, "catalog.dat"), mock.Key);
             Require(OpenPicker().IsChecked && !main.Follow.Live && mock.Batches.IsEmpty, "Picker did not reflect default");
             await Shot(main.FollowToggle.ContextMenu, directory, "Picker");
             Pick();
@@ -150,6 +205,8 @@ internal static class ControlsCheck
             Require(mock.Batches.Count == 3 && mock.Batches.Last().Single() == "Fresh after switching on.",
                 "Re-enable did not persist across restart");
             await Stop();
+            await CheckWithdrawal();
+            SetPermission(main, true);
             preference = OpenPicker();
             preference.IsChecked = false;
             Click(preference);
@@ -159,7 +216,7 @@ internal static class ControlsCheck
             await Until(() => main.Standby is { IsVisible: true }, "standby after preference");
             Click(main.Standby!.Follow);
             await Caption("Off via picker.");
-            Require(!main.Follow.Learning.Enabled && mock.Batches.Count == 3, "Picker off did not affect standby");
+            Require(!main.Follow.Learning.Enabled && mock.Batches.Count == 4, "Picker off did not affect standby");
             await Stop();
             preference = OpenPicker();
             preference.IsChecked = true;
@@ -246,6 +303,42 @@ internal static class ControlsCheck
             Require(opened, "Conflict action did not open shortcut settings");
             await Shot((FrameworkElement)main.Content, directory, "Conflict");
             Console.WriteLine("PASS no extra application shortcuts, working study/lookup/copy buttons and conflict settings entry");
+
+            async Task CheckWithdrawal()
+            {
+                var response = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                mock.Extract = (_, _) => response.Task;
+                try
+                {
+                    registered[VideoChord.Follow]();
+                    main.Follow.RecordStudy(target, "We can take turns.");
+                    await Until(() => mock.Batches.Count == 4, "pending authorized request");
+                    main.Follow.RecordStudy(target, "Keep the next caption here.");
+                    Require(main.Follow.Learning.PendingCount == 2, "Expected queued text");
+                    main.OnFollowShortcut(null);
+                    Require(main.Follow.Learning.Busy, "The stop drain did not start");
+                    main.WindowState = WindowState.Normal;
+                    SetPermission(main, false);
+                    response.SetResult("""[{"index":0,"kind":"短语","quote":"take turns","meaning":"轮流"}]""");
+                    await main.Follow.Learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+                    Require(mock.Batches.Count == 4 && !main.Follow.Learning.Enabled && main.Follow.Learning.PendingCount == 0 &&
+                        main.Follow.Learning.Review.Count == 0 && store.Load()?.AllowText == false && main.Follow.Extraction.Enabled,
+                        "Withdrawal leaked a queued caption or accepted a late result");
+                    await CloseMain();
+                    main = Create();
+                    registered[VideoChord.Follow]();
+                    await Caption("No permission after restart.");
+                    await Stop();
+                    Require(mock.Batches.Count == 4 && !main.Follow.Learning.Used, "Restart ignored withdrawal");
+                    main.WindowState = WindowState.Normal;
+                    Console.WriteLine("PASS discovery, saved-profile permission, recipient change, stopped queue withdrawal and restart");
+                }
+                finally
+                {
+                    response.TrySetResult("[]");
+                    mock.Extract = (_, _) => Task.FromResult("[]");
+                }
+            }
         }
         finally
         {
@@ -253,6 +346,53 @@ internal static class ControlsCheck
             video.Close();
             folder.Delete(true);
         }
+    }
+
+    private static void WriteLegacyProfile(string path, object profile)
+    {
+        var data = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(profile);
+        File.WriteAllBytes(path, System.Security.Cryptography.ProtectedData.Protect(data, null,
+            System.Security.Cryptography.DataProtectionScope.CurrentUser));
+    }
+
+    private static void CheckCatalogConsent(string path, string key)
+    {
+        var store = new SettingsStore(path);
+        WriteLegacyProfile(path, new
+        {
+            Provider = 1, Address = "https://api.deepseek.com", Model = "legacy", Key = key, Chat = true
+        });
+        var old = store.Load();
+        Require(old is { Provider: Provider.DeepSeek, AllowText: false, Model: "legacy" } && old.Key == key,
+            "A legacy numeric provider changed or received implicit permission");
+        var dialog = new SettingsWindow(store, old);
+        var action = dialog.Dispatcher.InvokeAsync(() =>
+        {
+            try
+            {
+                dialog.ShareText.IsChecked = true;
+                dialog.Service.SelectedItem = dialog.Service.Items.OfType<ComboBoxItem>()
+                    .Single(i => i.Tag as string == "moonshotai-cn");
+                Require(dialog.ShareText.IsChecked == false && dialog.Secret.Password.Length == 0,
+                    "Switching to a catalog preset retained permission or credentials");
+                dialog.Secret.Password = key;
+                dialog.ShareText.IsChecked = true;
+                Click(dialog.Enable);
+            }
+            finally { if (dialog.IsVisible) dialog.Close(); }
+        });
+        dialog.ShowDialog();
+        action.Task.GetAwaiter().GetResult();
+        var saved = store.Load() ?? throw new InvalidOperationException("Missing catalog profile");
+        Require(saved is { Provider: Provider.Catalog, PresetId: "moonshotai-cn", AllowText: true } &&
+            saved.Endpoint().AbsoluteUri == "https://api.moonshot.cn/v1/chat/completions", "Catalog choice did not survive restart");
+        var restored = new SettingsWindow(store, saved);
+        Require(restored.ShareText.IsChecked == true && restored.Model.Text == saved.Model,
+            "Opening settings discarded consent or the saved model");
+        restored.Service.SelectedIndex = (int)Provider.OpenAI;
+        Require(restored.ShareText.IsChecked == false && restored.Secret.Password.Length == 0 &&
+            restored.Protocol.SelectedIndex == 1, "Changing back to a legacy provider reused permission or the old protocol");
+        restored.Close();
     }
 
     private static async Task Shot(FrameworkElement root, string? directory, string name)

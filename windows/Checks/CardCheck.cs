@@ -159,8 +159,8 @@ internal static class CardCheck
     {
         await using var mock = new MockTutor();
         await mock.StartAsync();
-        var service = ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address);
-        var chat = new ModelSettings { Provider = Provider.Custom, Address = mock.Address, Key = mock.Key, Chat = true, Model = "local-mock" };
+        var service = ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address, allowText: true);
+        var chat = new ModelSettings { Provider = Provider.Custom, Address = mock.Address, Key = mock.Key, Chat = true, Model = "local-mock", AllowText = true };
         foreach (var model in new[] { service, chat })
         {
             mock.Requests.Clear();

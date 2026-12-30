@@ -67,7 +67,7 @@ internal static class StudyEvaluation
     public static async Task RunAsync(string path)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-        var model = ModelSettings.Magpie(ModelSettings.DefaultModel);
+        var model = ModelSettings.Magpie(ModelSettings.DefaultModel, allowText: true);
         if (!(await Tutor.ModelsAsync(model, timeout.Token)).Contains(model.Model)) throw new InvalidOperationException("Model unavailable");
         using var output = new StreamWriter(File.Open(path, FileMode.CreateNew)) { AutoFlush = true };
         foreach (var test in Cases)

@@ -35,9 +35,9 @@ internal sealed class ModelSettings
     public const string MagpieAddress = "http://127.0.0.1:3425/v1";
     public const string DefaultModel = "copilot/gpt-4.1";
 
-    public static ModelSettings Magpie(string model = "", string address = MagpieAddress) => new()
+    public static ModelSettings Magpie(string model = "", string address = MagpieAddress, bool allowText = false) => new()
     {
-        Provider = Provider.Magpie, Address = address, Key = "", Model = model, Chat = false
+        Provider = Provider.Magpie, Address = address, Key = "", Model = model, Chat = false, AllowText = allowText
     };
 
     public required Provider Provider { get; init; }
@@ -46,6 +46,14 @@ internal sealed class ModelSettings
     public required string Model { get; init; }
     public required string Key { get; init; }
     public required bool Chat { get; init; }
+    // Missing on legacy profiles. An extraction preference is not permission
+    // to send text to a newly discovered or configured service.
+    public bool AllowText { get; init; }
+
+    public void RequireTextPermission()
+    {
+        if (!AllowText) throw new StudyException("文字仍在本机。请在「设置」中允许向当前模型发送文字后再试。");
+    }
 
     public static string DefaultAddress(Provider provider, string? id = null) => provider switch
     {

@@ -1,6 +1,9 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Navigation;
 
 namespace LineLens;
 
@@ -54,6 +57,23 @@ public partial class SettingsWindow : Window
             Model.ItemsSource = Models = models is { Length: > 0 } ? models : ModelPreset.Resolve(current.Provider, current.PresetId)?.Models ?? [];
             Model.Text = current.Model;
         }
+        ShareText.IsChecked = current?.AllowText == true;
+        Address.TextChanged += (_, _) => ShareText.IsChecked = false;
+        Service.SelectionChanged += (_, _) => ShareText.IsChecked = false;
+        Protocol.SelectionChanged += (_, _) => ShareText.IsChecked = false;
+        Secret.PasswordChanged += (_, _) => ShareText.IsChecked = false;
+        // ComboBox.Text can change on typing, selection or a catalog refresh.
+        var text = DependencyPropertyDescriptor.FromProperty(ComboBox.TextProperty, typeof(ComboBox));
+        EventHandler resetPermission = (_, _) => ShareText.IsChecked = false;
+        text.AddValueChanged(Model, resetPermission);
+        Closed += (_, _) => text.RemoveValueChanged(Model, resetPermission);
+    }
+
+    private void OpenLink(object sender, RequestNavigateEventArgs e)
+    {
+        e.Handled = true;
+        try { Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true }); }
+        catch (Win32Exception) { ShowError($"无法打开浏览器：{e.Uri}"); }
     }
 
     private void ToggleDiagnostics(object sender, RoutedEventArgs e)
@@ -169,7 +189,8 @@ public partial class SettingsWindow : Window
         Address = Address.Text.Trim(),
         Chat = Protocol.SelectedIndex == 0,
         Model = Model.Text.Trim(),
-        Key = Secret.Password.Trim()
+        Key = Secret.Password.Trim(),
+        AllowText = ShareText.IsChecked == true
     };
 
     private void Save(object sender, RoutedEventArgs e) => Apply(Draft());

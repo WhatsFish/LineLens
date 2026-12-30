@@ -10,8 +10,9 @@ $version = "$($properties.VersionPrefix)-$($properties.VersionSuffix)"
 if (!$Path) { $Path = "$PSScriptRoot\out\LineLens-$version-win-x64.zip" }
 $package = Get-Item -LiteralPath $Path
 $hash = (Get-FileHash -LiteralPath $package.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($ReleaseZip -and ($package.Extension -ne '.zip' -or
-    $hash -ne 'ff30de30a5d2a77dde5e1aa0e284e10934f4188f02261cc101a5adc6f078b83e')) {
+$isReleaseZip = $package.Extension -eq '.zip' -and
+    $hash -eq 'ff30de30a5d2a77dde5e1aa0e284e10934f4188f02261cc101a5adc6f078b83e'
+if ($ReleaseZip -and !$isReleaseZip) {
     throw 'Expected the original Windows 0.7.1 preview ZIP; review the release digest before updating this pin.'
 }
 if ($Store -and ($package.Extension -ne '.msix' -or $RequireVCRedist)) {
@@ -58,6 +59,8 @@ try {
         $metadata = @()
     }
     foreach ($file in $inputs) {
+        # The pinned archive already authenticates its pre-consent quick start.
+        if ($isReleaseZip -and $file -eq 'README.txt') { continue }
         $reference = if ($Store) { 'AppxManifest.Store.xml' } else { $file }
         if ((Get-FileHash -LiteralPath "$test\$file").Hash -ne (Get-FileHash -LiteralPath "$PSScriptRoot\$reference").Hash) {
             throw "Unexpected $file"

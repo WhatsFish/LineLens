@@ -11,7 +11,7 @@ using LineLens;
 internal static class StudyCheck
 {
     private static ModelSettings Service(string address, string key, bool chat = true, Provider provider = Provider.Custom) =>
-        new() { Provider = provider, Address = address, Model = "local-mock", Key = key, Chat = chat };
+        new() { Provider = provider, Address = address, Model = "local-mock", Key = key, Chat = chat, AllowText = true };
 
     internal static void Require(bool ok, string reason)
     {
@@ -76,6 +76,7 @@ internal static class StudyCheck
             main.Show();
             await Until(() => main.ModelName.Text.Contains(ModelSettings.DefaultModel), "automatic model");
             Require(mock.CatalogRequests == 1 && !File.Exists(path), "Auto discovery must not change settings.");
+            SetPermission(main, true);
             main.ShowStudyShortcut(VideoChord.AlternateStudy);
             main.ShowFollowShortcut(VideoChord.AlternateFollow);
             Require(main.Guide.IsVisible && main.Placeholder.Text.Contains("Ctrl+1") && main.FollowHint.Text == "Ctrl+2" &&
@@ -175,6 +176,7 @@ internal static class StudyCheck
             await Until(() => dialog.Refresh.IsEnabled, "manual ID refresh");
             Require(dialog.Model.Text == "manual", "Refresh changed manual model");
             dialog.Close();
+            store.Save(null);
             foreach (var (suffix, error) in new[] { ("empty", "没有可用"), ("denied", "API Key"), ("redirect", "重定向") })
             {
                 var failed = new MainWindow(store, null, mock.Address + "/" + suffix);
@@ -313,6 +315,7 @@ internal static class StudyCheck
             main.Show();
             Require(!main.ShortcutError.IsVisible && (main.Bindings!.Study == VideoChord.AlternateStudy) == alternate, "Hotkey not released");
             await Until(() => main.ModelName.Text.Contains(ModelSettings.DefaultModel), "Magpie ready");
+            SetPermission(main, true);
             await HotkeyAsync(target!, alternate);
             await Until(() => Answer(main).Contains("正在模拟"), "hotkey stream");
             mock.ContinueStream.TrySetResult();
@@ -351,6 +354,19 @@ internal static class StudyCheck
     internal static bool HasPhrase(MainWindow main) =>
         Answer(main).Contains("短语｜call it a day");
 
+    internal static void SetPermission(MainWindow main, bool allowed)
+    {
+        var action = main.Dispatcher.InvokeAsync(() =>
+        {
+            var dialog = main.OwnedWindows.OfType<SettingsWindow>().Single();
+            dialog.ShareText.IsChecked = allowed;
+            Click(dialog.Enable);
+            if (dialog.IsVisible) dialog.Close();
+        });
+        Click(main.Settings);
+        action.Task.GetAwaiter().GetResult();
+    }
+
     internal static void Configure(MainWindow main, MockTutor mock)
     {
         main.Dispatcher.InvokeAsync(() =>
@@ -360,6 +376,7 @@ internal static class StudyCheck
             dialog.Address.Text = mock.Address;
             dialog.Model.Text = "local-mock";
             dialog.Secret.Password = mock.Key;
+            dialog.ShareText.IsChecked = true;
             Click(dialog.Enable);
             if (dialog.IsVisible) dialog.Close();
         });

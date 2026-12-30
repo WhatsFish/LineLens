@@ -48,6 +48,7 @@ internal static class TrayCheck
             main.Show();
             video.Show();
             await Until(() => main.Tray != null && main.ModelName.Text.Contains(ModelSettings.DefaultModel), "tray loaded");
+            SetPermission(main, true);
             var tray = main.Tray!;
             var hwnd = new WindowInteropHelper(main).Handle;
             var id = new IconIdentifier { Size = Marshal.SizeOf<IconIdentifier>(), Window = hwnd, Id = TrayIcon.Id };
@@ -183,6 +184,7 @@ internal static class TrayCheck
             if (main.Tray is { } tray && Application.Current.Windows.Cast<Window>().Contains(main))
                 tray.Menu.Items.OfType<MenuItem>().Last().RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             video.Close();
+            store.Save(null);
         }
     }
 }

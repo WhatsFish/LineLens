@@ -136,7 +136,8 @@ internal static class ViewingCheck
         try
         {
             main.Show();
-            await Until(() => main.ModelName.Text == ModelSettings.DefaultModel, "model discovery");
+            await Until(() => main.ModelName.Text.Contains(ModelSettings.DefaultModel), "model discovery");
+            SetPermission(main, true);
             var keys = main.Bindings!;
             Require(keys.Study == new VideoChord(1, '1') && keys.Follow == new VideoChord(1, '2') &&
                 bindings.Count == 2 && main.ShortcutLabel.Text == "Alt+1" && main.FollowHint.Text == "Alt+2", "Default shortcuts");

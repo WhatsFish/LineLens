@@ -37,7 +37,7 @@ internal static class LearningUiCheck
     {
         await using var mock = new MockTutor();
         await mock.StartAsync();
-        var model = ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address);
+        var model = ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address, allowText: true);
         var target = new VideoWindow(1, 1, "LineLens · 城市速写工作室  /  Saturday afternoon");
         var session = new FollowSession(async (_, token) => { await Task.Delay(Timeout.Infinite, token); return ""; });
         session.Start(target);
@@ -142,7 +142,7 @@ internal static class LearningUiCheck
         var session = new FollowSession((_, token) => input.Reader.ReadAsync(token).AsTask());
         var target = new VideoWindow(1, 1, "LineLens · 工作室里的对话  /  Local sample");
         session.Start(target);
-        var model = ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address);
+        var model = ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address, allowText: true);
         Caption? selected = null;
         string copy = "";
         ModelSettings? configured = null;
@@ -462,6 +462,7 @@ internal static class LearningUiCheck
         window.EnableTray();
         window.Show();
         await Until(() => window.Tray != null && window.ModelName.Text.Contains(model.Model), "test tray loaded");
+        SetPermission(window, true);
         await CheckCaptureAsync(window, model, mock);
     }
 

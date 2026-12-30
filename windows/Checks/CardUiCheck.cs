@@ -72,6 +72,7 @@ internal static class CardUiCheck
         {
             main.Show();
             await Until(() => main.ModelName.Text.Contains(ModelSettings.DefaultModel), "mock ready");
+            SetPermission(main, true);
             Click(main.TryLine);
             Click(main.Study);
             await Until(() => main.CopyNotes.IsEnabled, "first topic");

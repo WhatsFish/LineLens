@@ -301,13 +301,15 @@ public partial class MainWindow : Window
             var dialog = new SettingsWindow(store, settings, models, Timings) { Owner = this };
             if (sender == ShortcutError || sender == FollowError) dialog.Shortcuts.IsExpanded = true;
             if (dialog.ShowDialog() != true) return;
+            CancelOperation();
             Follow.Learning.Disable();
             discovery?.Cancel();
             models = dialog.Models;
             settings = dialog.Value;
             ClearContext();
             UpdateModel();
-            Notice(settings == null ? "已清除设置，仅本地识别。" : "已启用模型。");
+            Notice(settings == null ? "已清除设置，仅本地识别。" : !settings.AllowText ? "已保存，仅本地识别。"
+                : Follow.Live ? "已保存。在跟看浮窗打开「AI 提取」即可从当前句开始。" : "已启用模型。");
         }
         finally { configuring = false; }
     }
@@ -317,7 +319,7 @@ public partial class MainWindow : Window
         ConnectionError.Visibility = Visibility.Collapsed;
         string? provider = settings == null ? null : ModelPreset.Resolve(settings.Provider, settings.PresetId)?.Name
             ?? (settings.Provider == Provider.Custom ? "兼容服务" : settings.Provider.ToString());
-        ModelName.Text = settings?.Model ?? "连接模型";
+        ModelName.Text = settings == null ? "连接模型" : settings.AllowText ? settings.Model : $"仅本地 · {settings.Model}";
         ModelButton.ToolTip = settings == null ? "打开模型设置" : $"{provider} · {settings.Model}";
         FollowPanel?.RefreshLearning();
         if (operation != null) return;
@@ -595,6 +597,7 @@ public partial class MainWindow : Window
             if (service == null)
                 throw new StudyException("请先连接模型，再重试。");
 
+            service.RequireTextPermission();
             stage = request.Action;
             var line = Result.Text.Trim();
             var context = historyContext ?? "";

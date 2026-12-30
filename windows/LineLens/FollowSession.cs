@@ -70,7 +70,7 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
         monitor = new CancellationTokenSource();
         Status = "正在识别字幕…";
         // Sample the preference and model only at the start of a new, empty session.
-        if (Extraction.Enabled && model != null) Learning.Enable(model, null);
+        if (Extraction.Enabled && model is { AllowText: true }) Learning.Enable(model, null);
         Completion = PollAsync(target, monitor, Completion);
         Changed?.Invoke();
     }

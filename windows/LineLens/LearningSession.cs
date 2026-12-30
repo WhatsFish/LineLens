@@ -49,7 +49,7 @@ internal sealed class LearningSession
 
     public void Enable(ModelSettings settings, Caption? current)
     {
-        if (Enabled || Paused) return;
+        if (Enabled || Paused || !settings.AllowText) return;
         service = settings;
         LastBatchSkipped = false;
         Used = true;

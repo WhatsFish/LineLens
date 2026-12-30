@@ -21,6 +21,10 @@ That fallback needs English (US) OCR and is not guaranteed to work without
 Windows package identity. Stop following before switching.
 
 The app can reuse saved settings or discover Magpie on this computer.
+In this source build, review the service and model in Settings and explicitly
+allow sending text before using AI. Local gateways may forward text. Uncheck
+the permission and save to cancel queued requests and revoke access. This
+cannot recall text already sent. The public 0.7.1 ZIP predates this control.
 Use the home buttons to study a sentence, look up a word or copy the selected
 card. The compact panel also offers word lookup in its overflow menu.
 Star a point to save it locally. Open the notebook to edit notes or export a
@@ -31,7 +35,7 @@ If either key is taken, the app tries Ctrl+1 and Ctrl+2 together. Check the
 home screen or standby bar for active shortcuts. Change them in Settings.
 
 Study uses the selected model and up to eight prior captions from the same
-video. AI extraction defaults on when you start following with a model ready.
+video. AI extraction defaults on when you start following with an authorized model.
 For local recognition only, turn it off in the window picker before selecting
 a video. The picker and follow panel remember the same choice across restarts.
 Unmatched suggestions are skipped without blocking later captions.
