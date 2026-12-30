@@ -37,16 +37,28 @@ public partial class MainWindow
                 Page.ScrollToTop();
             };
             Standby.Study.Click += (_, _) => OnShortcut(foreground);
-            Standby.Follow.Click += (_, _) => OnFollowShortcut(foreground());
+            Standby.Follow.Click += (_, _) => OnFollowShortcut(Follow.Live ? null : foreground());
             Standby.Dismiss.Click += (_, _) => { standbyHidden = true; Standby.Hide(); };
             Standby.Closed += (_, _) => { Standby = null; standbyHidden = true; };
         }
         bool ready = StudyKey.Visibility == Visibility.Visible && FollowKey.Visibility == Visibility.Visible;
-        Standby.Home.Content = ready ? "●  就绪" : "●  改键";
+        Standby.HomeLabel.Text = ready ? "就绪" : "改键";
+        Standby.Indicator.Fill = (Brush)Standby.FindResource(ready ? "Mint" : "Amber");
         Standby.Home.ToolTip = returnToNotebook ? "恢复单词本" : ready ? "恢复 LineLens" : "返回主页更改视频快捷键";
         Standby.Study.Content = StudyKey.Visibility == Visibility.Visible ? $"精读  {ShortcutLabel.Text}" : "精读";
         Standby.Follow.Content = FollowKey.Visibility == Visibility.Visible ? $"跟看  {FollowHint.Text}" : "跟看";
         Standby.Show();
+    }
+
+    private void ShowTargetError(string message)
+    {
+        if (Standby is { IsVisible: true } bar)
+        {
+            bar.ShowNotice(message);
+            return;
+        }
+        RestoreWindow();
+        ShowError(message);
     }
 
     private NotebookEntry? Entry(bool pending) => Entry(studySession?.Card, pending, studySession?.Request.WordIndex);
