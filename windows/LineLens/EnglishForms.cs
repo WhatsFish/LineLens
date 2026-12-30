@@ -7,7 +7,7 @@ internal static class EnglishForms
     private static readonly HashSet<string> Fixed = new(
         "news logistics physics politics economics series species goods clothes scissors trousers analysis business status means headquarters mathematics this his its was has yes gas morning evening ceiling during spring thing something everything nothing building wedding clothing bedding".Split(' '));
 
-    public static string Bookmark(StudyTopic topic, string sentence, string form = "")
+    public static string Bookmark(StudyTopic topic, string sentence, string form = "", int? wordIndex = null)
     {
         var label = topic.Label;
         var words = label.ToLowerInvariant().Split(' ');
@@ -26,8 +26,9 @@ internal static class EnglishForms
         }
         if (topic.Kind != "词汇" || words.Length != 1 || label.All(char.IsUpper)) return label;
         var match = StudyPoint.Match(sentence, label);
-        if (!match.Success || match.Index > 0 && char.IsUpper(match.Value[0])) return label;
-        var before = sentence[..match.Index].TrimEnd().ToLowerInvariant();
+        int position = wordIndex ?? match.Index;
+        if (!match.Success || position > 0 && char.IsUpper(sentence[position])) return label;
+        var before = sentence[..position].TrimEnd().ToLowerInvariant();
         bool adjective = Regex.IsMatch(form, @"形容词|\badj\.");
         bool noun = Regex.IsMatch(form, @"名词|\bn\.");
         bool verb = Regex.IsMatch(form, @"(?<!助)动词|\bv[ti]?\.");

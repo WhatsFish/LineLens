@@ -49,12 +49,12 @@ public partial class MainWindow
         Standby.Show();
     }
 
-    private NotebookEntry? Entry(bool pending) => Entry(studySession?.Card, pending);
+    private NotebookEntry? Entry(bool pending) => Entry(studySession?.Card, pending, studySession?.Request.WordIndex);
 
-    private NotebookEntry? Entry(StudyCard? card, bool pending)
+    private NotebookEntry? Entry(StudyCard? card, bool pending, int? wordIndex = null)
     {
         if (card?.Selected is not { Meaning.Length: > 0 } selected) return null;
-        return NotebookEntry.Create(selected, Result.Text.Trim(), card.Translation, card.Sections, pending);
+        return NotebookEntry.Create(selected, Result.Text.Trim(), card.Translation, card.Sections, pending, wordIndex);
     }
 
     private async void CompleteBookmark(NotebookEntry detail)

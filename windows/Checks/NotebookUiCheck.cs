@@ -106,12 +106,77 @@ internal static class NotebookUiCheck
             Require(reopened.Entries.Count == 2 && reopened.Entries.Any(e => e.Note.Length > 0), "Offline note lost");
             Console.WriteLine("PASS streaming bookmark, markup, dictionary and topic reuse, search, filtering, edit and reopen");
             await CheckStoppedReview();
+            await CheckRepeatedWord();
         }
         finally
         {
             release.TrySetResult(complete);
             main.Close();
             folder.Delete(true);
+        }
+
+        async Task CheckRepeatedWord()
+        {
+            const string line = "It was cold, and she got cold feet.";
+            const string first = """{"meaning":"寒冷的","usage":"天气寒冷。"}""";
+            const string second = """{"meaning":"胆怯的","usage":"在 cold feet 中表示临阵退缩。"}""";
+            var delayed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var star = main.Answer.Star;
+            var book = main.Book;
+            var initial = mock.Requests.Count;
+            mock.StudyReply = (input, _) => input.Occurrence switch
+            {
+                "1" => delayed.Task,
+                "2" => Task.FromResult(second),
+                _ => Task.FromResult("天气很冷，她临阵退缩了。\n短语｜got cold feet｜临阵退缩\n本句用法｜感到胆怯。\n关键结构｜get cold feet\n例句｜I got cold feet.")
+            };
+            try
+            {
+                main.Result.Text = line;
+                Click(main.Study);
+                await Until(() => main.CopyNotes.IsEnabled, "cold feet");
+                mock.StudyChunks = ["{\"meaning\":\"寒冷的\","];
+                CardUiCheck.ClickWord(main.SourceLine, "cold");
+                await Until(() => star.IsVisible && main.Answer.Heading.Text == "cold" && !main.CopyNotes.IsEnabled, "first cold streaming");
+                Click(star);
+                await Until(() => book.Entries.Any(e => e.Sentence == line && e.Pending) && star.IsEnabled, "save first cold");
+                var draft = book.Entries.Single(e => e.Sentence == line);
+                await Shot(main, "cold-first");
+                mock.StudyChunks = [];
+                CardUiCheck.ClickWord(main.Answer.ParentHeading, "cold");
+                await Until(() => main.CopyNotes.IsEnabled && main.Answer.Heading.Gloss.Contains("胆怯"), "second cold");
+                delayed.SetResult(first);
+                await book.InitializeAsync();
+                Require(book.Entries.Single(e => e.Sentence == line) == draft && Equals(star.Content, "☆"),
+                    "Second cold completed or selected the pending first bookmark");
+                await Shot(main, "cold-second");
+                Click(star);
+                await Until(() => star.IsEnabled && book.Entries.Count(e => e.Sentence == line) == 2, "save second cold");
+                CardUiCheck.ClickWord(main.SourceLine, "cold");
+                await Until(() => main.CopyNotes.IsEnabled && book.Entries.Any(e => e.Id == draft.Id && !e.Pending), "complete only the first cold");
+                Require(Equals(star.Content, "★") && book.Entries.Single(e => e.Id == draft.Id).Meaning == "寒冷的",
+                    "First bookmark lost weather definition");
+                var reload = new Notebook(Path.Combine(folder.FullName, "Notebook.sqlite"));
+                await reload.InitializeAsync();
+                Require(reload.Entries.Count(e => e.Sentence == line) == 2 &&
+                    reload.Entries.Single(e => e.Id == draft.Id).Details.Contains("天气") &&
+                    reload.Entries.Single(e => e.Sentence == line && e.Id != draft.Id).Details.Contains("退缩") &&
+                    reload.Terms.Count(t => t == "cold") == 1, "SQLite mixed meanings or duplicated sync terms");
+                Click(main.OpenBook);
+                var window = main.OwnedWindows.OfType<NotebookWindow>().Single();
+                window.Query.Text = "cold";
+                await Shot(window, "cold-notebook");
+                window.Close();
+                CardUiCheck.ClickWord(main.SourceLine, "cold", occurrence: 2);
+                Require(Equals(star.Content, "★"), "Completed second cold lost its star");
+                Click(star);
+                await Until(() => star.IsEnabled && Equals(star.Content, "☆"), "remove only the second cold");
+                CardUiCheck.ClickWord(main.SourceLine, "cold");
+                Require(Equals(star.Content, "★") && book.Entries.Single(e => e.Sentence == line).Id == draft.Id &&
+                    mock.Requests.Count == initial + 4, "Removing second cold affected the first or refetched a cached answer");
+                Console.WriteLine("PASS pending and completed repeated-word stars, independent removal, SQLite reload and one sync term");
+            }
+            finally { delayed.TrySetResult(first); }
         }
 
         async Task CheckStoppedReview()

@@ -204,11 +204,11 @@ internal static class CardUiCheck
         }
     }
 
-    internal static void ClickWord(LookupText text, string word, bool select = false)
+    internal static void ClickWord(LookupText text, string word, bool select = false, int occurrence = 1)
     {
         text.UpdateLayout();
         var span = (Span)((Paragraph)text.Document.Blocks.FirstBlock!).Inlines.FirstInline!;
-        var run = span.Inlines.OfType<Run>().Single(r => r.Text == word);
+        var run = span.Inlines.OfType<Run>().Where(r => r.Text == word).ElementAt(occurrence - 1);
         var rect = run.ContentStart.GetPositionAtOffset(word.Length / 2)!.GetCharacterRect(LogicalDirection.Forward);
         var point = new Point(rect.Left + 1, rect.Top + rect.Height / 2);
         Require(text.IsVisible && text.HitAt(point) == run, "Missing glyph target: " + word);

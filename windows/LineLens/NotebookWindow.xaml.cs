@@ -130,7 +130,8 @@ public partial class NotebookWindow : Window
         if (editing != null)
         {
             var updated = editing with { Expression = Expression.Text.Trim(), Meaning = Meaning.Text.Trim(),
-                Sentence = Sentence.Text.Trim(), Translation = Translation.Text.Trim(), Note = Note.Text };
+                Sentence = Sentence.Text.Trim(), Translation = Translation.Text.Trim(), Note = Note.Text,
+                WordIndex = editing.Sentence == Sentence.Text.Trim() ? editing.WordIndex : null };
             if (!book.Entries.Any(item => item.Id == updated.Id)) { Feedback.Text = "这条收藏已被删除。"; FinishEdit(); return; }
             await Perform(async () => { await book.SaveAsync(updated); FinishEdit(); Feedback.Text = "已保存。"; });
             return;
