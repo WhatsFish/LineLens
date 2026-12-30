@@ -273,8 +273,16 @@ internal static class ViewingCheck
                 CardUiCheck.ClickWord(pausedCard.Explanation.Heading, scene.Word);
                 await Until(() => main.CopyNotes.IsEnabled && pausedCard.Back.IsVisible, "paused direct lookup");
                 await Shot(pausedCard, "reference-lookup");
+                var sample = Application.Current.Windows.OfType<SampleWindow>().Single();
+                bool hadFocus = pausedCard.IsActive;
+                bool ownedForeground = VideoWindow.GetForegroundWindow() == new System.Windows.Interop.WindowInteropHelper(pausedCard).Handle;
                 main.HandleShortcut(Key.Escape, ModifierKeys.None);
                 Require(main.Standby?.IsVisible == true && Panels() == 1, "Direct hotkey Escape did not restore standby");
+                await main.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+                if (hadFocus) await Until(() => sample.IsActive, "Esc activation of owned sample");
+                if (ownedForeground) await Until(() => VideoWindow.GetForegroundWindow() == target.Handle, "Esc foreground return");
+                Console.WriteLine($"Owned desktop focus: reading active={hadFocus}, foreground={ownedForeground}; " +
+                    $"sample active={sample.IsActive}, foreground={VideoWindow.GetForegroundWindow() == target.Handle}");
                 paused = false;
                 main.OnFollowShortcut(target);
                 var panel = main.FollowPanel!;
@@ -323,6 +331,10 @@ internal static class ViewingCheck
                     mock.Requests.Count == requests + 1, "Return or source click reissued a request");
                 await Shot(card, "reading-saved");
                 if (directory != null) await UiCapture.Playback(panel, card, directory);
+                panel.Left = card.Left;
+                panel.Top = card.Top;
+                await Until(() => !new Rect(card.Left, card.Top, card.ActualWidth, card.ActualHeight)
+                    .IntersectsWith(new Rect(panel.Left, panel.Top, panel.ActualWidth, panel.ActualHeight)), "moved follow panel avoidance");
                 Click(card.More);
                 main.HandleShortcut(Key.Escape, ModifierKeys.None);
                 Require(Panels() == 2 && !card.More.ContextMenu.IsOpen, "First Escape did not close only the menu");

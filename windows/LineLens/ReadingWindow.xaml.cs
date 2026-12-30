@@ -17,6 +17,7 @@ public partial class ReadingWindow : Window
     {
         this.follow = follow;
         InitializeComponent();
+        Surface.Background = Overlay.Surface;
         Explanation.UsePanelLayout();
         SourceInitialized += (_, _) =>
         {
@@ -29,11 +30,17 @@ public partial class ReadingWindow : Window
         if (follow != null)
         {
             follow.SizeChanged += FollowResized;
-            Closed += (_, _) => follow.SizeChanged -= FollowResized;
+            follow.LocationChanged += FollowMoved;
+            Closed += (_, _) =>
+            {
+                follow.SizeChanged -= FollowResized;
+                follow.LocationChanged -= FollowMoved;
+            };
         }
     }
 
     private void FollowResized(object sender, SizeChangedEventArgs e) => QueueResize();
+    private void FollowMoved(object? sender, EventArgs e) => QueueResize();
 
     private void OpenMore(object sender, RoutedEventArgs e)
     {

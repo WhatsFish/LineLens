@@ -33,6 +33,7 @@ internal sealed class StudySession(string source, string previous, ModelSettings
         }
         return (kind, expression, index);
     }
+
     public bool Matches(string line, string context, ModelSettings settings) =>
         line == source && context == previous && service == settings;
 

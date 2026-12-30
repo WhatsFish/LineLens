@@ -9,6 +9,7 @@ public partial class StandbyWindow : Window
     internal StandbyWindow()
     {
         InitializeComponent();
+        Surface.Background = Overlay.Surface;
         SourceInitialized += (_, _) => ((HwndSource)PresentationSource.FromVisual(this)).AddHook(Overlay.KeepVideoActive);
         Loaded += (_, _) =>
         {

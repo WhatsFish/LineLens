@@ -156,6 +156,10 @@ internal static class CardUiCheck
             Require(main.Reading == panel && mock.Requests.Count == 10, "Opening lookup sent a request");
             Choose(compact, 0);
             Page(compact, 1);
+            ClickWord(compact.SourceLine, "lukewarm");
+            Require(panel.Back.IsVisible && compact.Heading.Text == "lukewarm", "Source lookup missed the cached word");
+            Click(panel.Back);
+            Require(Answer(main).Contains("派生词") && mock.Requests.Count == 10, "Lookup lost the selected page");
             Click(panel.Full);
             Require(main.Reading == null && Answer(main).Contains("派生词") && mock.Requests.Count == 10, "Lost page on full view");
             var report = new SettingsWindow(store, null, timings: main.Timings) { Owner = main };
@@ -205,7 +209,7 @@ internal static class CardUiCheck
         text.UpdateLayout();
         var span = (Span)((Paragraph)text.Document.Blocks.FirstBlock!).Inlines.FirstInline!;
         var run = span.Inlines.OfType<Run>().Single(r => r.Text == word);
-        var rect = run.ContentStart.GetPositionAtOffset(1)!.GetCharacterRect(LogicalDirection.Forward);
+        var rect = run.ContentStart.GetPositionAtOffset(word.Length / 2)!.GetCharacterRect(LogicalDirection.Forward);
         var point = new Point(rect.Left + 1, rect.Top + rect.Height / 2);
         Require(text.IsVisible && text.HitAt(point) == run, "Missing glyph target: " + word);
         text.Selection.Select(run.ContentStart, select ? run.ContentEnd : run.ContentStart);
@@ -232,6 +236,14 @@ internal static class CardUiCheck
             "Shared design fixture did not render");
         main.Page.ScrollToTop();
         await Inspect(main, main.Answer, directory, "study");
+        if (directory != null)
+        {
+            main.Width = 580;
+            main.Height = 750;
+            await UiCapture.Home(main, directory, "study-default");
+            main.Width = 520;
+            main.Height = 680;
+        }
         int requests = mock.Requests.Count;
         var home = main.Answer;
         ClickWord(home.Heading, scene.Word, select: true);
@@ -265,6 +277,11 @@ internal static class CardUiCheck
         main.Width = main.MinWidth;
         main.Height = main.MinHeight;
         await Inspect(main, home, directory, "study-narrow");
+        if (directory != null) await UiCapture.Home(main, directory, "study-narrow");
+        main.Page.ScrollToBottom();
+        await main.Dispatcher.InvokeAsync(main.UpdateLayout, DispatcherPriority.ApplicationIdle);
+        Require(main.Page.VerticalOffset >= main.Page.ScrollableHeight - 1, "Narrow home cannot reach the last example");
+        main.Page.ScrollToTop();
         var late = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         mock.StudyReply = (input, _) => input.Focus == "call" ? late.Task : Task.FromResult(entry);
         try
@@ -276,6 +293,8 @@ internal static class CardUiCheck
             await Until(() => main.PendingBack.IsVisible && mock.Requests.Last().Focus == "call", "keyboard lookup");
             ClickWord(home.ParentHeading, "it");
             await Until(() => main.CopyNotes.IsEnabled && home.Heading.Text == "it", "direct function word");
+            ClickWord(home.ParentHeading, "a");
+            await Until(() => main.CopyNotes.IsEnabled && home.Heading.Text == "a", "single-letter function word");
             Click(main.Back);
             ClickWord(home.Heading, "call");
             await Until(() => main.PendingBack.IsVisible && mock.Requests.Last().Focus == "call", "second in-flight lookup");

@@ -3,11 +3,16 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using Windows.UI.ViewManagement;
 
 namespace LineLens;
 
 internal static class Overlay
 {
+    internal static Brush Surface => new SolidColorBrush(Color.FromArgb(
+        SystemParameters.HighContrast || !new UISettings().AdvancedEffectsEnabled ? (byte)255 : (byte)224,
+        33, 40, 51));
+
     internal static nint KeepVideoActive(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
     {
         const int wmMouseActivate = 0x21, maNoActivate = 3;

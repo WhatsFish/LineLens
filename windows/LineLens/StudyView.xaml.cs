@@ -131,7 +131,7 @@ public partial class StudyView : UserControl
         if (Dark) SourceLine.Display(line, session?.Selection);
         var parent = session?.Parent?.Selected;
         ParentRow.Visibility = parent?.Kind is "短语" or "搭配" or "句式" ? Visibility.Visible : Visibility.Collapsed;
-        if (ParentRow.Visibility == Visibility.Visible) ParentHeading.Display(line, session?.Selection, parent);
+        ParentHeading.Display(parent == null ? "" : line, session?.Selection, parent);
         ParentVoice.Display(parent?.Kind is "短语" or "搭配" ? parent.Label : "");
         PhraseVoice.Display(current?.Kind is "短语" or "搭配" ? current.Label : "");
         WordVoices.Display(current?.Kind == "词汇" ? current.Label : "", word: true);

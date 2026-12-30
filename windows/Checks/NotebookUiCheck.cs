@@ -105,12 +105,55 @@ internal static class NotebookUiCheck
             await reopened.InitializeAsync();
             Require(reopened.Entries.Count == 2 && reopened.Entries.Any(e => e.Note.Length > 0), "Offline note lost");
             Console.WriteLine("PASS streaming bookmark, markup, dictionary and topic reuse, search, filtering, edit and reopen");
+            await CheckStoppedReview();
         }
         finally
         {
             release.TrySetResult(complete);
             main.Close();
             folder.Delete(true);
+        }
+
+        async Task CheckStoppedReview()
+        {
+            var sample = new SampleWindow { ShowInTaskbar = false };
+            var follow = new FollowSession(async (_, token) => { await Task.Delay(Timeout.Infinite, token); return ""; });
+            var model = ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address, allowText: true);
+            var panel = new FollowWindow(follow, _ => throw new InvalidOperationException("Unexpected study"), () => model,
+                _ => throw new InvalidOperationException("Unexpected copy"), main.Book);
+            try
+            {
+                sample.Show();
+                var target = Program.Target(sample);
+                mock.Extract = (batch, _) => Task.FromResult(batch.Single().StartsWith("He wonders") ?
+                    """[{"index":0,"kind":"词汇","quote":"wonders","meaning":"想知道"}]""" :
+                    """[{"index":0,"kind":"短语","quote":"looked up to","meaning":"敬佩"}]""");
+                follow.Start(target, model);
+                panel.Show();
+                foreach (string line in new[] { "He wonders why.", "I looked up to her." })
+                {
+                    follow.RecordStudy(target, line);
+                    await follow.Learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
+                }
+                Click(panel.Stop);
+                await Until(() => panel.ReviewPane.IsVisible && panel.Stop.IsVisible, "stopped summary");
+                panel.UpdateLayout();
+                var stars = LearningUiCheck.Descendants(panel.ReviewList).OfType<BookmarkButton>().ToArray();
+                Require(stars.Length == 2, "Expected two summary stars");
+                foreach (var star in stars) Click(star);
+                await Until(() => main.Book.Entries.Count == 4, "stopped summary stars");
+                Require(main.Book.Entries.Any(e => e is { Expression: "wonder", Sentence: "He wonders why." }) &&
+                    main.Book.Entries.Any(e => e is { Expression: "look up to", Sentence: "I looked up to her." }) &&
+                    mock.Requests.Count == 2 && mock.Batches.Count == 2, "Summary lost inflection, source or reused a request");
+                await Shot(panel, "Summary-saved");
+                Console.WriteLine("PASS stopped review: wonders / looked up to retained their sources and saved dictionary forms");
+            }
+            finally
+            {
+                panel.Close();
+                sample.Close();
+                await follow.Completion;
+            }
         }
     }
 }

@@ -125,7 +125,11 @@ public partial class MainWindow
     private async void LookupWord(WordLookup.Target target)
     {
         if (studySession?.Selection == target && !studySession.Retry) return;
-        if (!WordLookup.Tokens(Result.Text.Trim()).Contains(target)) return;
+        if (!WordLookup.Tokens(Result.Text.Trim()).Contains(target))
+        {
+            ShowError("原句已变化，请重新选择单词。");
+            return;
+        }
         await RunAsync(null, true, new(target.Word, WordIndex: target.Index));
     }
 

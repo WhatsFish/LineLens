@@ -65,6 +65,7 @@ public sealed class LookupText : RichTextBox
         foreach (var word in words)
         {
             bool active = word == hovered || word == keyboard || word.Tag.Equals(selected);
+            if (active == (word.Background != null)) continue;
             word.TextDecorations = active ? TextDecorations.Underline : null;
             word.Background = active ? new SolidColorBrush(Color.FromArgb(66, 35, 186, 163)) : null;
         }
@@ -87,6 +88,7 @@ public sealed class LookupText : RichTextBox
     {
         pressed = e.ClickCount == 1 && Keyboard.Modifiers == ModifierKeys.None ? HitAt(e.GetPosition(this)) : null;
         keyboard = null;
+        Highlight();
         base.OnPreviewMouseLeftButtonDown(e);
     }
 

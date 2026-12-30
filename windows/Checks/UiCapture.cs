@@ -53,6 +53,34 @@ internal static class UiCapture
         return bitmap;
     }
 
+    internal static async Task Home(MainWindow main, string directory, string name)
+    {
+        var initial = VisualTreeHelper.GetDpi(main);
+        try
+        {
+            foreach (int percent in new[] { 100, 150 })
+            {
+                double scale = percent / 100d;
+                VisualTreeHelper.SetRootDpi(main, new DpiScale(scale, scale));
+                main.InvalidateMeasure();
+                await main.Dispatcher.InvokeAsync(main.UpdateLayout, DispatcherPriority.ApplicationIdle);
+                StudyCheck.Require(VisualTreeHelper.GetDpi(main.Answer.Heading).PixelsPerDip == scale &&
+                    main.Page.ScrollableWidth == 0 && main.Answer.Heading.IsVisible &&
+                    main.Answer.Star.TranslatePoint(new Point(main.Answer.Star.ActualWidth, 0), main).X < main.ActualWidth,
+                    "Home overflow or incorrect DPI");
+                var root = (FrameworkElement)VisualTreeHelper.GetChild(main, 0);
+                Save(Render(root, main.Background, 96 * scale), Path.Combine(directory, $"{name}-{percent}.png"));
+                Console.WriteLine($"{name} {percent}%: {main.ActualWidth}x{main.ActualHeight} DIP, scroll={main.Page.ScrollableHeight:F0}");
+            }
+        }
+        finally
+        {
+            VisualTreeHelper.SetRootDpi(main, initial);
+            main.InvalidateMeasure();
+            await main.Dispatcher.InvokeAsync(main.UpdateLayout, DispatcherPriority.ApplicationIdle);
+        }
+    }
+
     internal static async Task Playback(FollowWindow follow, ReadingWindow reading, string directory)
     {
         Window[] windows = [follow, reading];
