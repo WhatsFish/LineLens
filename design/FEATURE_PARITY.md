@@ -11,6 +11,7 @@
 | 多模型 API | 配置后完成精读、查词、跟看；取消和恢复行为可验证 | [Windows PR #33](https://github.com/WhatsFish/LineLens/pull/33) · [分项检查](#多模型-api)九类服务模拟通过，真实服务待测，未发布 |
 | 字幕识别与上下文 | 同一段 A+B → B+C 只记一次 B，历史点读只发送当时前文 | [跨端样例](../PROJECT_MEMORY.md#反复出现的问题)，分别记录 OCR 后端和测试输入 |
 | 学习与收藏 | 原句保留 looked up to、wonders，收藏为 look up to、wonder；重复点击与查词返回可复用 | [Windows 源码 PR #34](https://github.com/WhatsFish/LineLens/pull/34)：`--notebook-ui` 停止后在[小结](https://github.com/user-attachments/assets/0301f3b3-4dfc-44a2-a75e-1e65e2852eaa)收藏两项，核对原句和词形，无额外请求；`--cards` 验证词位缓存。待 Mac 同例复核 |
+| 同句同词的独立收藏 | It was cold, and she got cold feet. [流式中收藏第一个 cold](https://github.com/user-attachments/assets/64b7af2f-b0c2-4c54-8ec9-87a845c82b78)，点[第二个 cold](https://github.com/user-attachments/assets/225bd734-eaf9-4295-8381-eb2a4059471a)，两个星标和补全互不影响 | [Windows 源码 db20285](https://github.com/WhatsFish/LineLens/tree/db202851f10b375d46afebf7e5e8cbcbe374ae6e/windows) 的 `--notebook-ui`、`--notebook`：重开 SQLite 和 v1 合并均保留[两个义项](https://github.com/user-attachments/assets/ccd71e23-9803-42e7-a4e1-b2122c9e38f9)，同步仍为一个词。旧条目对应首个词位；Mac 0.7.5 尚未区分可选 `wordIndex`，需复核导入去重和回传 |
 | 同步和数据兼容 | 升级保留旧收藏，墨墨令牌失效仍可本地收藏，续期后补同步且不重复 | [墨墨与单词本](../windows/README.md#单词本与墨墨)，分别验证本地保存和远端结果 |
 
 ## 多模型 API
@@ -60,9 +61,9 @@ Windows 列依据[使用指南和测试入口](../windows/README.md)。实现记
 |---|---|---|---|
 | P0 | 输入、精读、深浅色信息层级 | `--cards-ui` [主页](https://github.com/user-attachments/assets/faafeb1f-9b94-4c98-a413-cfcdfd8cff03) → [精读](https://github.com/user-attachments/assets/66b4905b-ff49-4a67-a074-5b6adaea1047) · [深色](https://github.com/user-attachments/assets/5626861d-3ac0-4d83-a741-8462894feec2)；默认 580×750、窄窗 492×610 DIP，长页与切页通过 | 固定场景 520×680；窄窗使用单层纵向滚动，末行可达。待实屏变更 DPI |
 | P0 | 跟看、历史、双窗、Esc | `--watch-ui` 当前句与倒序历史分别点读，旧句不带后文。[双窗](https://github.com/user-attachments/assets/46712775-b18c-48ac-94c1-35c6a46ba823)移动避让，Esc 先关菜单再[仅留跟看](https://github.com/user-attachments/assets/95400cae-9dbc-45f7-8a2f-e3fe1902d1fa) | Windows 跟看按句号拆分最后一帧，暂停精读保留完整输入。浅灰、黑底两档已渲染；样例窗口恢复 WPF 激活，真实前台焦点、WGC 与桌面合成待测 |
-| P0 | 原句和短语内直接点词 | `--cards`、`--cards-ui`、`--watch-ui` [标题点 call](https://github.com/user-attachments/assets/20755e96-c480-4292-b3d9-873fc6b1ea66) → [独立星标](https://github.com/user-attachments/assets/5310172f-9e65-4887-909b-bc56148d5a88)，区分两个 cold，等待中切词、返回原卡和分页通过 | 原生选文、键盘与过滤菜单保留；检查使用 WPF 字形命中和路由事件，非物理鼠标 |
+| P0 | 原句和短语内直接点词 | `--cards`、`--cards-ui`、`--watch-ui` [标题点 call](https://github.com/user-attachments/assets/20755e96-c480-4292-b3d9-873fc6b1ea66) → [独立星标](https://github.com/user-attachments/assets/5310172f-9e65-4887-909b-bc56148d5a88)，等待中切词、返回原卡和分页通过。复审 `db20285`：3D and D 仅独立 D 可选且序号为 1；Chat 和 Responses 均不提交 3D 内的 D | 原生选文、键盘与过滤菜单保留；检查使用 WPF 字形命中和路由事件，非物理鼠标。Mac 需复核数字相邻的词界 |
 | P0 | 跟看小结收藏和词形还原 | `--watch-ui` [小结](https://github.com/user-attachments/assets/5be7b277-ab07-4205-a932-3657bd814ac6)与[单词本](https://github.com/user-attachments/assets/f30bc75a-1df4-4abb-abcd-423d688db34a)共用星标；`--notebook-ui` 另验两种词形和编辑重开 | Windows 保留独立单词本窗口，不发送同步请求 |
-| P0 | AI 提取授权和撤回 | `--controls-ui` [设置](https://github.com/user-attachments/assets/a7bc7982-66bb-4894-99c4-09ddcb1c6d5a)：切换接收方重置授权，撤回清空停止后的队列，迟到回复与重启均不恢复 | 保留 Windows 模态设置和独立授权；公开 0.7.1 预览版不含该授权 |
+| P0 | AI 提取授权和撤回 | `--controls-ui` [设置（同步主线后 db20285）](https://github.com/user-attachments/assets/480ba801-2b32-4e0f-a64b-aba20d045e4e)：切换接收方重置授权，撤回清空停止后的队列，迟到回复与重启均不恢复 | 保留 Windows 模态设置和独立授权；公开 0.7.1 预览版不含该授权 |
 | P1 | 就绪条展开回主页、关闭、改键 | `--watch-ui` [就绪条](https://github.com/user-attachments/assets/90c5b354-8482-45e5-9da5-b9296d9d9608)：就绪恢复单词本，箭头回精读，× 后按键仍可用；改键与冲突回退通过 | 模拟注册，未占用全局热键；设置不参与最小化 |
 | P1 | 读音与音标位置 | `--notebook-ui` 核对英美入口、短语与详情；en-US 本地内存合成成功，未安装的 en-GB 禁用 | 未外放，英式合成、听感和中断待实机复核 |
 | 平台独立 | Sparkle、托盘和商店分发 | Windows 有独立安装包、ZIP 和商店打包流程 | 各自验证安装、升级和配置保留 |
