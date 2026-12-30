@@ -22,10 +22,16 @@ struct StudyTiming: Identifiable {
 }
 
 enum VideoAction: Int, CaseIterable {
-    case read = 1, follow
-    var title: String { self == .read ? "暂停精读" : "开始或停止跟看" }
+    case read = 1, follow, mask
+    var title: String {
+        switch self {
+        case .read: return "暂停精读"
+        case .follow: return "开始或停止跟看"
+        case .mask: return "开启或关闭中文字幕遮挡"
+        }
+    }
     var preference: String { "videoShortcut.\(rawValue)" }
-    var standard: VideoShortcut { VideoShortcut(modifiers: optionKey, key: self == .read ? "1" : "2") }
+    var standard: VideoShortcut { VideoShortcut(modifiers: optionKey, key: String(rawValue)) }
 }
 
 struct VideoShortcut: Equatable {
@@ -134,7 +140,7 @@ private final class ReadingPanel: StudyPanel {
     func bind(_ action: VideoAction, to candidate: VideoShortcut, defaults: UserDefaults = .standard) throws {
         if registered[action] != nil && candidate == shortcut(action) { return }
         guard !VideoAction.allCases.contains(where: { $0 != action && shortcut($0) == candidate }) else {
-            throw Issue("两个动作需要不同的快捷键。")
+            throw Issue("该快捷键已用于其他动作。")
         }
         guard let code = candidate.code, VideoShortcut.modifiersList.contains(candidate.modifiers) else {
             throw Issue("请选择有效的组合键。")
@@ -155,13 +161,25 @@ private final class ReadingPanel: StudyPanel {
         if item != nil { updateIcon() }
     }
 
-    func registerShortcuts(defaults: UserDefaults = .standard) {
+    func restoreShortcuts(defaults: UserDefaults) {
         for action in VideoAction.allCases {
             if let stored = defaults.dictionary(forKey: action.preference),
                let modifiers = stored["modifiers"] as? Int, let key = stored["key"] as? String {
                 shortcuts[action] = VideoShortcut(modifiers: modifiers, key: key)
             }
         }
+        // Preserve earlier custom bindings if they already use the new default.
+        if shortcuts[.mask] == nil, [.read, .follow].contains(where: { shortcut($0) == VideoAction.mask.standard }),
+           let key = VideoShortcut.keys.first(where: { key in
+               let candidate = VideoShortcut(modifiers: optionKey, key: key)
+               return candidate != shortcut(.read) && candidate != shortcut(.follow)
+           }) {
+            shortcuts[.mask] = VideoShortcut(modifiers: optionKey, key: key)
+        }
+    }
+
+    func registerShortcuts(defaults: UserDefaults = .standard) {
+        restoreShortcuts(defaults: defaults)
         for action in VideoAction.allCases {
             do { try bind(action, to: shortcut(action), defaults: defaults) }
             catch { unavailable.insert(action) }
@@ -231,7 +249,7 @@ private final class ReadingPanel: StudyPanel {
     }
     @Published var menuVisible = UserDefaults.standard.bool(forKey: "showMenu") {
         didSet {
-            item?.isVisible = menuVisible || tracking
+            item?.isVisible = menuVisible || tracking || masking
             UserDefaults.standard.set(menuVisible, forKey: "showMenu")
         }
     }
@@ -488,6 +506,8 @@ private final class ReadingPanel: StudyPanel {
         menu.addItem(withTitle: "设置…", action: #selector(openSettings), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出 LineLens", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        maskMenuItem = menu.insertItem(withTitle: "关闭中文字幕遮挡", action: #selector(toggleSubtitleMask), keyEquivalent: "", at: 1)
+        maskMenuItem?.target = self
         item.menu = menu
         updateIcon()
         setupPanels()
@@ -502,6 +522,7 @@ private final class ReadingPanel: StudyPanel {
                 switch VideoAction(rawValue: Int(id)) {
                 case .read: controller.readLine()
                 case .follow: controller.toggleTracking()
+                case .mask: controller.toggleSubtitleMask()
                 default: break
                 }
             }
@@ -537,12 +558,24 @@ private final class ReadingPanel: StudyPanel {
     }
     @objc func openStudy() { setupPage = nil; showingNotebook = false; settings = false; show() }
     @objc func openSettings() { setupPage = nil; showingNotebook = false; settings = true; show() }
+    private var maskMenuItem: NSMenuItem?
+    private var maskLookup: Task<Void, Never>?
+    @Published private(set) var masking = false
+
     func updateIcon() {
-        item.isVisible = menuVisible || tracking
-        NSApp.dockTile.badgeLabel = tracking ? "ON" : nil
-        item.button?.image = NSImage(systemSymbolName: tracking ? "captions.bubble.fill" : "captions.bubble", accessibilityDescription: "LineLens")
-        item.button?.title = tracking ? " ON" : ""
-        item.button?.toolTip = tracking ? "正在跟看字幕 · \(shortcut(.follow).label) 停止" : "LineLens · \(shortcut(.read).label) 精读"
+        masking = follow.mask != .off
+        guard let item else { return }
+        let active = tracking || masking
+        item.isVisible = menuVisible || active
+        maskMenuItem?.isHidden = !masking
+        maskMenuItem?.title = "关闭中文字幕遮挡   \(shortcut(.mask).label)"
+        NSApp.dockTile.badgeLabel = active ? "ON" : nil
+        item.button?.image = NSImage(systemSymbolName: active ? "captions.bubble.fill" : "captions.bubble", accessibilityDescription: "LineLens")
+        item.button?.title = masking ? " 遮中文" : (tracking ? " ON" : "")
+        var hints: [String] = []
+        if tracking { hints.append("正在跟看字幕 · \(shortcut(.follow).label) 停止") }
+        if masking { hints.append("正在遮中文 · \(shortcut(.mask).label) 关闭") }
+        item.button?.toolTip = active ? hints.joined(separator: "\n") : "LineLens · \(shortcut(.read).label) 精读"
     }
     private func minimizeStudy() {
         let screen = panel.screen ?? NSScreen.main
@@ -742,6 +775,43 @@ private final class ReadingPanel: StudyPanel {
         reading.orderOut(nil)
         panel.orderOut(nil)
         follow.start(source, controller: self)
+    }
+    func maskPermissionDenied() {
+        accessDenied = true
+        notice = "请允许屏幕录制后重新开启中文字幕遮挡。"
+        show()
+    }
+    @objc func toggleSubtitleMask() {
+        if let maskLookup {
+            maskLookup.cancel()
+            self.maskLookup = nil
+            return
+        }
+        if masking { follow.setMask(.off); return }
+        if let target = follow.source {
+            follow.startMask(target, controller: self)
+            return
+        }
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier, pid != getpid() else {
+            notice = "请先切到播放器或浏览器窗口，再按 \(shortcut(.mask).label) 遮中文。"
+            show()
+            return
+        }
+        maskLookup = Task {
+            defer { if !Task.isCancelled { maskLookup = nil } }
+            do {
+                let windows = try await Reader.sources()
+                guard !Task.isCancelled, !masking else { return }
+                guard let target = windows.first(where: { $0.pid == pid }) else {
+                    throw Issue("找不到视频窗口，请先切到播放器或浏览器。")
+                }
+                follow.startMask(target, controller: self)
+            } catch {
+                guard !Task.isCancelled else { return }
+                notice = captureMessage(error)
+                show()
+            }
+        }
     }
     func toggleTracking() {
         if tracking { follow.stop(); return }

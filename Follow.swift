@@ -237,10 +237,30 @@ enum FollowError: Error { case closed, changed, hidden }
     }
     private var lastMask: SubtitleMask = .automatic
 
+    // A shortcut-owned mask can keep the same capture loop alive after follow stops.
+    private var standaloneTarget: VideoSource?
+
+    func startMask(_ target: VideoSource, controller: Controller) {
+        guard source == nil || source?.id == target.id else { return }
+        self.controller = controller
+        standaloneTarget = source ?? target
+        setMask(.automatic)
+        if source == nil { observe(target) }
+    }
+
     func setMask(_ mode: SubtitleMask) {
         subtitleOverlay.hide()
         mask = mode
-        if mode != .off { lastMask = mode }
+        if mode == .off {
+            choosingMask = false
+            if standaloneTarget != nil && source == nil {
+                monitor?.cancel()
+                monitor = nil
+                lastMask = .automatic
+            }
+            standaloneTarget = nil
+        } else { lastMask = mode }
+        controller?.updateIcon()
     }
 
     func toggleMask() { setMask(mask == .off ? lastMask : .off) }
@@ -318,8 +338,9 @@ enum FollowError: Error { case closed, changed, hidden }
         controller?.updateStandby(on: screen ?? NSScreen.main)
     }
     func start(_ target: VideoSource, controller: Controller) {
-        monitor?.cancel()
-        resetMask()
+        if standaloneTarget?.id != target.id || standaloneTarget?.pid != target.pid || standaloneTarget?.title != target.title {
+            resetMask()
+        }
         current = nil; usedExtraction = false; showReview = false
         stream = CaptionStream()
         lines = []; expanded = true; source = target
@@ -328,6 +349,10 @@ enum FollowError: Error { case closed, changed, hidden }
         status = "正在识别字幕…"
         present(controller: controller)
         controller.updateIcon()
+        observe(target)
+    }
+    private func observe(_ target: VideoSource) {
+        monitor?.cancel()
         monitor = Task {
             while !Task.isCancelled {
                 do {
@@ -339,22 +364,35 @@ enum FollowError: Error { case closed, changed, hidden }
                     if mask == mode, let box = capture.maskBox, let tile = capture.tile {
                         subtitleOverlay.display(tile, box: box, window: capture.frame, target: target.id)
                     } else { subtitleOverlay.hide() }
-                    record(capture.text)
+                    if source != nil { record(capture.text) }
                     try await Task.sleep(for: .milliseconds(mask == .off ? 430 : 180))
                 } catch {
                     guard !Task.isCancelled else { return }
                     subtitleOverlay.hide()
                     choosingMask = false
+                    let code = error as NSError
+                    let denied = code.domain == SCStreamErrorDomain && code.code == SCStreamError.Code.userDeclined.rawValue
+                    if case FollowError.closed = error {
+                        resetMask()
+                        if source != nil { stop("视频窗口已关闭") }
+                        return
+                    }
+                    if denied {
+                        resetMask()
+                        if source != nil { stop("请在设置中允许屏幕录制") }
+                        else { controller?.maskPermissionDenied() }
+                        return
+                    }
+                    if source == nil {
+                        try? await Task.sleep(for: .seconds(1))
+                        continue
+                    }
                     current = nil
                     stream = CaptionStream()
                     switch error {
-                    case FollowError.closed: stop("视频窗口已关闭"); return
                     case FollowError.changed: status = "页面已切换，等待原视频…"
                     case FollowError.hidden: status = "等待视频窗口恢复…"
                     default:
-                        if (error as NSError).domain == SCStreamErrorDomain && (error as NSError).code == SCStreamError.Code.userDeclined.rawValue {
-                            stop("请在设置中允许屏幕录制"); return
-                        }
                         status = "暂时无法取帧，正在重试…"
                     }
                     try? await Task.sleep(for: .seconds(1))
@@ -363,8 +401,11 @@ enum FollowError: Error { case closed, changed, hidden }
         }
     }
     func stop(_ reason: String = "已停止跟看") {
-        monitor?.cancel(); monitor = nil
-        resetMask()
+        choosingMask = false
+        if standaloneTarget == nil {
+            monitor?.cancel(); monitor = nil
+            resetMask()
+        }
         current = nil; source = nil; status = reason
         if worker == nil { extracting = false }
         expanded = true

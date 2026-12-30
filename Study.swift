@@ -75,6 +75,10 @@ struct StandbyView: View {
             Button(action: state.toggleTracking) {
                 Text("跟看 \(state.shortcut(.follow).label)")
             }.disabled(state.finding)
+            Button(action: state.toggleSubtitleMask) {
+                Text("遮中文 \(state.shortcut(.mask).label)")
+                    .foregroundStyle(state.masking ? Color.mint : .primary)
+            }.help(state.masking ? "关闭中文字幕遮挡" : "自动遮挡中文字幕")
             Button(action: state.openStudy) {
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
                     .frame(width: 20, height: 26).contentShape(Rectangle())

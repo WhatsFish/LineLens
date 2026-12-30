@@ -343,6 +343,20 @@ import Foundation
     }
 
     @MainActor private static func checkSubtitleMask() {
+        let state = Controller()
+        precondition(VideoAction.allCases.map { $0.standard.label } == ["⌥1", "⌥2", "⌥3"])
+        let domain = UUID().uuidString
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        defaults.set(["modifiers": VideoAction.mask.standard.modifiers, "key": "3"], forKey: "videoShortcut.1")
+        state.restoreShortcuts(defaults: defaults)
+        precondition(state.shortcut(.read).label == "⌥3" && state.shortcut(.follow).label == "⌥2")
+        precondition(state.shortcut(.mask) != state.shortcut(.read) && state.shortcut(.mask) != state.shortcut(.follow))
+        state.follow.setMask(.automatic)
+        state.updateIcon()
+        precondition(state.masking && !state.tracking && state.follow.lines.isEmpty)
+        state.toggleSubtitleMask()
+        precondition(state.follow.mask == .off)
         let size = CGSize(width: 400, height: 200)
         let start = CGPoint(x: 300, y: 175), end = CGPoint(x: 100, y: 150)
         let box = SubtitleMask.selection(from: start, to: end, size: size)!
