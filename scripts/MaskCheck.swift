@@ -2,9 +2,41 @@ import AppKit
 
 // Generated frames only. Exercise the production OCR and mosaic paths without a player or screen access.
 @main enum MaskCheck {
+    @MainActor static func checkYellowCaptions() throws {
+        let context = CGContext(data: nil, width: 1600, height: 900, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        context.setFillColor(CGColor(gray: 0.08, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 1600, height: 900))
+        context.setFillColor(CGColor(red: 0.76, green: 0.15, blue: 0.24, alpha: 1))
+        context.fill(CGRect(x: 270, y: 280, width: 920, height: 510))
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        let title = "A conversation about technology"
+        (title as NSString).draw(at: CGPoint(x: 266, y: 240), withAttributes: [
+            .font: NSFont.systemFont(ofSize: 20), .foregroundColor: NSColor.white
+        ])
+        guard try Reader.subtitle(context.makeImage()!, web: true, title: title).isEmpty else {
+            throw Issue("Read the video title as dialogue")
+        }
+        for (text, y) in [("What really matters when we start a company?", 319), ("创业时最重要的是什么？", 286)] {
+            let line = NSAttributedString(string: text, attributes: [
+                .font: NSFont.systemFont(ofSize: 26, weight: .medium), .strokeWidth: -5,
+                .strokeColor: NSColor.black, .foregroundColor: NSColor(srgbRed: 1, green: 0.75, blue: 0, alpha: 1)
+            ])
+            line.draw(at: CGPoint(x: 730 - line.size().width / 2, y: CGFloat(y)))
+        }
+        let result = try Reader.subtitle(context.makeImage()!, web: true, title: title)
+        guard result == "What really matters when we start a company?" else {
+            throw Issue("Incomplete yellow caption: " + result)
+        }
+        print("PASS outlined web captions and title-only frame")
+    }
+
     @MainActor static func main() throws {
         let folder = URL(fileURLWithPath: ".build/mask-check")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try checkYellowCaptions()
         var sequence: [(CGImage, CGRect, Bool)] = []
         for (name, chinese, above, web) in [("short", "今天就到这吧。", true, false),
                                              ("wider", "我们从日出就一直忙到现在。", true, false),

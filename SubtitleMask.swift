@@ -28,13 +28,12 @@ enum SubtitleMask: Equatable {
                width: box.width * region.width, height: box.height * region.height)
     }
 
-    static func locate(in image: CGImage, english: [CGRect], band: ClosedRange<CGFloat>) throws -> CGRect? {
-        guard !english.isEmpty else { return nil }
+    static func nearbyRows(in image: CGImage, english: [CGRect]) throws -> [(CGRect, String)] {
+        guard !english.isEmpty else { return [] }
         let bounds = english.reduce(CGRect.null) { $0.union($1.insetBy(dx: 0, dy: -3.5 * $1.height)) }
         let region = CGRect(x: 0, y: bounds.minY, width: 1, height: bounds.height).intersection(unit)
-        guard !region.isEmpty else { return nil }
-        let rows = try recognize(image, in: region, correction: true)
-        return automaticBox(rows: rows, english: english, band: band)
+        guard !region.isEmpty else { return [] }
+        return try recognize(image, in: region, correction: true)
     }
 
     private static func recognize(_ image: CGImage, in region: CGRect, correction: Bool) throws -> [(CGRect, String)] {
