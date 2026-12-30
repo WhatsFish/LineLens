@@ -1,11 +1,14 @@
 # Windows x64 preview
 
 **[Windows 0.7.1 public preview](https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.7.1)** ·
+[Standalone unsigned installer](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.1/LineLens-0.7.1-preview-win-x64-unsigned-setup.exe) ·
+[EXE SHA-256](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.1/LineLens-0.7.1-preview-win-x64-unsigned-setup.exe.sha256) ·
 [Download the x64 ZIP](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.1/LineLens-0.7.1-preview-win-x64.zip) ·
-[SHA-256](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.1/LineLens-0.7.1-preview-win-x64.zip.sha256)
+[ZIP SHA-256](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.1/LineLens-0.7.1-preview-win-x64.zip.sha256)
 
-On Windows 11 22H2 or newer, exit any earlier copy from the tray, use **Extract All**
-and double-click `LineLens.cmd` (or `app\LineLens.exe`). Keep the folder intact.
+On Windows 11 22H2 or newer, exit any earlier copy from the tray and run the
+standalone installer, then launch from Start. For the alternative ZIP, use
+**Extract All**, double-click `app\LineLens.exe` and keep the folder intact.
 The .NET 10 desktop runtime is included. Install [Microsoft Visual C++ x64](https://aka.ms/vs/17/release/vc_redist.x64.exe)
 14.44 or later if missing. The public ZIP does not include that installer.
 The preview is unsigned and has no package identity. The optional [Windows.Media.Ocr fallback](https://learn.microsoft.com/uwp/api/windows.media.ocr)

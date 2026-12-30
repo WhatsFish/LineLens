@@ -165,15 +165,25 @@
         <h2>下载 LineLens</h2>
         <a class="primary" href="https://github.com/WhatsFish/LineLens/releases/download/stable-0.7.5/LineLens-0.7.5-arm64.dmg"><span class="download" aria-hidden="true">↓</span>下载 Mac 版</a>
         <p>0.7.5 · Apple 芯片 · macOS 14+ · DMG · <a href="https://github.com/WhatsFish/LineLens/releases/tag/stable-0.7.5">发布说明 ↗</a></p>
-        <a class="primary" href="https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.1/LineLens-0.7.1-preview-win-x64.zip"><span class="download" aria-hidden="true">↓</span>下载 Windows x64 预览版</a>
-        <p>0.7.1 · Windows 11 22H2+ · ZIP · <a href="https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.7.1">使用教程与发布说明 ↗</a></p>
+        <div class="windows-downloads" role="group" aria-labelledby="windows-version">
+          <h3 id="windows-version">Windows 11 22H2+ · x64</h3>
+          <div class="windows-channels">
+            <!-- After public listing, replace the disabled control with the verified Microsoft web installer for 9PF5FBLRGM0V. -->
+            <button class="primary" type="button" disabled>Microsoft Store <small>审核中</small></button>
+            <a class="primary" href="https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.1/LineLens-0.7.1-preview-win-x64-unsigned-setup.exe"><span class="download" aria-hidden="true">↓</span>独立下载安装包</a>
+          </div>
+          <p>0.7.1 未签名预览版 · 无需商店账户<br>
+            <a href="https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.7.1">使用教程与发布说明 ↗</a> ·
+            <a href="https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.1/LineLens-0.7.1-preview-win-x64.zip">备用 ZIP</a>
+          </p>
+        </div>
       </div>
       <div>
         <details open><summary>如何开始跟看或精读？</summary><p>打开英文字幕，把视频窗口放到前台。Mac 按 <kbd>⌥2</kbd> 直接跟看，暂停后按 <kbd>⌥1</kbd> 精读。Windows 默认用 <kbd>Alt+2</kbd> 跟看、<kbd>Alt+1</kbd> 精读。</p><p id="extraction">「AI 提取」默认开启。连接模型后，跟看会分批发送字幕以提取重点，可能产生费用。可在选窗或跟看时关闭，应用会记住选择。</p></details>
         <details><summary>如何在 Windows 上安装？</summary>
-          <p>如有旧版在运行，先从系统托盘退出。右键 ZIP 选择「全部解压」，保留整个文件夹，双击 LineLens.cmd。预览版未签名，自带 .NET 10 和离线 OCR，无需安装 Windows OCR 语言包或另下识别模型。</p>
-          <p>如缺少 VC++ x64 运行库（14.44 或更高版本），请从<a href="https://aka.ms/vs/17/release/vc_redist.x64.exe">微软官网下载并安装 ↗</a>，然后重启 LineLens。ZIP 不含此安装程序。</p>
-          <p>点「本地取句 → 打开示例」，再点「识别字幕」即可试用，不调用 AI。停止跟看后，也可在「本地取句」切回系统 OCR，此时才需要英语（美国）OCR。<a href="https://github.com/WhatsFish/LineLens/blob/windows-v0.7.1/windows/README.md">查看 Windows 指南 ↗</a></p>
+          <p>如有旧版在运行，先从系统托盘退出。点「独立下载安装包」，双击下载的 EXE，按中文向导安装后从开始菜单打开 LineLens。无需解压或登录商店。预览版未签名，Windows 或组织策略可能阻止运行。</p>
+          <p>安装包自带 .NET 10 和离线 OCR。已有 VC++ x64 14.44 或更高版本即可离线安装。若缺少运行库，向导会先征得同意，再从微软联网下载并校验。也可<a href="https://aka.ms/vs/17/release/vc_redist.x64.exe">提前从微软下载 ↗</a>并安装。</p>
+          <p>点「本地取句 → 打开示例」，再点「识别字幕」即可试用，不调用 AI。若选备用 ZIP，请全部解压后打开 app\LineLens.exe。<a href="https://github.com/WhatsFish/LineLens/blob/main/windows/README.md">查看 Windows 指南 ↗</a></p>
         </details>
         <details><summary>如何在 Mac 上安装？</summary><p>下载 DMG 后，把 LineLens 拖到「应用程序」。应用和安装包均已通过 Apple 公证。请在系统设置中允许 LineLens 录制屏幕，以便读取视频字幕。</p></details>
         <details><summary>怎么查短语里的单词？</summary><p>在 Mac 精读窗口里，点英文原句或短语标题中的单词，就能查看它在本句中的用法。点「返回短语」回到原讲解，拖动文字可选中复制。</p></details>

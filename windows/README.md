@@ -1,10 +1,12 @@
 # LineLens for Windows · 台词精读与本地跟看
 
-**Windows 11 22H2 或更高版本 · x64**：[下载 0.7.1 预览版 ZIP](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.1/LineLens-0.7.1-preview-win-x64.zip) · [SHA-256 校验文件](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.1/LineLens-0.7.1-preview-win-x64.zip.sha256) · [发布说明与使用教程](https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.7.1)
+**Windows 11 22H2 或更高版本 · x64**：[下载 0.7.1 独立安装包](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.1/LineLens-0.7.1-preview-win-x64-unsigned-setup.exe) · [安装包 SHA-256](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.1/LineLens-0.7.1-preview-win-x64-unsigned-setup.exe.sha256) · [发布说明与使用教程](https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.7.1)
 
-如有旧版在运行，先从系统托盘退出。右键 ZIP 选择「全部解压」，保留整个文件夹，双击 `LineLens.cmd` 或 `app\LineLens.exe`。预览版自带 .NET 10 桌面运行时和离线 OCR，不需要另装 SDK 或下载识别模型。
+**独立安装**：先从系统托盘退出旧版，双击下载的 EXE，按中文向导安装到当前用户，从开始菜单打开 LineLens。可选桌面快捷方式，无需解压、命令行或 Microsoft Store 账户。此预览版未签名，系统或组织策略可能阻止运行。升级时运行新版安装包；卸载请到「设置 → 应用 → 已安装的应用」。升级和卸载都保留本地设置与单词本。
 
-**识别组件**：内置 OCR 不需要 Windows OCR 语言包或包身份。若提示无法加载，先确认文件已全部解压，再检查 Microsoft Visual C++ x64 运行库是否为 14.44 或更高版本。缺少时请从[微软官网下载并安装](https://aka.ms/vs/17/release/vc_redist.x64.exe)，然后重启应用。公开 ZIP 不附带该安装程序。停止跟看后，也可在「本地取句」勾选「使用系统 OCR（本次运行）」，精读和跟看一起切换。取消勾选或重启恢复内置识别。
+**备用方式**：[下载 0.7.1 ZIP](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.1/LineLens-0.7.1-preview-win-x64.zip) · [ZIP SHA-256](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.1/LineLens-0.7.1-preview-win-x64.zip.sha256)。选择「全部解压」，保留整个文件夹，双击 `app\LineLens.exe`。两者使用相同的 0.7.1 应用。安装器不会删除已有 ZIP 文件夹。
+
+**依赖与离线使用**：两种方式均自带 .NET 10 和 OCR 模型，无需系统 OCR 语言包。已安装 Microsoft Visual C++ x64 14.44 或更高版本即可离线安装。缺少时，EXE 向导会先征得同意，再从微软联网下载并校验运行库，安装运行库可能需要管理员确认。离线电脑或 ZIP 用户可[提前从微软下载并安装](https://aka.ms/vs/17/release/vc_redist.x64.exe)。停止跟看后，也可在「本地取句」勾选「使用系统 OCR（本次运行）」，精读和跟看一起切换。取消勾选或重启恢复内置识别。
 
 1. **只试本机识别**：点「本地取句」→「打开示例」，再点「本地取句」→「识别字幕」，应读出 **We decided to call it a day.**。也可用「本地取句」→「选择视频窗口」选定播放器或浏览器。即使已配置模型，「识别字幕」也不会发送文字。
 2. **启用精读**：已有设置会继续使用。首次启动会在后台查找本机 Magpie。「英文台词」右侧显示当前模型，点模型名、「连接模型」或页头「设置」均可打开模型设置。若连接失败，请启动 Magpie，刷新列表、选择或手填模型，再点「保存并启用」。粘贴或修正英文台词，也可点「试一句」填入示例；点「精读整句」才会提交。
@@ -86,7 +88,7 @@ OpenAI 使用 `https://api.openai.com/v1` 的 Responses 接口；DeepSeek 使用
 - 普通播放器读取窗口底部 39%，寻找居中的一至两行英文。浏览器（Chrome、Edge、Firefox、Brave、Opera、Vivaldi）改读下方 80%，同时考虑居中播放和左侧播放、右侧推荐的布局；根据窗口标题、文字位置和常见控件名排除页面干扰，不读取网页 DOM。
 - 内置识别用 PP-OCRv6 Tiny 找到文字位置，合并同一行的碎片、为标点留边，再用 PP-OCRv6 Small 识别并筛选英文。两步都在本机 CPU 上运行，只在首次取帧时载入，后续复用。识别不到字幕时不会自动换引擎。内置 OCR 不改变精读和 AI 提取的发送规则。
 - 手动切换的系统识别需要英语（美国）`en-US` OCR。普通播放器遇到描边字或首轮没有字幕时会提取亮字重读，并用原始像素验证暗色描边。装有 `zh-Hans-CN` 时，额外用中文 OCR 排除主要由汉字构成的重叠行。两种方案都可能忽略中英文混排的一行，窗口太小、非典型页面布局、低对比度、受保护内容都可能漏读或误读。空结果不等于确认受保护。
-- 预览版 ZIP 未签名、没有 Windows 包身份。[微软仅正式支持具有包身份的桌面应用使用 Windows.Media.Ocr](https://learn.microsoft.com/uwp/api/windows.media.ocr)，因此**系统回退**不保证可用。这一限制不影响默认内置识别。
+- GitHub 独立安装版和 ZIP 均未签名、没有 Windows 包身份。[微软仅正式支持具有包身份的桌面应用使用 Windows.Media.Ocr](https://learn.microsoft.com/uwp/api/windows.media.ocr)，因此**系统回退**不保证可用。这一限制不影响默认内置识别。
 
 ## 在另一台开发机上准备
 

@@ -281,6 +281,12 @@ blockquote { margin-block: 22px 4px; font-size: 19px }
 #guide p { color: #526563 }
 #guide > div:first-child p { font-size: 14px; margin-bottom: 30px }
 #guide a:not(.primary) { color: var(--teal); font-weight: 550 }
+.windows-downloads h3 { margin: 0; font-size: 17px; font-weight: 600 }
+.windows-channels { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 20px 10px 0; max-width: 425px }
+#guide .windows-channels .primary { margin: 0; padding-inline: 15px; flex: 1 0 auto; white-space: nowrap }
+#guide .windows-channels button:disabled { cursor: default; background: #e7ecea; color: #465d5a }
+.windows-channels small { font-size: 12px; font-weight: 500 }
+.windows-downloads p { line-height: 1.9 }
 details { padding-block: 22px; border-bottom: solid 1px #d5dcd9 }
 details:first-child { padding-top: 6px }
 summary { display: flex; justify-content: space-between; list-style: none; font-weight: 550; font-size: 19px; cursor: pointer }
@@ -352,6 +358,7 @@ footer span a:hover { text-decoration: underline }
   .window h3 { font-size: 16px; margin-block: 10px }
   .window .quote, li button { font-size: 15px }
   #guide { grid-template-columns: 1fr; gap: 45px }
+  .windows-channels { margin-right: 0 }
   footer span { width: 100% }
 }
 @media (max-width: 600px) {
