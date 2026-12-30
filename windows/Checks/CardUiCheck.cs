@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using LineLens;
 using static CardCheck;
@@ -332,9 +333,55 @@ internal static class CardUiCheck
         Console.WriteLine("PASS single home scroll, selectable headword and full long translation, Enter and page keys");
     }
 
+    private static async Task CheckWaiting(MainWindow main, MockTutor mock, VideoWindow target, string? directory)
+    {
+        mock.StudyChunks = [];
+        var pending = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        mock.StudyReply = (_, token) => pending.Task.WaitAsync(token);
+        main.OnShortcut(() => target);
+        var panel = main.Reading!;
+        await Until(() => panel.Placeholder.IsVisible && panel.Activity.Text.Contains("翻译"), "pending panel");
+        await panel.Dispatcher.InvokeAsync(panel.UpdateLayout, DispatcherPriority.ApplicationIdle);
+        var scale = (ScaleTransform)panel.Wave.Children[2].RenderTransform;
+        var sweep = panel.Shimmer.Background.RelativeTransform;
+        var size = panel.RenderSize;
+        Require(panel.Original.Text == Coffee && panel.Original.IsVisible && panel.Cancel.Focus() &&
+            panel.Wave.IsVisible && panel.Track.IsVisible && !panel.Explanation.IsVisible, "Missing waiting controls");
+        panel.AllowMotion = false;
+        Require(!scale.HasAnimatedProperties && !sweep.HasAnimatedProperties && panel.Wave.IsVisible &&
+            panel.Cancel.IsKeyboardFocused, "Reduced motion lost controls or kept moving");
+        panel.AllowMotion = true;
+        if (SystemParameters.ClientAreaAnimation)
+        {
+            var start = scale.ScaleY;
+            await Until(() => Math.Abs(scale.ScaleY - start) > .1 && sweep.HasAnimatedProperties, "moving waveform");
+        }
+        if (directory != null) UiCapture.Save(UiCapture.Render(panel.Surface, Brushes.Black), Path.Combine(directory, "Panel-waiting.png"));
+        Require(size == panel.RenderSize, "Waveform resized panel");
+        panel.Hide();
+        Require(!scale.HasAnimatedProperties && !sweep.HasAnimatedProperties, "Hidden panel still moving");
+        panel.Show();
+        Click(panel.Cancel);
+        await Until(() => panel.Retry.IsVisible, "stopped waiting");
+        Require(!panel.Wave.IsVisible && !panel.Placeholder.IsVisible && !scale.HasAnimatedProperties &&
+            !sweep.HasAnimatedProperties && panel.Original.Text == Coffee, "Cancel retained progress or lost line");
+        mock.StudyReply = (_, _) => Task.FromResult("");
+        Click(panel.Retry);
+        await Until(() => panel.Retry.IsVisible && !panel.Cancel.IsVisible, "failed retry");
+        Require(!panel.Track.IsVisible && !sweep.HasAnimatedProperties, "Failed retry kept moving");
+        mock.StudyReply = (_, token) => pending.Task.WaitAsync(token);
+        Click(panel.Retry);
+        await Until(() => panel.Placeholder.IsVisible, "waiting on retry");
+        main.HandleShortcut(Key.Escape, ModifierKeys.None);
+        Require(main.Reading == null && !scale.HasAnimatedProperties && !sweep.HasAnimatedProperties,
+            "Esc retained panel or animation");
+        Console.WriteLine("PASS shortcut waiting, reduced motion, hide, stop, failed retry and Esc");
+    }
+
     private static async Task CheckPanelStreams(MainWindow main, MockTutor mock, SampleWindow video, string? directory)
     {
         var target = Program.Target(video);
+        await CheckWaiting(main, mock, target, directory);
         int requests = mock.Requests.Count;
         var longAnswer = CoffeeAnswer + "\n" + string.Join("\n", Enumerable.Range(1, 24)
             .Select(i => $"常见搭配｜第 {i} 条补充说明：温度、语气和搭配随上下文而变化。"));
@@ -355,9 +402,12 @@ internal static class CardUiCheck
                 {
                     await Until(() => view.Translation.IsVisible, "streamed translation");
                     Require(panel.Cancel.IsVisible && !panel.Copy.IsVisible && !panel.Original.IsVisible &&
-                        panel.Activity.IsVisible, "Missing footer during streaming");
+                        panel.Activity.IsVisible && panel.Wave.IsVisible && !panel.Placeholder.IsVisible,
+                        "Missing controls or stale placeholder during streaming");
                 }
                 await Until(() => main.CopyNotes.IsEnabled, "stream finish");
+                Require(!panel.Wave.IsVisible && !panel.Shimmer.Background.RelativeTransform.HasAnimatedProperties,
+                    "Completed panel kept moving");
                 await panel.Dispatcher.InvokeAsync(panel.UpdateLayout, DispatcherPriority.ApplicationIdle);
                 var edge = panel.Top + panel.ActualHeight;
                 int movements = 0;

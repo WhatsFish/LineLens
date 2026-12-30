@@ -4,7 +4,7 @@
         xmlns:local="clr-namespace:LineLens"
         Title="LineLens · 随看精读" Icon="/LineLens;component/Icon.png"
         WindowStyle="None" AllowsTransparency="True" ResizeMode="NoResize" Background="Transparent"
-        ShowInTaskbar="False" Topmost="True" Width="388" Height="180"
+        ShowInTaskbar="False" Topmost="True" Width="388" Height="244"
         FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14" Foreground="#F6FAFE">
     <Window.Resources>
         <ResourceDictionary Source="Overlay.xaml"/>
@@ -24,9 +24,55 @@
                            VerticalAlignment="Center" LineHeight="22" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                 <local:StudyView x:Name="Explanation" Visibility="Collapsed" Foreground="{StaticResource Ink}"/>
             </Grid>
-            <TextBlock Grid.Row="2" x:Name="Activity" FontSize="12" TextTrimming="CharacterEllipsis"
-                       TextWrapping="Wrap" MaxHeight="36" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
-                       AutomationProperties.LiveSetting="Polite" Margin="0,0,0,7"/>
+            <StackPanel Grid.Row="2" x:Name="StatusArea">
+                <DockPanel Margin="0,0,0,7">
+                    <StackPanel x:Name="Wave" Width="30" Height="28" Orientation="Horizontal"
+                                Margin="0,0,10,0" IsHitTestVisible="False" Visibility="Collapsed"/>
+                    <Button DockPanel.Dock="Right" x:Name="Cancel" Width="32" Height="32" Margin="10,0,0,0"
+                            AutomationProperties.Name="停止当前任务" ToolTip="停止当前任务" Visibility="Collapsed">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="Circle" CornerRadius="16" Background="{TemplateBinding Background}"
+                                        BorderThickness="1">
+                                    <Border Width="11" Height="11" CornerRadius="2" Background="{TemplateBinding Foreground}"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Circle" Property="Background" Value="#08776C"/>
+                                    </Trigger>
+                                    <Trigger Property="IsKeyboardFocused" Value="True">
+                                        <Setter TargetName="Circle" Property="BorderBrush" Value="{StaticResource Mint}"/>
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter TargetName="Circle" Property="Opacity" Value=".7"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+                    <TextBlock x:Name="Activity" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               TextWrapping="Wrap" MaxHeight="40" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                               AutomationProperties.LiveSetting="Polite"/>
+                </DockPanel>
+                <Grid x:Name="Track" Height="2.5" Margin="0,2,0,10" Visibility="Collapsed" IsHitTestVisible="False">
+                    <Border Background="#2170E8C4" CornerRadius="2"/>
+                    <Border x:Name="Shimmer" CornerRadius="2">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                <GradientStop Offset=".225" Color="#0061E3C9"/>
+                                <GradientStop Offset=".44" Color="#61E3C9"/>
+                                <GradientStop Offset=".56" Color="#70E8C4"/>
+                                <GradientStop Offset=".775" Color="#0070E8C4"/>
+                            </LinearGradientBrush>
+                        </Border.Background>
+                    </Border>
+                </Grid>
+                <StackPanel x:Name="Placeholder" Margin="0,0,0,7" Visibility="Collapsed" IsHitTestVisible="False">
+                    <Border Background="#17FFFFFF" Height="14" Width="120" HorizontalAlignment="Left" CornerRadius="7"/>
+                    <Border Background="#17FFFFFF" Height="9" Margin="0,12,0,9" CornerRadius="5"/>
+                    <Border Background="#17FFFFFF" Height="9" Margin="0,0,68,0" CornerRadius="5"/>
+                </StackPanel>
+            </StackPanel>
             <DockPanel x:Name="Footer" Grid.Row="3" LastChildFill="False" Background="Transparent">
                 <Button DockPanel.Dock="Right" Content="返回视频  Esc" x:Name="Dismiss" Padding="6,5" Background="Transparent"/>
                 <Button DockPanel.Dock="Right" x:Name="More" Content="•••" Padding="8,4" Click="OpenMore"
@@ -41,7 +87,6 @@
                 </Button>
                 <Button DockPanel.Dock="Right" x:Name="Previous" Content="前文  ▾" Padding="8,4" Margin="0,0,6,0"
                         Visibility="Collapsed" ToolTip="选择前文精读"/>
-                <Button x:Name="Cancel" Content="取消" Padding="10,5" Margin="0,0,6,0"/>
                 <Button x:Name="Retry" Content="重试" Padding="10,5" Margin="0,0,6,0" Visibility="Collapsed"/>
                 <Button x:Name="Back" Content="返回整句" Padding="9,5" Margin="0,0,6,0" Visibility="Collapsed"
                         ToolTip="返回刚才的讲解"/>
