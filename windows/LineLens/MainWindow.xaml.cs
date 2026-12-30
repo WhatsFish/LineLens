@@ -76,9 +76,9 @@ public partial class MainWindow : Window
 
     internal void EnsureIdleForUpdate()
     {
-        if (quitting || Follow.Live || FollowPanel != null || Reading != null || operation != null ||
+        if (quitting || Follow.Live || Follow.MaskTarget != null || FollowPanel != null || Reading != null || operation != null ||
             Follow.Learning.Busy || Follow.Learning.PendingCount > 0 || notebookWindow != null || Book.Busy || Memo.Busy)
-            throw new InvalidDataException("请先结束跟看和精读、关闭单词本，并等待保存与同步完成。");
+            throw new InvalidDataException("请先结束跟看、字幕遮挡和精读、关闭单词本，并等待保存与同步完成。");
     }
 
     internal void EnableTray()
@@ -89,7 +89,7 @@ public partial class MainWindow : Window
             {
                 if (!IsVisible) RestoreWindow();
                 ShowError("无法显示托盘图标，关闭主窗口将退出 LineLens。");
-            });
+            }, PopulateMaskMenu);
     }
 
     private void SessionEnding(object sender, SessionEndingCancelEventArgs e) => quitting = true;
@@ -166,6 +166,16 @@ public partial class MainWindow : Window
         catch (StudyException ex) { ShowError(ex.Message); }
         UpdateModel();
         UpdateFollowControls();
+        Follow.MaskChanged += () =>
+        {
+            MaskToggle.Content = Follow.MaskTarget == null ? "遮中文 · 选择窗口" : "停止遮挡";
+            UpdateStandby();
+        };
+        Follow.MaskFailed += message =>
+        {
+            if (Standby is { IsVisible: true } bar) bar.ShowNotice(message);
+            else ShowError(message);
+        };
         Follow.Changed += () =>
         {
             if (!Follow.Live && historyContext != null) CancelOperation();
@@ -177,7 +187,7 @@ public partial class MainWindow : Window
         {
             Bindings = new VideoBindings(dataFolder, register ?? ((chord, action) =>
                 new StudyShortcut((HwndSource)PresentationSource.FromVisual(this), chord, action)),
-                () => OnShortcut(foreground), () => OnFollowShortcut(Follow.Live ? null : foreground.Invoke()));
+                () => OnShortcut(foreground), () => OnFollowShortcut(Follow.Live ? null : foreground.Invoke()), OnMaskShortcut);
             try { Bindings.Start(); }
             catch (StudyException ex) { ShowError(ex.Message); }
             UpdateShortcuts();
@@ -280,6 +290,9 @@ public partial class MainWindow : Window
         if (Bindings == null) return;
         ShowStudyShortcut(Bindings.Study, Bindings.StudyError);
         ShowFollowShortcut(Bindings.Follow, Bindings.FollowError);
+        MaskKey.Visibility = Bindings.MaskError == 0 ? Visibility.Visible : Visibility.Collapsed;
+        MaskError.Visibility = Bindings.MaskError == 0 ? Visibility.Collapsed : Visibility.Visible;
+        MaskHint.Text = Bindings.MaskError == 0 ? Bindings.Mask.ToString() : "";
         UpdateStandby();
     }
 
@@ -310,6 +323,7 @@ public partial class MainWindow : Window
         CloseReading();
         notebookWindow?.Close();
         Follow.Learning.Disable();
+        Follow.StopMask();
         FollowPanel?.Close();
         Follow.Stop();
         CancelOperation();
@@ -411,7 +425,7 @@ public partial class MainWindow : Window
         Page.Visibility = ReadingFooter.Visibility = ReadingActions.Visibility = Visibility.Collapsed;
         SettingsActions.Visibility = SettingsHost.Visibility = Visibility.Visible;
         SettingsHost.Content = page;
-        if (sender == ShortcutError || sender == FollowError) page.Shortcuts.IsExpanded = true;
+        if (sender == ShortcutError || sender == FollowError || sender == MaskError) page.Shortcuts.IsExpanded = true;
     }
 
     private void BackFromSettings(object sender, RoutedEventArgs e)
@@ -460,7 +474,7 @@ public partial class MainWindow : Window
 
     private void OpenLocal(object sender, RoutedEventArgs e)
     {
-        SystemReader.IsEnabled = operation == null && !Follow.Live;
+        SystemReader.IsEnabled = operation == null && !Follow.Live && Follow.MaskTarget == null;
         SystemReader.IsChecked = Follow.UseSystemOcr;
         SourceButton.ContextMenu.PlacementTarget = SourceButton;
         SourceButton.ContextMenu.IsOpen = true;
@@ -468,7 +482,7 @@ public partial class MainWindow : Window
 
     private void ChangeReader(object sender, RoutedEventArgs e)
     {
-        if (operation != null || Follow.Live) return;
+        if (operation != null || Follow.Live || Follow.MaskTarget != null) return;
         Follow.UseSystemOcr = SystemReader.IsChecked;
         Notice(Follow.UseSystemOcr ? "本次运行使用系统 OCR，需英语（美国）识别组件。" : "已切换到内置离线识别。");
     }
@@ -540,6 +554,7 @@ public partial class MainWindow : Window
 
     private void SetSource(VideoWindow target)
     {
+        if (Follow.MaskTarget != target) Follow.StopMask();
         selected = target;
         SourceLabel.Text = target.Title;
         Capture.ToolTip = target.ToString();

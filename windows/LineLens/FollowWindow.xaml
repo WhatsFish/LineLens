@@ -115,6 +115,16 @@
                         </DockPanel>
                     </Border>
                 </StackPanel>
+                <TextBlock x:Name="LearningHint" FontSize="12" Foreground="{StaticResource Secondary}"
+                           TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Style.Triggers>
+                                <Trigger Property="Text" Value=""><Setter Property="Height" Value="0"/></Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
                 <Grid x:Name="Actions" Margin="0,3,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
@@ -123,9 +133,19 @@
                     </Grid.ColumnDefinitions>
                     <Button x:Name="CopyReview" Content="复制小结" Click="CopySummary" Padding="10,5"
                             Style="{StaticResource Primary}" Visibility="Collapsed"/>
-                    <TextBlock x:Name="LearningHint" Grid.ColumnSpan="2" FontSize="12" VerticalAlignment="Center"
-                               Foreground="{StaticResource Secondary}" TextWrapping="Wrap" Margin="0,0,6,0"
-                               AutomationProperties.LiveSetting="Polite"/>
+                    <StackPanel x:Name="MaskActions" Orientation="Horizontal">
+                        <Button x:Name="MaskToggle" Click="ToggleMask" Background="Transparent" Padding="4,4"/>
+                        <Button Content="⌄" Click="ShowMaskMenu" Background="Transparent" Padding="5,4"
+                                AutomationProperties.Name="字幕遮挡方式">
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="自动识别中文行" Click="AutomaticMask"/>
+                                    <MenuItem Header="手动框选区域…" Click="ManualMask"/>
+                                    <MenuItem Header="关闭遮罩" Click="StopMask"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                    </StackPanel>
                     <Border Grid.Column="2" CornerRadius="10" Background="#10FFFFFF" Padding="2">
                         <StackPanel Orientation="Horizontal">
                             <Button x:Name="ReviewButton" Style="{StaticResource Tab}" Click="ToggleReview" Visibility="Collapsed">

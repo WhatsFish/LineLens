@@ -38,10 +38,12 @@ public partial class FollowWindow : Window
         Controls.SizeChanged += (_, _) => ResizePanel();
         DpiChanged += (_, _) => Dispatcher.InvokeAsync(ResizePanel);
         session.Changed += Refresh;
+        session.MaskChanged += RefreshMask;
         session.Learning.Changed += RefreshLearning;
         Closed += (_, _) =>
         {
             session.Changed -= Refresh;
+            session.MaskChanged -= RefreshMask;
             session.Learning.Changed -= RefreshLearning;
             session.Learning.Disable();
             session.Stop();
@@ -63,8 +65,41 @@ public partial class FollowWindow : Window
 
     private Brush ColorOf(string key) => (Brush)FindResource(key);
 
+    private void RefreshMask()
+    {
+        MaskActions.Visibility = session.Live ? Visibility.Visible : Visibility.Collapsed;
+        MaskToggle.Content = session.MaskLabel;
+        MaskToggle.Foreground = ColorOf(session.MaskTarget == null ? "Secondary" : "Mint");
+    }
+
+    private void ShowMaskMenu(object sender, RoutedEventArgs e)
+    {
+        var button = (Button)sender;
+        button.ContextMenu.PlacementTarget = button;
+        button.ContextMenu.IsOpen = true;
+    }
+
+    private void ToggleMask(object sender, RoutedEventArgs e)
+    {
+        if (session.MaskTarget != null) session.StopMask();
+        else AutomaticMask(sender, e);
+    }
+
+    private void AutomaticMask(object sender, RoutedEventArgs e)
+    {
+        if (session.Live) session.SetMask(session.Target!, session.IndependentMask);
+    }
+
+    private void ManualMask(object sender, RoutedEventArgs e)
+    {
+        if (session.Live) session.SetMask(session.Target!, session.IndependentMask, choose: true);
+    }
+
+    private void StopMask(object sender, RoutedEventArgs e) => session.StopMask();
+
     private void Refresh()
     {
+        RefreshMask();
         Status.ToolTip = Status.Text = session.Status;
         SourceHeader.ToolTip = session.Target?.Title;
         Stop.Content = session.Live ? "停止" : "收起";

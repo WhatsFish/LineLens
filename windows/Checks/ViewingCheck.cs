@@ -53,7 +53,7 @@ internal static class ViewingCheck
             if (busy.Contains(chord) || !live.Add(chord)) throw new Win32Exception(1409);
             return new Lease(() => Require(live.Remove(chord), "Double release"));
         }
-        VideoBindings New(string? folder = null) => new(folder, Register, () => { }, () => { });
+        VideoBindings New(string? folder = null) => new(folder, Register, () => { }, () => { }, () => { });
         try
         {
             var alt1 = new VideoChord(1, '1');
@@ -63,22 +63,54 @@ internal static class ViewingCheck
             using (var keys = New())
             {
                 keys.Start();
-                Require(live.SetEquals([alt1, alt2]), "Preferred pair missing");
+                Require(live.SetEquals([alt1, alt2, VideoChord.Mask]), "Preferred keys missing");
             }
+            var legacy = new VideoChord(3, 'K');
+            var path = Path.Combine(temp.FullName, "shortcuts.json");
+            File.WriteAllText(path, JsonSerializer.Serialize(new { Study = legacy, Follow = alt2 }));
+            busy.Add(VideoChord.Mask);
+            using (var keys = New(temp.FullName))
+            {
+                keys.Start();
+                Require(keys.Mask == VideoChord.AlternateMask && live.SetEquals([legacy, alt2, keys.Mask]), "Legacy fallback");
+            }
+            busy.Add(VideoChord.AlternateMask);
+            using (var keys = New(temp.FullName))
+            {
+                keys.Start();
+                Require(keys.MaskError == 1409 && live.SetEquals([legacy, alt2]), "Mask collision broke legacy pair");
+                keys.Change(VideoAction.Mask, new(2, '8'));
+                Require(keys.MaskError == 0 && live.Contains(new(2, '8')), "Mask recovery");
+            }
+            busy.Clear();
+            using (var keys = New(temp.FullName))
+            {
+                keys.Start();
+                Require(live.SetEquals([legacy, alt2, new(2, '8')]), "Mask rebind lost after restart");
+            }
+            File.Delete(path);
+            File.WriteAllText(path, JsonSerializer.Serialize(new { Study = VideoChord.Mask, Follow = alt2 }));
+            using (var keys = New(temp.FullName))
+            {
+                keys.Start();
+                Require(keys.Study == VideoChord.Mask && keys.Mask == VideoChord.AlternateMask && live.Count == 3,
+                    "Legacy Alt+3 displaced");
+            }
+            File.Delete(path);
             foreach (var occupied in new[] { alt1, alt2 })
             {
                 busy.Clear();
                 busy.Add(occupied);
                 using var keys = New();
                 keys.Start();
-                Require(live.SetEquals([ctrl1, ctrl2]) && keys.Study == ctrl1 && keys.Follow == ctrl2,
+                Require(live.SetEquals([ctrl1, ctrl2, VideoChord.Mask]) && keys.Study == ctrl1 && keys.Follow == ctrl2,
                     "Partial registration survived fallback");
             }
             busy.Add(ctrl2);
             using (var keys = New())
             {
                 keys.Start();
-                Require(live.Count == 0 && keys.StudyError == 1409 && keys.FollowError == 1409,
+                Require(live.SetEquals([VideoChord.Mask]) && keys.StudyError == 1409 && keys.FollowError == 1409,
                     "Double conflict retained a partial binding");
             }
             busy.Remove(ctrl2);
@@ -86,21 +118,21 @@ internal static class ViewingCheck
             using (var keys = New(temp.FullName))
             {
                 keys.Start();
-                keys.Change(true, custom);
-                Require(live.SetEquals([custom, ctrl2]), "Edited fallback lost active partner");
+                keys.Change(VideoAction.Study, custom);
+                Require(live.SetEquals([custom, ctrl2, VideoChord.Mask]), "Edited fallback lost active partner");
             }
             busy.Clear();
             using (var keys = New(temp.FullName))
             {
                 keys.Start();
-                Require(live.SetEquals([custom, ctrl2]), "Restart silently changed saved pair");
-                keys.Change(false, new VideoChord(3, 'K'));
+                Require(live.SetEquals([custom, ctrl2, VideoChord.Mask]), "Restart silently changed saved pair");
+                keys.Change(VideoAction.Follow, new VideoChord(3, 'K'));
             }
             busy.Add(custom);
             using (var keys = New(temp.FullName))
             {
                 keys.Start();
-                Require(keys.Study == custom && keys.StudyError == 1409 && live.SetEquals([new VideoChord(3, 'K')]),
+                Require(keys.Study == custom && keys.StudyError == 1409 && live.SetEquals([new VideoChord(3, 'K'), VideoChord.Mask]),
                     "Explicit shortcut overwritten on conflict");
             }
             busy.Clear();
@@ -109,9 +141,9 @@ internal static class ViewingCheck
             using (var keys = New(invalid))
             {
                 keys.Start();
-                try { keys.Change(true, custom); throw new InvalidOperationException("Save failure ignored"); }
+                try { keys.Change(VideoAction.Study, custom); throw new InvalidOperationException("Save failure ignored"); }
                 catch (StudyException) { }
-                Require(live.SetEquals([alt1, alt2]), "Save failure lost old key or leaked tentative key");
+                Require(live.SetEquals([alt1, alt2, VideoChord.Mask]), "Save failure lost old key or leaked tentative key");
             }
             Require(live.Count == 0, "Leaked bindings");
             Console.WriteLine("PASS single-hand pairs, either conflict, rollback, both unavailable, custom restart and failed persistence");
@@ -170,13 +202,13 @@ internal static class ViewingCheck
             await SetPermission(main, true);
             var keys = main.Bindings!;
             Require(keys.Study == new VideoChord(1, '1') && keys.Follow == new VideoChord(1, '2') &&
-                bindings.Count == 2 && main.ShortcutLabel.Text == "Alt+1" && main.FollowHint.Text == "Alt+2", "Default shortcuts");
+                bindings.Count == 3 && main.MaskHint.Text == "Alt+3" && main.ShortcutLabel.Text == "Alt+1" && main.FollowHint.Text == "Alt+2", "Default shortcuts");
             var study = new VideoChord(2, '1');
             var follow = new VideoChord(2, '2');
             Click(main.Settings);
             var dialog = main.Preferences!;
             dialog.Shortcuts.IsExpanded = true;
-            await Until(() => dialog.ShortcutRows.Children.Count == 2, "shortcut picker");
+            await Until(() => dialog.ShortcutRows.Children.Count == 3, "shortcut picker");
             foreach (var chord in new[] { study, follow })
             {
                 var row = (StackPanel)dialog.ShortcutRows.Children[chord == study ? 0 : 1];
@@ -195,10 +227,10 @@ internal static class ViewingCheck
             Require(main.Preferences == null && main.Page.IsVisible, "Expand did not return to reading");
             foreach (var conflict in new[] { follow, new VideoChord(1, '9') })
             {
-                try { keys.Change(true, conflict); throw new Exception("Conflict accepted"); }
+                try { keys.Change(VideoAction.Study, conflict); throw new Exception("Conflict accepted"); }
                 catch (StudyException) { }
             }
-            Require(bindings.Count == 2 && bindings.ContainsKey(study) && bindings.ContainsKey(follow) &&
+            Require(bindings.Count == 3 && bindings.ContainsKey(study) && bindings.ContainsKey(follow) &&
                 main.ShortcutLabel.Text == "Ctrl+1" && main.FollowHint.Text == "Ctrl+2", "Conflict lost old shortcuts");
             main.WindowState = WindowState.Minimized;
             await Until(() => main.Standby is { IsVisible: true }, "standby");
@@ -207,8 +239,14 @@ internal static class ViewingCheck
             bar.Left = SystemParameters.WorkArea.Left + 100;
             bar.Top = SystemParameters.WorkArea.Top + 100;
             await Shot(bar, "Standby");
+            Click(bar.Mask);
+            Require(main.Follow.MaskTarget == target && !main.Follow.Live &&
+                bar.Mask.Content.ToString()!.Contains("Alt+3"), "Standby mask did not use foreground or active key");
+            Click(bar.Mask);
+            Require(main.Follow.MaskTarget == null, "Standby failed to clear mask");
             foreground = null;
-            foreach (var action in new Action[] { () => Click(bar.Study), () => Click(bar.Follow), bindings[study], bindings[follow] })
+            foreach (var action in new Action[] { () => Click(bar.Study), () => Click(bar.Follow), () => Click(bar.Mask),
+                         bindings[study], bindings[follow], bindings[VideoChord.Mask] })
             {
                 action();
                 Require(bar.IsVisible && main.WindowState == WindowState.Minimized &&
@@ -294,7 +332,7 @@ internal static class ViewingCheck
                 Windows.Media.Ocr.OcrEngine.IsLanguageSupported(new Windows.Globalization.Language("zh-Hans-CN")))
                 await WebScene(true);
             else Console.WriteLine("SKIP system bilingual replay: requires en-US and zh-Hans-CN OCR");
-            using var reopened = new VideoBindings(folder.FullName, Register, () => { }, () => { });
+            using var reopened = new VideoBindings(folder.FullName, Register, () => { }, () => { }, () => { });
             reopened.Start();
             Require(reopened.Study == study && reopened.Follow == follow, "Bindings not persisted");
             Console.WriteLine("PASS simulated hotkey conflicts, standby position, notebook resume vs home, hidden state, follow and history");
@@ -309,8 +347,14 @@ internal static class ViewingCheck
 
         async Task WebScene(bool system)
         {
-            bool blank = true;
-            var session = new FollowSession((_, token) => OcrCheck.StageAsync(system, blank, below: true, token),
+            bool blank = false;
+            int observed = 0;
+            var session = new FollowSession(async (_, token) =>
+            {
+                var text = await OcrCheck.StageAsync(system, blank, below: true, token);
+                observed++;
+                return text;
+            },
                 folder.FullName) { UseSystemOcr = system };
             var reader = new MainWindow(new SettingsStore(Path.Combine(folder.FullName, "test.dat")), () => target,
                 mock.Address, availableWindows: () => [target], dataFolder: folder.FullName, register: Register, follow: session);
@@ -322,6 +366,13 @@ internal static class ViewingCheck
                 reader.Show();
                 await reader.Book.InitializeAsync();
                 var keys = reader.Bindings!;
+                bindings[keys.Mask]();
+                await Until(() => observed >= 2, "standalone web frames");
+                bindings[keys.Mask]();
+                await session.Completion;
+                Require(!session.Live && session.History.Lines.Count == 0 && mock.Requests.Count == studies &&
+                    mock.Batches.Count == batches, "Standalone mask produced history or model requests");
+                blank = true;
                 bindings[keys.Follow]();
                 await Until(() => session.Status == "等待英文字幕…", "empty web page in follow");
                 bindings[keys.Study]();
@@ -419,6 +470,10 @@ internal static class ViewingCheck
                     $"error={session.Learning.Error}, history={string.Join(" / ", session.History.Lines.Select(c => c.Text))}");
                 Click(panel.Expand);
                 await Shot(panel, "current");
+                Click(panel.MaskToggle);
+                Require(panel.MaskToggle.Content.ToString() == "自动遮挡", "Missing automatic mask state");
+                await Shot(panel, "follow-mask");
+                Click(panel.MaskToggle);
                 Click(panel.Expand);
                 await Shot(panel, "history");
                 panel.Width = panel.MinWidth;

@@ -18,7 +18,7 @@ internal sealed class TrayIcon : IDisposable
     private bool registered;
     internal ContextMenu Menu { get; } = new() { Placement = PlacementMode.MousePoint };
 
-    internal TrayIcon(HwndSource source, Action restore, Action quit, Action unavailable)
+    internal TrayIcon(HwndSource source, Action restore, Action quit, Action unavailable, Action<MenuItem> populateMask)
     {
         this.source = source;
         this.restore = restore;
@@ -28,6 +28,10 @@ internal sealed class TrayIcon : IDisposable
         open.Click += (_, _) => restore();
         exit.Click += (_, _) => quit();
         Menu.Items.Add(open);
+        var mask = new MenuItem { Header = "遮中文" };
+        Menu.Opened += (_, _) => populateMask(mask);
+        Menu.Closed += (_, _) => mask.Items.Clear();
+        Menu.Items.Add(mask);
         Menu.Items.Add(new Separator());
         Menu.Items.Add(exit);
         data = new IconData

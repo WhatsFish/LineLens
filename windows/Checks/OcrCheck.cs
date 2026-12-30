@@ -19,7 +19,7 @@ internal static class OcrCheck
 {
     private const int Width = 1280, Height = 720;
     private const string Title = "A walk over the river - Browser";
-    private record Scene(string Id, string Text, string Background = "night", int Size = 30,
+    internal record Scene(string Id, string Text, string Background = "night", int Size = 30,
         string Translation = "", bool Web = false, bool Below = false, bool Negative = false)
     {
         public string Truth => Negative ? "" : Text.Replace('\n', ' ');
@@ -81,7 +81,7 @@ internal static class OcrCheck
         new("badge", "", "badge")
     ];
 
-    private static BitmapSource Draw(Scene scene, bool holdout, int index)
+    internal static BitmapSource Draw(Scene scene, bool holdout, int index)
     {
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen())
@@ -132,8 +132,10 @@ internal static class OcrCheck
             int center = scene.Web ? 438 : 640;
             int bottom = scene.Web ? 494 : 647;
             int spacing = scene.Id == "tight" ? 32 : 46;
-            if (scene.Translation.Length > 0)
-                Line(scene.Translation, center, bottom - (scene.Below ? 0 : spacing), 36);
+            var translation = scene.Translation.Split('\n');
+            for (int i = 0; i < translation.Length; i++)
+                if (translation[i].Length > 0)
+                    Line(translation[i], center, bottom - (scene.Below ? 0 : spacing) - (translation.Length - 1 - i) * spacing, 36);
             var lines = scene.Text.Split('\n');
             for (int i = 0; i < lines.Length; i++)
                 if (lines[i].Length > 0)

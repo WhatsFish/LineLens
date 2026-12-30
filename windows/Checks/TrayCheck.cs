@@ -55,7 +55,7 @@ internal static class TrayCheck
             bool IconPresent() => Shell_NotifyIconGetRect(ref id, out _) >= 0;
             await Until(IconPresent, "Shell notification entry");
             var menu = tray.Menu.Items.OfType<MenuItem>().ToArray();
-            Require(menu.Length == 2, "Tray menu actions");
+            Require(menu.Length == 3, "Tray menu actions");
             const char f24 = (char)0x87;
             var source = Program.Target(video);
             if (registerShortcut) main.BindStudyShortcut(new VideoChord(7, f24), () => source);
@@ -171,7 +171,7 @@ internal static class TrayCheck
             main.OnFollowShortcut(source);
             await Until(() => main.Follow.History.Current != null, "follow from tray");
             Require(main.FollowPanel?.IsVisible == true, "Follow must not run invisibly");
-            menu[1].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            menu[^1].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await Until(() => !IconPresent() && !Application.Current.Windows.Cast<Window>().Contains(main), "tray quit");
             await main.Follow.Completion.WaitAsync(TimeSpan.FromSeconds(3));
             Require(!main.Follow.Live && main.FollowPanel == null, "Tray quit left capture running");

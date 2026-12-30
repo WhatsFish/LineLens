@@ -72,7 +72,15 @@ internal static class SystemOcr
                 chinese.Any(han => Math.Abs(han.X - row.X) < width * .05 &&
                     han.Y - row.Y > row.Box.Height && han.Y - row.Y < row.Box.Height * 2.2));
             if (upper.Box.Width > 0 && original.Length > 0)
-                return await ReadSmallLineAsync(english, pixels.AsMemory(offset), width, height, upper, cancellation);
+            {
+                var corrected = await ReadSmallLineAsync(english, pixels.AsMemory(offset), width, height, upper, cancellation);
+                if (frameRows != null && corrected != original)
+                {
+                    int index = frameRows.LastIndexOf(upper.InFrame(bandTop));
+                    if (index >= 0) frameRows[index] = frameRows[index] with { Text = corrected };
+                }
+                return corrected;
+            }
             return original;
         }
         if (retry == Ink.None && mixed.IsEmpty && original.Length > 0)

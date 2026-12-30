@@ -59,20 +59,26 @@ internal sealed record VideoChord(uint Modifiers, char Key)
     };
     public static readonly VideoChord Study = new(1, '1');
     public static readonly VideoChord Follow = new(1, '2');
+    public static readonly VideoChord Mask = new(1, '3');
+    public static readonly VideoChord AlternateMask = new(2, '3');
     public static readonly VideoChord AlternateStudy = new(2, '1');
     public static readonly VideoChord AlternateFollow = new(2, '2');
     public bool Valid => Options.ContainsKey(Modifiers) && (char.IsAsciiLetterUpper(Key) || char.IsAsciiDigit(Key));
     public override string ToString() => $"{Options[Modifiers]}+{Key}";
 }
 
+internal enum VideoAction { Study, Follow, Mask }
+
 internal sealed class VideoBindings(string? folder, Func<VideoChord, Action, IDisposable> register,
-    Action study, Action follow) : IDisposable
+    Action study, Action follow, Action mask) : IDisposable
 {
-    private sealed record Preferences(VideoChord Study, VideoChord Follow);
+    private sealed record Preferences(VideoChord Study, VideoChord Follow, VideoChord? Mask);
     private readonly string? file = folder == null ? null : Path.Combine(folder, "shortcuts.json");
-    private readonly IDisposable?[] registrations = new IDisposable?[2];
+    private readonly IDisposable?[] registrations = new IDisposable?[3];
     public VideoChord Study { get; private set; } = VideoChord.Study;
     public VideoChord Follow { get; private set; } = VideoChord.Follow;
+    public VideoChord Mask { get; private set; } = VideoChord.Mask;
+    public int MaskError { get; private set; }
     public int StudyError { get; private set; }
     public int FollowError { get; private set; }
 
@@ -87,10 +93,11 @@ internal sealed class VideoBindings(string? folder, Func<VideoChord, Action, IDi
                 if (value is not { Study.Valid: true, Follow.Valid: true } || value.Study == value.Follow) throw new JsonException();
                 Study = value.Study;
                 Follow = value.Follow;
+                if (value.Mask is { Valid: true }) Mask = value.Mask;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
             {
-                StudyError = FollowError = 13;
+                StudyError = FollowError = MaskError = 13;
                 throw new StudyException("无法读取视频快捷键，请在设置中重新指定。");
             }
         }
@@ -100,11 +107,30 @@ internal sealed class VideoBindings(string? folder, Func<VideoChord, Action, IDi
             catch (Win32Exception ex) { StudyError = ex.NativeErrorCode; }
             try { registrations[1] = register(Follow, follow); }
             catch (Win32Exception ex) { FollowError = ex.NativeErrorCode; }
-            return;
         }
-        int error = TryPair(VideoChord.Study, VideoChord.Follow);
-        if (error == 1409) error = TryPair(VideoChord.AlternateStudy, VideoChord.AlternateFollow);
-        StudyError = FollowError = error;
+        else
+        {
+            int error = TryPair(VideoChord.Study, VideoChord.Follow);
+            if (error == 1409) error = TryPair(VideoChord.AlternateStudy, VideoChord.AlternateFollow);
+            StudyError = FollowError = error;
+        }
+        // A legacy pair may already own Alt+3. Never displace either saved action.
+        foreach (var candidate in new[] { Mask, VideoChord.AlternateMask }.Distinct())
+        {
+            if (candidate == Study || candidate == Follow) { MaskError = 1409; continue; }
+            try
+            {
+                registrations[2] = register(candidate, mask);
+                Mask = candidate;
+                MaskError = 0;
+                break;
+            }
+            catch (Win32Exception ex)
+            {
+                MaskError = ex.NativeErrorCode;
+                if (MaskError != 1409 || Mask != VideoChord.Mask) break;
+            }
+        }
     }
 
     private int TryPair(VideoChord first, VideoChord second)
@@ -148,13 +174,24 @@ internal sealed class VideoBindings(string? folder, Func<VideoChord, Action, IDi
         finally { File.Delete(temp); }
     }
 
-    public void Change(bool reading, VideoChord chord)
+    public VideoChord Chord(VideoAction action) => action switch
+    {
+        VideoAction.Study => Study, VideoAction.Follow => Follow, _ => Mask
+    };
+
+    public void Change(VideoAction action, VideoChord chord)
     {
         if (!chord.Valid) throw new StudyException("请选择修饰键和一个字母或数字。");
-        if (chord == (reading ? Follow : Study)) throw new StudyException("精读和跟看需要不同的快捷键。");
-        int index = reading ? 0 : 1;
-        var prior = new Preferences(Study, Follow);
-        var next = reading ? prior with { Study = chord } : prior with { Follow = chord };
+        if (Enum.GetValues<VideoAction>().Any(other => other != action && Chord(other) == chord))
+            throw new StudyException("精读、跟看和遮中文需要不同的快捷键。");
+        int index = (int)action;
+        var prior = new Preferences(Study, Follow, Mask);
+        var next = action switch
+        {
+            VideoAction.Study => prior with { Study = chord },
+            VideoAction.Follow => prior with { Follow = chord },
+            _ => prior with { Mask = chord }
+        };
         IDisposable? replacement = null;
         try
         {
@@ -163,7 +200,7 @@ internal sealed class VideoBindings(string? folder, Func<VideoChord, Action, IDi
                 Save(next);
                 return;
             }
-            replacement = register(chord, reading ? study : follow);
+            replacement = register(chord, action switch { VideoAction.Study => study, VideoAction.Follow => follow, _ => mask });
             Save(next);
             try { registrations[index]?.Dispose(); }
             catch (Win32Exception)
@@ -181,8 +218,9 @@ internal sealed class VideoBindings(string? folder, Func<VideoChord, Action, IDi
                 : "无法保存快捷键，原快捷键未更改。");
         }
         registrations[index] = replacement;
-        if (reading) { Study = chord; StudyError = 0; }
-        else { Follow = chord; FollowError = 0; }
+        if (action == VideoAction.Study) { Study = chord; StudyError = 0; }
+        else if (action == VideoAction.Follow) { Follow = chord; FollowError = 0; }
+        else { Mask = chord; MaskError = 0; }
     }
 
     public void Dispose()

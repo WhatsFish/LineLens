@@ -85,10 +85,19 @@ internal sealed class PaddleOcr : IDisposable
         return tokens.ToArray();
     }
 
-    public string Read(SoftwareBitmap image, string title, bool web, CancellationToken cancellation, List<Row>? frameRows = null)
+    public string Read(SoftwareBitmap image, string title, bool web, CancellationToken cancellation,
+        List<Row>? frameRows = null, Rect? hint = null)
     {
         cancellation.ThrowIfCancellationRequested();
         int width = image.PixelWidth, height = (int)Math.Ceiling(image.PixelHeight * (web ? 0.80 : 0.39));
+        int top = image.PixelHeight - height;
+        if (hint is { } box)
+        {
+            double center = box.Y + box.Height / 2, radius = Math.Min(.22, box.Height * 1.95);
+            top = Math.Max(top, (int)((center - radius) * image.PixelHeight));
+            height = Math.Min(image.PixelHeight, (int)Math.Ceiling((center + radius) * image.PixelHeight)) - top;
+            if (height < 32) return "";
+        }
         using var gray = SoftwareBitmap.Convert(image, BitmapPixelFormat.Gray8, BitmapAlphaMode.Ignore);
         int length = checked(width * image.PixelHeight);
         int w = Math.Clamp((int)Math.Round(width / 32.0), 1, 32) * 32;
@@ -100,10 +109,10 @@ internal sealed class PaddleOcr : IDisposable
         try
         {
             gray.CopyToBuffer(buffer.AsBuffer(0, length));
-            var pixels = buffer.AsSpan(length - width * height, width * height);
+            var pixels = buffer.AsSpan(top * width, width * height);
             var boxes = Detect(pixels, width, height, w, h, tensor.Memory[..(3 * w * h)]);
             return ReadLines(pixels, width, height, title, web, boxes, tensor.Memory, cancellation,
-                frameRows, image.PixelHeight - height);
+                frameRows, top);
         }
         finally
         {

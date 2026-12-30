@@ -19,26 +19,33 @@ internal sealed class WindowCapture(VideoWindow target, bool useSystemOcr = fals
     private TaskCompletionSource? ready;
     private volatile bool closed;
 
-    public async Task<string> ReadCaptionAsync(CancellationToken cancellation)
+    public async Task<string> ReadCaptionAsync(CancellationToken cancellation) =>
+        (await ReadFrameAsync(cancellation)).Text;
+
+    public async Task<CaptionFrame> ReadFrameAsync(CancellationToken cancellation, bool mask = false,
+        bool follow = true, System.Windows.Rect? manual = null, System.Windows.Rect? hint = null)
     {
         // One-off reads and following share the same capture/OCR slot, never the same frame.
         await CaptionSlot.WaitAsync(cancellation);
         bool valid = false;
         try
         {
-            var text = await Task.Run(async () =>
+            var result = await Task.Run(async () =>
             {
                 using var image = await TakeFrameAsync(cancellation);
                 cancellation.ThrowIfCancellationRequested();
                 // WGC may produce no new frame for an unchanged, paused video.
-                if (image == null) return lastCaption ?? throw new InvalidOperationException("未取得首帧，请重试。");
-                return await CaptionOcr.ReadAsync(image, target.Title, target.IsBrowser, useSystemOcr, cancellation);
+                if (image == null) return new CaptionFrame(lastCaption ??
+                    throw new InvalidOperationException("未取得首帧，请重试。"), Fresh: false);
+                if (mask) return await SubtitleMask.ReadAsync(image, target.Title, target.IsBrowser, useSystemOcr,
+                    follow, manual, hint, cancellation);
+                return new CaptionFrame(await CaptionOcr.ReadAsync(image, target.Title, target.IsBrowser, useSystemOcr, cancellation));
             }, cancellation);
             cancellation.ThrowIfCancellationRequested();
             target.Validate();
-            lastCaption = text;
+            lastCaption = result.Text;
             valid = true;
-            return text;
+            return result;
         }
         finally
         {
