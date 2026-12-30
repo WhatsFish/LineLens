@@ -894,15 +894,16 @@ extension Checks {
         renewed.setAutomatic(true)
         let unlockDeadline = ContinuousClock.now + .seconds(4)
         while modes.isEmpty && ContinuousClock.now < unlockDeadline { try await Task.sleep(for: .milliseconds(20)) }
-        precondition(modes == [false] && renewed.message.contains("立即同步"))
+        precondition(modes == [false] && renewed.needsUnlock && !renewed.busy)
         precondition(!renewed.needsRenewal && renewed.automatic && MemoProtocol.replies.count == 1)
-        renewed.syncNow(checkOnly: true)
+        renewed.syncNow()
+        precondition(!renewed.needsUnlock)
         let expiryDeadline = ContinuousClock.now + .seconds(3)
         while !renewed.needsRenewal && ContinuousClock.now < expiryDeadline {
             try await Task.sleep(for: .milliseconds(20))
         }
         precondition(modes == [false, true])
-        precondition(renewed.needsRenewal && renewed.automatic && book.data.imported == ["audit"])
+        precondition(renewed.needsRenewal && !renewed.needsUnlock && renewed.automatic && book.data.imported == ["audit"])
         MemoProtocol.expectedToken = "replacement"
         MemoProtocol.replies = [(records, 401, "{}"), (records, 200, #"{"count":1}"#)]
         let failed = await renewed.connect("replacement", automatically: true)

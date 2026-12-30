@@ -121,6 +121,11 @@ struct NotebookView: View {
                 if selecting {
                     Button("全选") { selection = Set(results.map(\.id)) }
                     Button("删除 \(scope.count)", role: .destructive) { deleting = true }.disabled(scope.isEmpty)
+                } else if sync.needsUnlock && !sync.busy {
+                    Text("钥匙串未授权").font(.callout).foregroundStyle(.secondary)
+                    Button("立即同步") { sync.syncNow() }
+                        .buttonStyle(.link).fixedSize()
+                        .help("重新请求钥匙串授权并同步待确认的收藏")
                 } else {
                     Text(sync.verifying ? "正在验证令牌…" : sync.busy ? "正在同步墨墨…" : sync.message.isEmpty ? "已收藏 \(book.entries.count) 项" : sync.message)
                         .font(.callout).foregroundStyle(.secondary).lineLimit(2).help(sync.message)
