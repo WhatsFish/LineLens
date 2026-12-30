@@ -137,19 +137,28 @@ with SHA-256, then recompute the checksum after signing.
 
 ## Local Microsoft Store candidate
 
-Use the original 0.7.1 Release ZIP and its sidecar, not a rebuilt ZIP, the
-developer MSIX or the standalone setup EXE. The following requires the Windows
-SDK's `MakeAppx.exe` and `MakePri.exe` in the same directory. It does not build
-the app, download dependencies, register, sign or submit anything.
+Use `-Store` for a **local verification build**. It publishes directly
+from source, not from the previously released ZIP. The Windows SDK's
+`MakeAppx.exe` and `MakePri.exe` must be in the same directory. No installation,
+registration, signing or submission is performed.
 
 ```powershell
-.\windows\packaging\build.ps1 -StoreZip $zip -OutputDirectory $newOutput
-.\windows\packaging\verify.ps1 -Store -Path "$newOutput\LineLens-Store-1.7.1.0-x64.msix"
+$env:SatelliteResourceLanguages = 'zh-Hans;zh-Hant'
+.\windows\packaging\build.ps1 -Store -Offline -OutputDirectory $newOutput
+.\windows\packaging\verify.ps1 -Store -Path "$newOutput\LineLens-Store-1.7.3.0-x64.msix"
 ```
 
-The Store package has its own [manifest](AppxManifest.Store.xml). Product
-version `0.7.1-preview` and Store version `1.7.1.0` are independent. Keep the
-first field positive and the final field zero; increase the Store version for
+The Store package has its own [manifest](AppxManifest.Store.xml). Do not
+substitute a rebuild for an existing submission:
+
+| Store version | Application | Input |
+| --- | --- | --- |
+| `1.7.1.0` | `0.7.1-preview` | `-StoreZip $zip`: pinned original GitHub ZIP and sidecar, no text-sharing control |
+| `1.7.2.0` | `0.7.1-store.2` | Original unsigned submission, with consent but before the shared catalog. Verify only: `verify.ps1 -Store -Path $originalMsix` checks its exact digest. |
+| `1.7.3.0` | `0.7.1-store.3` | `-Store`: current source with consent and the shared catalog. Local builds do not change the submission or release. |
+
+Use a fresh output directory. Keep the first field positive and the final
+field zero; increase the [source package version](msix-assets.ps1) for
 updates. The expected family is `WhatsFish.LineLens_a8q7rksj5cjv2`. The
 entry point is the WPF `app\LineLens.exe` at medium integrity, not a script.
 Only the original application, licenses, visual assets, resource index and
@@ -163,7 +172,7 @@ resolved and off-screen OCR worked with those modules in an isolated component
 test. The bundled ONNX Runtime was linked with 14.44. This does not establish
 [toolset support](https://learn.microsoft.com/cpp/porting/binary-compat-2015-2017)
 or prove that a clean Store installation will load the same modules. Resolve
-that compatibility question before submission; do not assume an installed
+that compatibility question before release; do not assume an installed
 system-wide redistributable will fix a packaged dependency.
 
 Before submitting, follow the [Store checklist](https://learn.microsoft.com/windows/apps/publish/store-readiness-checklist).

@@ -1,4 +1,13 @@
 #requires -Version 5.1
+$sourceStoreVersion = '1.7.3.0'
+$sourceStoreSuffix = 'store.3'
+
+function Get-StoreManifest([string]$PackageVersion) {
+    $manifest = Get-Content -LiteralPath "$PSScriptRoot\AppxManifest.Store.xml" -Raw -Encoding UTF8
+    if (([xml]$manifest).Package.Identity.Version -ne '1.7.1.0') { throw 'Unexpected archive identity.' }
+    return $manifest.Replace('Version="1.7.1.0"', "Version=`"$PackageVersion`"")
+}
+
 function Get-MsixLogos([bool]$Store) {
     $logos = @{}
     foreach ($base in 44, 50, 150) {

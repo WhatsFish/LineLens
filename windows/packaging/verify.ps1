@@ -35,11 +35,31 @@ function Assert-X64($File) {
 $test = New-Item -ItemType Directory -Path "$PSScriptRoot\out\Extract test $([IO.Path]::GetRandomFileName())"
 try {
     [IO.Compression.ZipFile]::ExtractToDirectory($package.FullName, $test.FullName)
+    $isSubmission = $false
+    $isArchive = $isReleaseZip
     if ($package.Extension -eq '.msix') {
         . "$PSScriptRoot\msix-assets.ps1"
         $inputs = @('AppxManifest.xml')
         $metadata = @('AppxBlockMap.xml', '[Content_Types].xml')
         if ($Store) {
+            $manifest = Get-Content -LiteralPath "$test\AppxManifest.xml" -Raw -Encoding UTF8
+            $packageVersion = ([xml]$manifest).Package.Identity.Version
+            switch ($packageVersion) {
+                '1.7.1.0' { $isArchive = $true }
+                '1.7.2.0' {
+                    # This version is reserved for the exact unsigned submission, not a rebuild.
+                    if ($hash -ne '3757137b05b48eba70b3c6de28a10e9369fe9bc684128d7668a3d5a100418824') {
+                        throw 'Not the original 1.7.2.0 Store submission.'
+                    }
+                    $isSubmission = $true
+                    $version = '0.7.1-store.2'
+                }
+                $sourceStoreVersion { $version = "$($properties.VersionPrefix)-$sourceStoreSuffix" }
+                default { throw "Unexpected Store version: $packageVersion" }
+            }
+            if ($manifest -cne (Get-StoreManifest $packageVersion)) { throw 'Unexpected Store manifest.' }
+            $metadata += $inputs
+            $inputs = @()
             $metadata += 'resources.pri'
             $map = [xml](Get-Content -LiteralPath "$test\AppxBlockMap.xml" -Raw -Encoding UTF8)
             if ($map.BlockMap.HashMethod -cne 'http://www.w3.org/2001/04/xmlenc#sha256') { throw 'Expected SHA-256 block map.' }
@@ -61,8 +81,7 @@ try {
     foreach ($file in $inputs) {
         # The pinned archive already authenticates its pre-consent quick start.
         if ($isReleaseZip -and $file -eq 'README.txt') { continue }
-        $reference = if ($Store) { 'AppxManifest.Store.xml' } else { $file }
-        if ((Get-FileHash -LiteralPath "$test\$file").Hash -ne (Get-FileHash -LiteralPath "$PSScriptRoot\$reference").Hash) {
+        if ((Get-FileHash -LiteralPath "$test\$file").Hash -ne (Get-FileHash -LiteralPath "$PSScriptRoot\$file").Hash) {
             throw "Unexpected $file"
         }
     }
@@ -70,9 +89,12 @@ try {
     Assert-X64 "$test\app\coreclr.dll"
     $product = (Get-Item -LiteralPath "$test\app\LineLens.dll").VersionInfo.ProductVersion
     if ($product.Split('+')[0] -ne $version) { throw "Unexpected application version: $product" }
-    $releaseProduct = '0.7.1-preview+0b1a51d4ede4401a9ca9c7777f7de34196bcfabc'
-    if (($Store -or $ReleaseZip) -and $product -cne $releaseProduct) {
-        throw 'Unexpected application revision in Store package.'
+    if ($isArchive -and $product -cne '0.7.1-preview+0b1a51d4ede4401a9ca9c7777f7de34196bcfabc') {
+        throw 'Unexpected application revision in archived preview.'
+    }
+    if ($Store -and ($product -cnotmatch '\+[0-9a-f]{40}$' -or
+        $product -cne (Get-Item -LiteralPath "$test\app\LineLens.exe").VersionInfo.ProductVersion)) {
+        throw 'Expected matching app host and DLL revisions in the Store build.'
     }
     $options = (Get-Content -LiteralPath "$test\app\LineLens.runtimeconfig.json" -Raw | ConvertFrom-Json).runtimeOptions
     $deps = Get-Content -LiteralPath "$test\app\LineLens.deps.json" -Raw | ConvertFrom-Json
@@ -90,7 +112,7 @@ try {
         'app\System.Numerics.Tensors.dll' = '9d96dc759fdb54cbc3c26ee65cfd78ff32e3745f418119cc0811e63d3f29ecb9'
         'licenses\PaddleOCR.txt' = (Get-FileHash -LiteralPath "$PSScriptRoot\PaddleOCR.txt").Hash
     }
-    if ($product -cne $releaseProduct) {
+    if (!$isArchive -and !$isSubmission) {
         $digests['app\models.dev-LICENSE.txt'] = (Get-FileHash -LiteralPath "$PSScriptRoot\..\..\shared\models.dev-LICENSE.txt").Hash
     }
     foreach ($asset in $models.Project.ItemGroup[0].OcrNative) {

@@ -1,7 +1,7 @@
 #requires -Version 5.1
 [CmdletBinding()]
 param([switch]$Offline, [switch]$Msix, [string]$OutputDirectory = "$PSScriptRoot\out", [string]$VCRedist,
-    [ValidateNotNullOrEmpty()][string]$StoreZip)
+    [ValidateNotNullOrEmpty()][string]$StoreZip, [switch]$Store)
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -9,40 +9,41 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $dotnet = "$env:LOCALAPPDATA\LineLens\dotnet\dotnet.exe"
 if (!(Test-Path -LiteralPath $dotnet)) { $dotnet = 'dotnet.exe' }
 $out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
+$isStore = $Store -or $StoreZip
 
 function Complete-Package($Path) {
     $hash = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
     "$hash  $([IO.Path]::GetFileName($Path))" | Set-Content -LiteralPath "$Path.sha256" -Encoding ASCII
-    & "$PSScriptRoot\verify.ps1" -Path $Path -RequireVCRedist:([bool]$VCRedist) -Store:([bool]$StoreZip)
-    Move-Item -LiteralPath $Path, "$Path.sha256" -Destination $out -Force:(!$StoreZip)
+    & "$PSScriptRoot\verify.ps1" -Path $Path -RequireVCRedist:([bool]$VCRedist) -Store:$isStore
+    Move-Item -LiteralPath $Path, "$Path.sha256" -Destination $out -Force:(!$isStore)
 }
 
 function New-DesktopPackage {
-    . "$PSScriptRoot\msix-assets.ps1"
-    $store = [bool]$StoreZip
-    $manifest = if ($store) { 'AppxManifest.Store.xml' } else { 'AppxManifest.xml' }
     $name = 'LineLens-win-x64-unsigned.msix'
-    if ($store) {
-        $identity = ([xml](Get-Content -LiteralPath "$PSScriptRoot\$manifest" -Raw -Encoding UTF8)).Package.Identity
-        $name = "LineLens-Store-$($identity.Version)-x64.msix"
+    if ($isStore) {
+        $packageVersion = if ($Store) { $sourceStoreVersion } else { '1.7.1.0' }
+        $manifest = Get-StoreManifest $packageVersion
+        $name = "LineLens-Store-$packageVersion-x64.msix"
         if ((Test-Path -LiteralPath "$out\$name") -or (Test-Path -LiteralPath "$out\$name.sha256")) {
             throw 'Choose a fresh output directory for the Store candidate.'
         }
+        [IO.File]::WriteAllText("$stage\AppxManifest.xml", $manifest, [Text.UTF8Encoding]::new($false))
+    } else {
+        Copy-Item -LiteralPath "$PSScriptRoot\AppxManifest.xml" -Destination $stage
     }
-    Remove-Item -LiteralPath "$stage\LineLens.cmd", "$stage\README.txt"
-    Copy-Item -LiteralPath "$PSScriptRoot\$manifest" -Destination "$stage\AppxManifest.xml"
+    if (!$Store) { Remove-Item -LiteralPath "$stage\LineLens.cmd", "$stage\README.txt" }
     Add-Type -AssemblyName System.Drawing
     $assets = New-Item -ItemType Directory -Path "$work\resources\Assets"
     $icon = [Drawing.Image]::FromFile("$PSScriptRoot\..\..\Icon.png")
     try {
-        foreach ($item in (Get-MsixLogos $store).GetEnumerator()) {
+        foreach ($item in (Get-MsixLogos $isStore).GetEnumerator()) {
             $logo = [Drawing.Bitmap]::new($icon, $item.Value, $item.Value)
             try { $logo.Save("$assets\$($item.Key)", [Drawing.Imaging.ImageFormat]::Png) }
             finally { $logo.Dispose() }
         }
     } finally { $icon.Dispose() }
 
-    if ($store) {
+    if ($isStore) {
         $makePri = Join-Path (Split-Path -Parent $makeAppx) 'MakePri.exe'
         $configPath = "$work\pri.xml"
         & $makePri createconfig /cf $configPath /dq zh-CN /pv 10.0.0 | Out-Null
@@ -61,9 +62,10 @@ function New-DesktopPackage {
     Complete-Package $package
 }
 
-if ($Msix -or $StoreZip) {
+if ($Msix -or $isStore) {
+    . "$PSScriptRoot\msix-assets.ps1"
     if ($VCRedist) { throw 'The standalone VC++ installer is only for ZIP deployments.' }
-    if ($Msix -and $StoreZip) { throw 'Choose the developer MSIX or a Store ZIP source, not both.' }
+    if (($Msix -and $isStore) -or ($Store -and $StoreZip)) { throw 'Choose exactly one MSIX source.' }
     $makeAppx = (Get-Command MakeAppx.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
     if (!$makeAppx) {
         $makeAppx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\MakeAppx.exe" -File |
@@ -96,6 +98,7 @@ try {
         $feed = New-Item -ItemType Directory -Path "$work\feed"
         $restore = @('--source', $feed.FullName, '-p:OcrOffline=true')
     }
+    if ($Store) { $restore += "-p:VersionSuffix=$sourceStoreSuffix" }
     & $dotnet publish "$PSScriptRoot\..\LineLens\LineLens.csproj" -c Release -r win-x64 --self-contained true `
         --artifacts-path "$work\build" -o "$stage\app" -p:DebugType=None -p:DebugSymbols=false `
         -p:ContinuousIntegrationBuild=true -p:OcrEvaluation=false @restore
@@ -127,6 +130,10 @@ try {
     }
     'Microsoft.Windows.SDK.NET.Ref (Microsoft.Windows.SDK.NET.dll and WinRT.Runtime.dll): https://aka.ms/WinSDKLicenseURL' |
         Set-Content -LiteralPath "$licenses\Windows-SDK.txt" -Encoding ASCII
+    if ($Store) {
+        New-DesktopPackage
+        return
+    }
     Copy-Item -LiteralPath "$PSScriptRoot\LineLens.cmd", "$PSScriptRoot\README.txt" -Destination $stage
 
     $version = (Get-Item -LiteralPath "$stage\app\LineLens.dll").VersionInfo.ProductVersion.Split('+')[0]
