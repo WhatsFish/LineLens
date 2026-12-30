@@ -5,9 +5,9 @@ import NaturalLanguage
 extension LearningCard.Topic {
     var bookmarkExpression: String { bookmarkExpression(in: expression) }
 
-    func bookmarkExpression(in sentence: String) -> String {
+    func bookmarkExpression(in sentence: String, selection: LookupWords.Target? = nil) -> String {
         if pattern != nil { return label }
-        if kind == "词汇" { return Self.headword(label, in: sentence) }
+        if kind == "词汇" { return Self.headword(label, in: sentence, selection: selection) }
         guard kind == "短语" || kind == "搭配" else { return label }
         let words = label.lowercased().split(separator: " ")
         guard words.count >= 2, words[0].allSatisfy(\.isLetter) else { return label }
@@ -31,11 +31,11 @@ extension LearningCard.Topic {
     }
 
     // Tag the original sentence so “lives” can be either live or life.
-    static func headword(_ word: String, in sentence: String) -> String {
+    static func headword(_ word: String, in sentence: String, selection: LookupWords.Target? = nil) -> String {
         guard word.wholeMatch(of: #/[a-zA-Z]+/#) != nil,
               word != word.uppercased(),
               !["news", "logistics", "physics", "politics", "economics", "series", "species", "goods", "clothes", "scissors", "trousers"].contains(word.lowercased()),
-              let range = sentence.range(of: "\\b" + word + "\\b", options: [.regularExpression, .caseInsensitive]) else { return word }
+              let range = selection.flatMap({ Range($0.range, in: sentence) }) ?? sentence.range(of: "\\b" + word + "\\b", options: [.regularExpression, .caseInsensitive]) else { return word }
         let tagger = NLTagger(tagSchemes: [.lexicalClass, .lemma, .nameType])
         tagger.string = sentence
         tagger.setLanguage(.english, range: sentence.startIndex..<sentence.endIndex)
@@ -64,15 +64,24 @@ struct NotebookEntry: Identifiable, Codable, Equatable {
     var note = ""
     var pending = false
     var originalWord: String?
+    // v1 backups omit the first occurrence. Later positions use UTF-16 offsets on both platforms.
+    var wordIndex: Int?
 
     var term: String { expression.lowercased() }
-    var key: [String] { [kind, term, sentence] }
+    var key: [String] { [kind, term, sentence, wordIndex.map(String.init) ?? ""] }
     var eligible: Bool { ["词汇", "短语", "搭配"].contains(kind) }
     var details: String { sections.flatMap { [$0.title] + $0.rows }.joined(separator: "\n") }
     func matches(_ query: String) -> Bool {
         query.isEmpty || [expression, meaning, sentence, translation, note].contains { $0.localizedCaseInsensitiveContains(query) }
     }
     func validate() throws {
+        if let wordIndex {
+            guard kind == "词汇", let originalWord,
+                  LookupWords.tokens(in: sentence).filter({ $0.word.lowercased() == originalWord.lowercased() })
+                    .dropFirst().contains(where: { $0.range.location == wordIndex }) else {
+                throw Issue("收藏的单词位置与英文原句不符。")
+            }
+        }
         guard !expression.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !expression.contains(where: { $0.isNewline || $0 == "\t" }), !expression.hasPrefix("#") else {
@@ -217,8 +226,9 @@ struct NotebookData: Codable, Equatable {
     }
     func save(_ item: NotebookEntry) throws {
         var item = item
-        if item.eligible, let old = entries.first(where: { $0.id == item.id }), old.expression != item.expression {
-            item.originalWord = old.originalWord ?? old.expression
+        if let old = entries.first(where: { $0.id == item.id }) {
+            if old.sentence != item.sentence { item.wordIndex = nil }
+            if item.eligible && old.expression != item.expression { item.originalWord = old.originalWord ?? old.expression }
         }
         guard !entries.contains(where: { $0.key == item.key && $0.id != item.id }) else { throw Issue("这个原句中已经收藏过该表达。") }
         try change { snapshot in
@@ -258,6 +268,7 @@ struct NotebookData: Codable, Equatable {
     func restore(_ bytes: Data) throws -> Int {
         var backup = try decoder.decode(NotebookData.self, from: bytes)
         guard backup.version == 1 else { throw Issue("无法识别这个备份版本。") }
+        for entry in backup.entries { try entry.validate() }
         var ids = Set(entries.map(\.id))
         var keys = Set(entries.map(\.key))
         backup.resolveLegacyEntries(confirmed: data.imported, existing: keys)

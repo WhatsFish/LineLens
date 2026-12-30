@@ -87,17 +87,23 @@ private final class ReadingPanel: StudyPanel {
     lazy var notebook = Notebook()
     lazy var maiMemo = MaiMemoSync(book: notebook)
     @Published var showingNotebook = false
-    private var lastBookmark: (topic: LearningCard.Topic, sentence: String, expression: String)?
+    private var lastBookmark: (topic: LearningCard.Topic, sentence: String, selection: LookupWords.Target?, expression: String, wordIndex: Int?)?
     var currentEntry: NotebookEntry? {
         guard let card, let topic = displayedTopic, !topic.meaning.isEmpty else { return nil }
         // Streaming updates redraw the star for every chunk of explanation.
-        if lastBookmark?.topic != topic || lastBookmark?.sentence != line {
-            lastBookmark = (topic, line, topic.bookmarkExpression(in: line))
+        if lastBookmark?.topic != topic || lastBookmark?.sentence != line || lastBookmark?.selection != selectedWord {
+            var wordIndex: Int?
+            if let selectedWord, LookupWords.tokens(in: line).first(where: {
+                $0.word.lowercased() == selectedWord.word.lowercased()
+            }) != selectedWord {
+                wordIndex = selectedWord.range.location
+            }
+            lastBookmark = (topic, line, selectedWord, topic.bookmarkExpression(in: line, selection: selectedWord), wordIndex)
         }
         return NotebookEntry(kind: topic.kind, expression: lastBookmark?.expression ?? topic.label, meaning: topic.meaning,
                              sentence: line, translation: wordMode ? sentenceCard?.translation ?? "" : card.translation,
                              sections: card.sections, pending: busy || needsRetry,
-                             originalWord: topic.kind == "词汇" ? topic.expression : nil)
+                             originalWord: topic.kind == "词汇" ? topic.expression : nil, wordIndex: lastBookmark?.wordIndex)
     }
     @Published private(set) var selected: Caption?
     @Published var sources: [VideoSource] = []

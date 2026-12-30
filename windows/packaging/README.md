@@ -155,7 +155,7 @@ substitute a rebuild for an existing submission:
 | --- | --- | --- |
 | `1.7.1.0` | `0.7.1-preview` | `-StoreZip $zip`: pinned original GitHub ZIP and sidecar, no text-sharing control |
 | `1.7.2.0` | `0.7.1-store.2` | Original unsigned submission, with consent but before the shared catalog. Verify only: `verify.ps1 -Store -Path $originalMsix` checks its exact digest. |
-| `1.7.3.0` | `0.7.1-store.3` | `-Store`: current source with consent and the shared catalog. Local builds do not change the submission or release. |
+| `1.7.3.0` | `0.8.0-store.3` | `-Store`: current source with consent and the shared catalog. Local builds do not change the submission or release. |
 
 Use a fresh output directory. Keep the first field positive and the final
 field zero; increase the [source package version](msix-assets.ps1) for

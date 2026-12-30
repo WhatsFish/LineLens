@@ -415,8 +415,28 @@ import Foundation
         state.lookup(LookupWords.tokens(in: state.line)[2])
         await finish()
         precondition(state.answer.contains("天气寒冷"))
+        var weather = state.currentEntry!
+        weather.pending = true
+        try state.notebook.save(weather)
         state.lookup(cold)
         precondition(!state.busy && state.answer.contains("修饰语"))
+        let idiomWord = state.currentEntry!
+        precondition(weather.wordIndex == nil && idiomWord.wordIndex == cold.range.location)
+        state.notebook.complete(idiomWord)
+        precondition(state.notebook.entries.first(where: { $0.id == weather.id })?.pending == true)
+        try state.notebook.save(idiomWord)
+        let reopened = Notebook(url: folder.appending(path: "lookup.sqlite"))
+        let copy = Notebook(url: folder.appending(path: "import.sqlite"))
+        let restored = try copy.restore(reopened.backup())
+        let repeated = try copy.restore(reopened.backup())
+        let savedWords = copy.entries.filter { $0.term == "cold" }
+        precondition(restored == 4 && repeated == 0 && savedWords.count == 2)
+        precondition(savedWords.first(where: { $0.key == idiomWord.key })?.details.contains("修饰语") == true)
+        precondition(copy.data.terms(savedWords, newOnly: true) == ["cold"])
+        try copy.remove([idiomWord.id])
+        precondition(copy.entries.contains { $0.key == weather.key })
+        precondition(LookupWords.tokens(in: "3D and D").map(\.word) == ["and", "D"])
+        print("PASS occurrence-specific bookmarks, SQLite reload, backup merge and one sync term")
         state.restoreSentence()
         precondition(state.displayedTopic == phrase && state.card?.sections == entry.sections && !state.needsRetry)
         state.lookup(hits[0].target)
@@ -593,6 +613,20 @@ import Foundation
     @MainActor private static func checkNotebook() throws {
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
+        let windowsBackup = Data("""
+        {"version":1,"entries":[{"id":"c42913ef-9c14-45da-a280-ac1395b73010","created":"2026-12-30T08:00:00+00:00",
+        "kind":"词汇","expression":"cold","meaning":"胆怯","sentence":"🎬 cold, cold feet.","translation":"",
+        "sections":[{"title":"本句用法","rows":["习语"]}],"note":"","pending":false,"originalWord":"cold","wordIndex":9}],"imported":[]}
+        """.utf8)
+        let exchange = Notebook(url: folder.appending(path: "windows.sqlite"))
+        let importedCount = try exchange.restore(windowsBackup)
+        precondition(importedCount == 1 && exchange.entries.first?.wordIndex == 9)
+        let encoded = try JSONSerialization.jsonObject(with: exchange.backup()) as? [String: Any]
+        precondition((encoded?["entries"] as? [[String: Any]])?.first?["wordIndex"] as? Int == 9)
+        var revisedCaption = exchange.entries[0]
+        revisedCaption.sentence = "She got cold feet."
+        try exchange.save(revisedCaption)
+        precondition(exchange.entries[0].wordIndex == nil)
         let url = folder.appending(path: "notebook.sqlite")
         let book = Notebook(url: url)
         for (kind, quote, sentence, expected) in [

@@ -8,7 +8,7 @@ struct BookmarkButton: View {
     @State private var removing: NotebookEntry?
     var body: some View {
         let saved = book.entries.first { $0.key == entry.key } ?? book.entries.first {
-            $0.kind == entry.kind && $0.sentence == entry.sentence && $0.term == original?.lowercased()
+            $0.kind == entry.kind && $0.sentence == entry.sentence && $0.wordIndex == entry.wordIndex && $0.term == original?.lowercased()
         }
         Button {
             if let saved, !saved.note.isEmpty {

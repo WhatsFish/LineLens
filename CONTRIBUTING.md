@@ -83,7 +83,7 @@ python3 scripts/release.py > .build/joint-notes.md
 gh release create stable-0.8.0 --draft --target "$(git rev-parse HEAD)" --title 'LineLens 0.8.0' --notes-file .build/joint-notes.md
 ~~~
 
-3. Mac 按上面的正式分发流程运行 distribute.sh，保留本机 .build/stable 及 commit。Windows 从相同 SHA 构建并验证 x64 ZIP，保留 VersionSuffix 和校验文件。以下两条命令分别在对应电脑执行。Windows 示例适用于 VersionSuffix 为 preview，文件名以构建结果为准。EXE 及同名校验可选。现有独立安装器锁定 0.7.1 的 ZIP，更新该构建流程并实测后才能附新版 EXE。商店包单独送审。
+3. Mac 按上面的正式分发流程运行 distribute.sh，保留本机 .build/stable 及 commit。Windows 可从相同 SHA 手动触发 Windows release ZIP 工作流，核对运行提交后下载 windows-x64 产物，或在本机运行 windows/packaging/build.ps1 构建并验证 x64 ZIP，保留 VersionSuffix 和校验文件。以下两条命令分别在对应电脑执行。Windows 示例适用于 VersionSuffix 为 preview，文件名以构建结果为准。EXE 及同名校验可选。现有独立安装器锁定 0.7.1 的 ZIP，更新该构建流程并实测后才能附新版 EXE。商店包单独送审。
 
 ~~~bash
 gh release upload stable-0.8.0 .build/stable/LineLens-0.8.0-arm64.dmg .build/stable/LineLens-0.8.0-arm64.dmg.sha256

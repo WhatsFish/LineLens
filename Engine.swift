@@ -259,9 +259,13 @@ enum LookupWords {
         let target: Target
     }
 
+    private static let tokenPattern = try! NSRegularExpression(
+        pattern: #"(?<![\p{L}\d])[A-Za-z]+(?:['’-][A-Za-z]+)*(?![\p{L}\d]|['’]\p{L})"#)
+
     static func tokens(in line: String) -> [Target] {
-        line.matches(of: #/[A-Za-z]+(?:['’-][A-Za-z]+)*/#).map {
-            Target(word: String($0.output), range: NSRange($0.range, in: line))
+        let text = line as NSString
+        return tokenPattern.matches(in: line, range: NSRange(location: 0, length: text.length)).map {
+            Target(word: text.substring(with: $0.range), range: $0.range)
         }
     }
 
