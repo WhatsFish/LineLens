@@ -88,6 +88,7 @@ try {
     Assert-X64 "$test\app\LineLens.exe"
     Assert-X64 "$test\app\coreclr.dll"
     $product = (Get-Item -LiteralPath "$test\app\LineLens.dll").VersionInfo.ProductVersion
+    if ($isArchive) { $version = '0.7.1-preview' }
     if ($product.Split('+')[0] -ne $version) { throw "Unexpected application version: $product" }
     if ($isArchive -and $product -cne '0.7.1-preview+0b1a51d4ede4401a9ca9c7777f7de34196bcfabc') {
         throw 'Unexpected application revision in archived preview.'

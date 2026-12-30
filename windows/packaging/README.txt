@@ -1,5 +1,5 @@
-LineLens 0.7.1 for Windows x64 - unsigned offline OCR preview
-https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.7.1
+LineLens 0.8.0 for Windows x64 - unsigned offline OCR preview
+https://github.com/WhatsFish/LineLens/releases/tag/stable-0.8.0
 
 On Windows 11 22H2 or newer, use Extract All, then double-click LineLens.cmd.
 Keep the entire folder together. You can also open app\LineLens.exe directly.
@@ -21,10 +21,10 @@ That fallback needs English (US) OCR and is not guaranteed to work without
 Windows package identity. Stop following before switching.
 
 The app can reuse saved settings or discover Magpie on this computer.
-In this source build, review the service and model in Settings and explicitly
+Review the service and model in Settings and explicitly
 allow sending text before using AI. Local gateways may forward text. Uncheck
 the permission and save to cancel queued requests and revoke access. This
-cannot recall text already sent. The public 0.7.1 ZIP predates this control.
+cannot recall text already sent.
 Use the home buttons to study a sentence, look up a word or copy the selected
 card. The compact panel also offers word lookup in its overflow menu.
 Star a point to save it locally. Open the notebook to edit notes or export a
