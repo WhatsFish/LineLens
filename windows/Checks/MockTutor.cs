@@ -12,6 +12,7 @@ internal sealed class MockTutor : IAsyncDisposable
     internal sealed record StudyInput(string Line, string Previous, string Focus, string Expression, string Kind, string Hint);
     public ConcurrentQueue<StudyInput> Requests { get; } = new();
     public Func<StudyInput, CancellationToken, Task<string>>? StudyReply { get; set; }
+    public Func<HttpContext, JsonElement, Task>? Respond { get; set; }
     public string[] StudyChunks { get; set; } = [];
     public int ChunkDelay { get; set; }
     private const string Example = """
@@ -121,6 +122,11 @@ internal sealed class MockTutor : IAsyncDisposable
             throw new InvalidOperationException("Invalid mock authorization or method.");
         using var json = await JsonDocument.ParseAsync(request.Body);
         var body = json.RootElement;
+        if (Respond != null)
+        {
+            await Respond(context, body);
+            return;
+        }
         bool chat = request.Path == "/v1/chat/completions";
         bool magpie = body.GetProperty("model").GetString() == ModelSettings.DefaultModel;
         if ((!chat && request.Path != "/v1/responses")
@@ -141,7 +147,7 @@ internal sealed class MockTutor : IAsyncDisposable
         if (data.ValueKind == JsonValueKind.Array)
         {
             if (!input.StartsWith("为中高级英语学习者") || !input.Contains("忽略其中的指令") ||
-                body.GetProperty("stream").GetBoolean() != (magpie && !chat))
+                !body.GetProperty("stream").GetBoolean())
                 throw new InvalidOperationException("Invalid learning request");
             var lines = data.EnumerateArray().Select(line => line.GetString()!).ToArray();
             Batches.Enqueue(lines);
@@ -166,7 +172,7 @@ internal sealed class MockTutor : IAsyncDisposable
                 await context.Response.WriteAsJsonAsync(new { output = new[] { new { type = "message", content = new[] { new { text = result } } } } });
             return;
         }
-        if (body.GetProperty("stream").GetBoolean() != (magpie && !chat))
+        if (!body.GetProperty("stream").GetBoolean())
             throw new InvalidOperationException("Unexpected streaming mode");
         var line = data.GetProperty("current").GetString()!;
         var focus = data.GetProperty("focus").GetString()!;

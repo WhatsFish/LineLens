@@ -46,6 +46,11 @@ internal sealed class ModelSettings
     public required string Model { get; init; }
     public required string Key { get; init; }
     public required bool Chat { get; init; }
+    public bool Streaming { get; init; } = true;
+    public bool FastStudy { get; init; } = true;
+    public bool IsKimi => Provider == Provider.Catalog && PresetId == "moonshotai-cn";
+    public bool SupportsFastStudy => Chat ? IsKimi && Model == "kimi-k3.2-flash"
+        : Provider == Provider.Magpie && Model == "copilot/gpt-6.1-terra";
     // Missing on legacy profiles. An extraction preference is not permission
     // to send text to a newly discovered or configured service.
     public bool AllowText { get; init; }
@@ -127,7 +132,7 @@ internal sealed class SettingsStore(string path)
                 return;
             }
             settings.Endpoint();
-            var data = JsonSerializer.SerializeToUtf8Bytes(settings);
+            var data = JsonSerializer.SerializeToUtf8Bytes(settings, new JsonSerializerOptions { IgnoreReadOnlyProperties = true });
             try
             {
                 var encrypted = ProtectedData.Protect(data, null, DataProtectionScope.CurrentUser);

@@ -21,6 +21,11 @@ internal static class Program
         LearningCheck.CheckRules();
         StudyCheck.CheckAddresses();
         ViewingCheck.CheckBindings();
+        if (args is ["--models"])
+        {
+            ModelCheck.RunAsync().GetAwaiter().GetResult();
+            return 0;
+        }
         if (args is ["--maimemo"])
         {
             MaiMemoCheck.RunAsync().GetAwaiter().GetResult();

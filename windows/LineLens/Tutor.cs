@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.ServerSentEvents;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace LineLens;
@@ -64,7 +65,7 @@ internal static class Tutor
             var catalog = await ReadJsonAsync<Catalog>(response.Content, timeout.Token);
             var ids = catalog.Data?.Select(item => item?.Id?.Trim()).OfType<string>()
                 .Where(id => id.Length > 0 && !Regex.IsMatch(id,
-                    "embedding|rerank|whisper|tts|dall-e|image|moderation|transcrib|audio|realtime",
+                    @"(?:^|[-_./:])(embeddings?|rerank(?:er)?|whisper|tts|dall-e|image|moderation|transcribe|audio|realtime|ocr|video)(?:$|[-_./:])",
                     RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
                 .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray() ?? [];
             if (ids.Length == 0) throw new StudyException("没有可用的文本模型，可手填模型 ID。");
@@ -82,7 +83,8 @@ internal static class Tutor
         ids.FirstOrDefault(id => id.StartsWith("copilot/gpt-", StringComparison.OrdinalIgnoreCase)) ?? ids.First();
 
     public static async Task<string> ExplainAsync(ModelSettings settings, string line, CancellationToken cancellation,
-        Action<string>? preview = null, string focus = "", string previous = "", StudyTopic? topic = null)
+        Action<string>? preview = null, string focus = "", string previous = "", StudyTopic? topic = null,
+        Action<ModelProgress>? progress = null)
     {
         if (string.IsNullOrWhiteSpace(line)) throw new StudyException("请先输入或识别英文台词。");
         cancellation.ThrowIfCancellationRequested();
@@ -102,13 +104,13 @@ internal static class Tutor
         }
         else if (focus.Length == 0 && StudyTopic.ObjectHint(line) is { } hint) fields["objectHint"] = hint;
         var input = prompt + "\n" + JsonSerializer.Serialize(fields);
-        bool stream = settings.Provider == Provider.Magpie && !settings.Chat;
-        var answer = await CompleteAsync(settings, input, cancellation, stream, preview, focus);
+        var answer = await CompleteAsync(settings, input, cancellation, preview, focus, progress);
         return focus.Length == 0 ? answer : WordLookup.Render(answer, focus, final: true)!;
     }
 
     public static async Task<(IReadOnlyList<StudyPoint> Points, IReadOnlySet<int> Unmatched)> ExtractAsync(ModelSettings settings,
-        IReadOnlyList<string> captions, CancellationToken cancellation, Action<string>? preview = null)
+        IReadOnlyList<string> captions, CancellationToken cancellation, Action<string>? preview = null,
+        Action<ModelProgress>? progress = null)
     {
         if (captions.Count is < 1 or > 4 || captions.Any(string.IsNullOrWhiteSpace))
             throw new ArgumentException("Expected one to four non-empty captions.", nameof(captions));
@@ -117,22 +119,31 @@ internal static class Tutor
             每项格式 {"quote":"call it a day","index":0,"kind":"短语","meaning":"收工，结束今天的工作"}。index 是从 0 开始的字幕行号，kind 只能是词汇、短语、句式。quote 必须是该行连续的英文原文，句式选最能体现结构的短片段。meaning 只给本处含义或用法，限 32 个汉字。不要翻译整句。
             """;
         var input = prompt + "\n" + JsonSerializer.Serialize(captions);
-        bool stream = settings.Provider == Provider.Magpie && !settings.Chat;
-        var answer = await CompleteAsync(settings, input, cancellation, stream, preview);
+        var answer = await CompleteAsync(settings, input, cancellation, preview, "", progress);
         cancellation.ThrowIfCancellationRequested();
         var points = StudyPoint.Parse(answer, captions, out var unmatched);
         return (points, unmatched);
     }
 
+    internal static string RequestBody(ModelSettings settings, string input)
+    {
+        var body = new Dictionary<string, object> { ["model"] = settings.Model, ["stream"] = settings.Streaming };
+        if (settings.Chat) body["messages"] = new[] { new { role = "user", content = input } };
+        else body["input"] = input;
+        if (settings.FastStudy && settings.SupportsFastStudy)
+        {
+            if (settings.Chat) body["reasoning_effort"] = "low";
+            else body["reasoning"] = new { effort = "low" };
+        }
+        return JsonSerializer.Serialize(body);
+    }
+
     private static async Task<string> CompleteAsync(ModelSettings settings, string input, CancellationToken cancellation,
-        bool stream, Action<string>? preview = null, string focus = "")
+        Action<string>? preview, string focus, Action<ModelProgress>? progress)
     {
         cancellation.ThrowIfCancellationRequested();
         settings.RequireTextPermission();
-        string model = settings.Model;
-        var body = settings.Chat
-            ? JsonSerializer.Serialize(new { model, stream = false, messages = new[] { new { role = "user", content = input } } })
-            : JsonSerializer.Serialize(new { model, stream, input });
+        var body = RequestBody(settings, input);
         using var request = new HttpRequestMessage(HttpMethod.Post, settings.Endpoint())
         {
             Content = new StringContent(body, Encoding.UTF8, "application/json")
@@ -141,11 +152,17 @@ internal static class Tutor
         timeout.CancelAfter(TimeSpan.FromSeconds(75));
         try
         {
+            progress?.Invoke(new(ModelStage.Sending));
             using var response = await SendAsync(settings, request, timeout.Token);
-            return stream && string.Equals(response.Content.Headers.ContentType?.MediaType,
-                "text/event-stream", StringComparison.OrdinalIgnoreCase)
-                ? await ReadStreamAsync(response.Content, preview, focus, timeout.Token)
+            bool stream = string.Equals(response.Content.Headers.ContentType?.MediaType,
+                "text/event-stream", StringComparison.OrdinalIgnoreCase);
+            progress?.Invoke(new(stream ? ModelStage.StreamHeaders : ModelStage.JsonHeaders));
+            var result = stream
+                ? await ReadStreamAsync(response.Content, settings.Chat, preview, focus, progress, timeout.Token)
                 : Answer(await ReadJsonAsync<Reply>(response.Content, timeout.Token));
+            timeout.Token.ThrowIfCancellationRequested();
+            progress?.Invoke(new(ModelStage.Completed));
+            return result;
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException)
         { throw new StudyException("模型连接失败或已中断，请检查服务后重试。"); }
@@ -157,7 +174,7 @@ internal static class Tutor
     {
         if (settings.Key.Length != 0)
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.Key);
-        bool local = settings.Provider == Provider.Magpie || ModelPreset.Resolve(settings.Provider, settings.PresetId)?.Local == true;
+        bool local = request.RequestUri!.IsLoopback;
         var client = local ? LocalClient : Client;
         var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation);
         if (response.IsSuccessStatusCode) return response;
@@ -179,51 +196,71 @@ internal static class Tutor
             ?? throw new JsonException();
     }
 
-    private static async Task<string> ReadStreamAsync(HttpContent content, Action<string>? preview, string focus, CancellationToken token)
+    private static async Task<string> ReadStreamAsync(HttpContent content, bool chat, Action<string>? preview,
+        string focus, Action<ModelProgress>? progress, CancellationToken token)
     {
         using var stream = await content.ReadAsStreamAsync(token);
         var text = new StringBuilder();
         long lastUpdate = 0;
-        bool previewedLine = false;
+        bool previewedLine = false, reasoning = false;
         await foreach (var item in SseParser.Create(stream).EnumerateAsync(token))
         {
             token.ThrowIfCancellationRequested();
-            if (item.Data == "[DONE]") break;
+            if (item.Data.Trim() == "[DONE]")
+            {
+                if (chat) return Answer(null, text.ToString());
+                break;
+            }
             if (string.IsNullOrWhiteSpace(item.Data)) continue;
             var packet = JsonSerializer.Deserialize<StreamPacket>(item.Data, JsonSerializerOptions.Web)
                 ?? throw new JsonException();
-            switch (packet.Type ?? item.EventType)
+            var type = packet.Type ?? item.EventType;
+            if (packet.Error != null || type is "error" or "response.failed" or "response.incomplete" or "response.cancelled")
+                throw Unfinished();
+            if (type == "response.completed") return Answer(packet.Response, text.ToString());
+            var choice = chat ? packet.Choices?.FirstOrDefault(c => c?.Index == 0) : null;
+            if (choice?.FinishReason is { Length: > 0 } reason && reason != "stop") throw Unfinished();
+            if (!reasoning && (type is "response.reasoning_text.delta" or "response.reasoning_summary_text.delta"
+                || choice?.Delta is { ReasoningContent.Length: > 0 } or { Reasoning.Length: > 0 }))
             {
-                case "response.output_text.delta" when !string.IsNullOrEmpty(packet.Delta):
-                    text.Append(packet.Delta);
-                    if (text.Length > 1024 * 1024) throw new StudyException("模型返回内容过长。");
-                    bool firstLine = !previewedLine && packet.Delta.Contains('\n');
-                    if (preview != null && (lastUpdate == 0 || firstLine || Environment.TickCount64 - lastUpdate >= 100))
+                reasoning = true;
+                progress?.Invoke(new(ModelStage.Reasoning));
+            }
+            string? delta = type == "response.output_text.delta" && packet.Delta.ValueKind == JsonValueKind.String
+                ? packet.Delta.GetString() : choice?.Delta?.Content;
+            if (!string.IsNullOrEmpty(delta))
+            {
+                if (text.Length == 0) progress?.Invoke(new(ModelStage.FirstText));
+                text.Append(delta);
+                if (text.Length > 1024 * 1024) throw new StudyException("模型返回内容过长。");
+                bool firstLine = !previewedLine && delta.Contains('\n');
+                if (preview != null && (lastUpdate == 0 || firstLine || Environment.TickCount64 - lastUpdate >= 100))
+                {
+                    var partial = focus.Length == 0 ? text.ToString() : WordLookup.Render(text.ToString(), focus, final: false);
+                    if (partial != null)
                     {
-                        var partial = focus.Length == 0 ? text.ToString() : WordLookup.Render(text.ToString(), focus, final: false);
-                        if (partial == null) break;
+                        token.ThrowIfCancellationRequested();
                         preview(partial);
                         previewedLine |= firstLine;
                         lastUpdate = Environment.TickCount64;
                     }
-                    break;
-                case "response.completed":
-                    return Answer(packet.Response, text.ToString());
-                case "error" or "response.failed" or "response.incomplete":
-                    throw new StudyException("模型未完成回答，请重试。");
+                }
             }
+            if (choice?.FinishReason == "stop") return Answer(null, text.ToString());
         }
         throw new StudyException("流式响应提前中断，请重试。");
     }
 
     private static string Answer(Reply? reply, string fallback = "")
     {
-        if (reply?.Status is "failed" or "incomplete" or "cancelled")
-            throw new StudyException("模型未完成回答，请重试。");
-        var answer = reply?.Choices?.FirstOrDefault()?.Message?.Content;
+        var choice = reply?.Choices?.FirstOrDefault(c => c?.Index == 0);
+        if (reply?.Error != null || reply?.Status is "failed" or "incomplete" or "cancelled" or "in_progress"
+            || choice?.FinishReason is { Length: > 0 } reason && reason != "stop") throw Unfinished();
+        var answer = choice?.Message?.Content;
         if (!string.IsNullOrWhiteSpace(answer)) return answer.Trim();
         var parts = reply?.Output?.Where(item => item?.Type == "message")
-            .SelectMany(item => item!.Content ?? []).Select(block => block?.Text)
+            .SelectMany(item => item!.Content ?? []).Where(block => block?.Type is null or "output_text" or "text")
+            .Select(block => block?.Text)
             .Where(text => !string.IsNullOrWhiteSpace(text));
         var text = string.Join("\n", parts ?? []).Trim();
         if (text.Length == 0) text = fallback.Trim();
@@ -233,10 +270,11 @@ internal static class Tutor
 
     private sealed record Catalog(ModelId?[]? Data);
     private sealed record ModelId(string? Id);
-    private sealed record StreamPacket(string? Type, string? Delta, Reply? Response);
-    private sealed record Reply(Choice?[]? Choices, OutputItem?[]? Output, string? Status);
-    private sealed record Choice(Message? Message);
-    private sealed record Message(string? Content);
+    private static StudyException Unfinished() => new("模型未完成回答，请重试。");
+    private sealed record StreamPacket(string? Type, JsonElement Delta, Reply? Response, Choice?[]? Choices, JsonElement? Error);
+    private sealed record Reply(Choice?[]? Choices, OutputItem?[]? Output, string? Status, JsonElement? Error);
+    private sealed record Choice(int Index, Message? Message, Message? Delta, [property: JsonPropertyName("finish_reason")] string? FinishReason);
+    private sealed record Message(string? Content, string? Reasoning, [property: JsonPropertyName("reasoning_content")] string? ReasoningContent);
     private sealed record OutputItem(string? Type, TextBlock?[]? Content);
-    private sealed record TextBlock(string? Text);
+    private sealed record TextBlock(string? Type, string? Text);
 }
