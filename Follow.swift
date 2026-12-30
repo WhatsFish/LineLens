@@ -211,6 +211,7 @@ enum FollowError: Error { case closed, changed, hidden }
     static let extractionKey = "followAIExtraction"
     @Published private(set) var extracting = false
     @Published private(set) var usedExtraction = false
+    @Published private(set) var extractionWait: String?
     @Published private(set) var extractionError = ""
     @Published var showReview = false
     private var stream = CaptionStream()
@@ -351,6 +352,7 @@ enum FollowError: Error { case closed, changed, hidden }
     }
     func setExtraction(_ enabled: Bool) {
         worker?.cancel(); worker = nil
+        extractionWait = nil
         extracting = enabled && live
         extractionError = ""
         if !enabled {
@@ -382,6 +384,7 @@ enum FollowError: Error { case closed, changed, hidden }
             defer {
                 if !Task.isCancelled {
                     worker = nil
+                    extractionWait = nil
                     if !live || !extractionError.isEmpty { extracting = false }
                 }
             }
@@ -394,8 +397,11 @@ enum FollowError: Error { case closed, changed, hidden }
                     let older = lines.indices.prefix(upTo: newest).lazy.filter { self.lines[$0].pending }
                     let indices = [newest] + older.prefix(3)
                     let batch = indices.map { lines[$0] }
-                    let points = try await StudyPoint.extract(batch, service: service, key: key) { [weak self] _, partial in
-                        guard let self, !Task.isCancelled, let partial,
+                    let points = try await StudyPoint.extract(batch, service: service, key: key) { [weak self] stage, partial in
+                        guard let self, !Task.isCancelled else { return }
+                        if stage.hasPrefix("模型限流，") || stage == "等待精读完成…" { self.extractionWait = stage }
+                        if stage == "发出请求" { self.extractionWait = nil }
+                        guard let partial,
                               self.lines[newest].text == batch[0].text,
                               let quote = CaptionHint.streamed(partial, in: batch[0].text),
                               self.lines[newest].hint != quote else { return }
@@ -542,7 +548,7 @@ struct FollowView: View {
                 }.font(.caption)
             } else if !session.live && session.extracting {
                 HStack {
-                    Text("正在整理剩余字幕…").foregroundStyle(.secondary)
+                    Text(session.extractionWait ?? "正在整理剩余字幕…").foregroundStyle(.secondary)
                     Spacer()
                     Button("取消") { session.setExtraction(false) }
                 }.font(.caption)

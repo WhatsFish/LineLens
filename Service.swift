@@ -81,34 +81,74 @@ struct ModelLimit: LocalizedError {
     }
 }
 
-private actor StudyScheduler {
+// Reserve one of the entry tier's three RPM for manual study after a throttle.
+struct KimiWindow {
+    private var starts: [ContinuousClock.Instant] = []
+    private var limitedUntil: ContinuousClock.Instant?
+
+    mutating func throttle(at now: ContinuousClock.Instant) {
+        limitedUntil = now + .seconds(300)
+    }
+
+    mutating func reserve(background: Bool, at now: ContinuousClock.Instant) -> ContinuousClock.Instant? {
+        starts.removeAll { $0 + .seconds(60) <= now }
+        let budget = background ? 2 : 3
+        if let until = limitedUntil, now < until, starts.count >= budget {
+            return min(until, starts[starts.count - budget] + .seconds(60))
+        }
+        starts.append(now)
+        if starts.count > 3 { starts.removeFirst() }
+        return nil
+    }
+}
+
+actor StudyScheduler {
     static let shared = StudyScheduler()
     private var foreground: [String: Int] = [:]
     private var resumeAt: [String: ContinuousClock.Instant] = [:]
 
-    func run(account: String, background: Bool, event: StudyEvent, send: () async throws -> String) async throws -> String {
+    private var kimiWindows: [String: KimiWindow] = [:]
+    private var activeKimi: Set<String> = []
+
+    func run(account: String, kimi: Bool, background: Bool, event: StudyEvent, send: () async throws -> String) async throws -> String {
         if !background { foreground[account, default: 0] += 1 }
         defer { if !background { foreground[account, default: 0] -= 1 } }
         let backoff = background ? [3, 9, 27] : [2]
         var retries = 0
+        var queued = false
         while true {
             try Task.checkCancellation()
-            if let deadline = resumeAt[account], deadline > .now {
-                let remaining = ContinuousClock.now.duration(to: deadline)
-                guard remaining <= .seconds(background ? 65 : 8) else {
-                    throw Issue("模型限流，请在约 \(remaining.components.seconds + 1) 秒后重试。")
+            if (background && foreground[account, default: 0] > 0) || (kimi && activeKimi.contains(account)) {
+                if background && !queued {
+                    await event("等待精读完成…", nil)
+                    queued = true
                 }
-                await event("模型限流，等待重试…", nil)
-                try await Task.sleep(until: deadline, clock: .continuous)
+                try await Task.sleep(for: .milliseconds(100))
                 continue
             }
-            if background && foreground[account, default: 0] > 0 {
-                try await Task.sleep(for: .milliseconds(200))
+            queued = false
+            let now = ContinuousClock.now
+            var deadline = resumeAt[account] ?? now
+            if deadline <= now, kimi {
+                deadline = kimiWindows[account, default: KimiWindow()].reserve(background: background, at: now) ?? now
+            }
+            if deadline > now {
+                let remaining = now.duration(to: deadline)
+                let parts = remaining.components
+                let seconds = parts.seconds + (parts.attoseconds > 0 ? 1 : 0)
+                guard remaining <= .seconds(65) else {
+                    throw Issue("模型限流，请在约 \(seconds) 秒后重试。")
+                }
+                await event("模型限流，\(seconds) 秒后自动继续", nil)
+                try await Task.sleep(until: min(deadline, now + .seconds(1)), clock: .continuous)
                 continue
             }
             do {
+                if kimi { activeKimi.insert(account) }
+                defer { if kimi { activeKimi.remove(account) } }
                 return try await send()
             } catch let limit as ModelLimit {
+                if kimi { kimiWindows[account, default: KimiWindow()].throttle(at: .now) }
                 let fallback = retries < backoff.count ? backoff[retries] : 2
                 let delay = max(1, limit.retryAfter ?? Double(fallback))
                 guard delay <= 86400 else { throw limit }
@@ -281,7 +321,7 @@ struct Service: Equatable {
         guard !model.isEmpty else { throw Issue("请先选择模型。") }
         let body = studyBody(input, lowReasoning: fastStudy)
         let request = try makeRequest(chat ? "chat/completions" : "responses", key: key, body: body)
-        return try await StudyScheduler.shared.run(account: account, background: background, event: event) {
+        return try await StudyScheduler.shared.run(account: account, kimi: provider.id == "moonshotai-cn", background: background, event: event) {
             try await sendStudy(request, focus: focus, event: event)
         }
     }

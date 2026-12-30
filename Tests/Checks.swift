@@ -245,6 +245,29 @@ import Foundation
         print("PASS vocabulary over transparent preference constructions")
 
         try checkStudyStreaming()
+        var window = KimiWindow()
+        let windowStart = ContinuousClock.now
+        window.throttle(at: windowStart)
+        precondition(window.reserve(background: true, at: windowStart) == nil)
+        precondition(window.reserve(background: true, at: windowStart + .seconds(1)) == nil)
+        precondition(window.reserve(background: true, at: windowStart + .seconds(7)) == windowStart + .seconds(60))
+        precondition(window.reserve(background: false, at: windowStart + .seconds(7)) == nil)
+        precondition(window.reserve(background: false, at: windowStart + .seconds(8)) == windowStart + .seconds(60))
+        precondition(window.reserve(background: true, at: windowStart + .seconds(60)) == windowStart + .seconds(61))
+        precondition(window.reserve(background: true, at: windowStart + .seconds(61)) == nil)
+        let scheduler = StudyScheduler()
+        let waiting = Task {
+            try await scheduler.run(account: "test", kimi: true, background: false, event: { stage, _ in
+                if stage.contains("53 秒后自动继续") { withUnsafeCurrentTask { $0?.cancel() } }
+            }) {
+                throw ModelLimit(reason: "test", retryAfter: 53)
+            }
+        }
+        do {
+            _ = try await waiting.value
+            preconditionFailure("Expected cancellation")
+        } catch is CancellationError {}
+        print("PASS Kimi rolling budget, manual reservation and cooldown cancellation")
         let presets = Provider.presets
         let ids = Set(presets.map(\.id))
         precondition(ids.count == presets.count && ids.isSuperset(of: ["openai", "deepseek", "xiaomi", "alibaba-cn", "moonshotai-cn", "ollama", "lm-studio"]))
