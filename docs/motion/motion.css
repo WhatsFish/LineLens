@@ -393,6 +393,7 @@ footer span a:hover { text-decoration: underline }
   footer { gap: 16px; font-size: 13px }
 }
 @media (max-width: 360px) {
+  footer .brand { width: 100% }
   .actions { gap: 14px }
   .primary, .tour { font-size: 14px }
   .primary { padding: 0 14px }
