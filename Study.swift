@@ -86,10 +86,127 @@ struct StandbyView: View {
     }
 }
 
+// TextKit keeps selection, copying and line wrapping native. Only the actual
+// glyphs of a single click should trigger a lookup, never trailing whitespace.
+private final class LookupTextView: NSTextView {
+    var hits: [LookupWords.Hit] = []
+    var lookup: ((LookupWords.Target) -> Void)?
+    private var tracking: NSTrackingArea?
+    private var hovered: NSRange?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.activeInActiveApp, .inVisibleRect, .mouseMoved, .mouseEnteredAndExited, .cursorUpdate], owner: self)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    private func hit(_ event: NSEvent) -> LookupWords.Hit? {
+        guard let manager = layoutManager, let container = textContainer else { return nil }
+        var point = convert(event.locationInWindow, from: nil)
+        point.x -= textContainerOrigin.x
+        point.y -= textContainerOrigin.y
+        let glyph = manager.glyphIndex(for: point, in: container)
+        guard glyph < manager.numberOfGlyphs,
+              manager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container).contains(point) else { return nil }
+        let index = manager.characterIndexForGlyph(at: glyph)
+        return hits.first { NSLocationInRange(index, $0.range) }
+    }
+
+    func highlight(_ range: NSRange?) {
+        guard hovered != range else { return }
+        if let hovered {
+            layoutManager?.removeTemporaryAttribute(.underlineStyle, forCharacterRange: hovered)
+            layoutManager?.removeTemporaryAttribute(.backgroundColor, forCharacterRange: hovered)
+        }
+        hovered = range
+        if let range {
+            layoutManager?.addTemporaryAttributes([.underlineStyle: NSUnderlineStyle.single.rawValue,
+                                                    .backgroundColor: NSColor.systemMint.withAlphaComponent(0.2)], forCharacterRange: range)
+        }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let range = hit(event)?.range
+        highlight(range)
+        (range == nil ? NSCursor.iBeam : NSCursor.pointingHand).set()
+    }
+    override func cursorUpdate(with event: NSEvent) { mouseMoved(with: event) }
+    override func mouseExited(with event: NSEvent) { highlight(nil) }
+    override func cancelOperation(_ sender: Any?) {
+        (NSApp.delegate as? Controller)?.dismiss()
+    }
+    override func mouseDown(with event: NSEvent) {
+        let target = hit(event)?.target
+        super.mouseDown(with: event)
+        guard let target, event.clickCount == 1, selectedRange().length == 0,
+              event.modifierFlags.intersection([.shift, .command, .option, .control]).isEmpty else { return }
+        lookup?(target)
+    }
+}
+
+private struct LookupText: NSViewRepresentable {
+    let text: String
+    var meaning = ""
+    let hits: [LookupWords.Hit]
+    let selection: LookupWords.Target?
+    let lookup: (LookupWords.Target) -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    func makeNSView(context: Context) -> LookupTextView {
+        let view = LookupTextView()
+        view.isEditable = false
+        view.isSelectable = true
+        view.drawsBackground = false
+        view.textContainerInset = .zero
+        view.textContainer?.lineFragmentPadding = 0
+        view.isHorizontallyResizable = false
+        view.isVerticallyResizable = false
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return view
+    }
+
+    func updateNSView(_ view: LookupTextView, context: Context) {
+        view.lookup = lookup
+        view.hits = hits
+        let title = !meaning.isEmpty
+        let font = NSFont.systemFont(ofSize: title ? 20 : 17, weight: title ? .semibold : .medium)
+        let serif = font.fontDescriptor.withDesign(.serif).flatMap { NSFont(descriptor: $0, size: font.pointSize) }
+        let value = NSMutableAttributedString(string: text, attributes: [.font: serif ?? font, .foregroundColor: NSColor.labelColor])
+        if title {
+            let gloss = String(LearningCard.formatted(meaning).characters)
+            value.append(NSAttributedString(string: "  " + gloss, attributes: [.font: NSFont.systemFont(ofSize: 16, weight: .semibold), .foregroundColor: NSColor.labelColor]))
+        }
+        if let range = hits.first(where: { $0.target == selection })?.range {
+            value.addAttributes([.backgroundColor: NSColor.systemMint.withAlphaComponent(0.25),
+                                 .underlineStyle: NSUnderlineStyle.single.rawValue], range: range)
+        }
+        view.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        guard view.attributedString() != value else { return }
+        view.highlight(nil)
+        view.textStorage?.setAttributedString(value)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: LookupTextView, context: Context) -> CGSize? {
+        guard let width = proposal.width, width > 0, width.isFinite,
+              let container = nsView.textContainer, let layout = nsView.layoutManager else { return nil }
+        container.size = CGSize(width: width, height: .greatestFiniteMagnitude)
+        layout.ensureLayout(for: container)
+        return CGSize(width: width, height: ceil(layout.usedRect(for: container).height))
+    }
+}
+
 struct StudyView: View {
     @ObservedObject var state: Controller
     @ObservedObject private var follow: FollowSession
     @State private var reviewing = false
+    @FocusState private var editingLine: Bool
+    @State private var showEditor = false
+    @State private var sourceHeight: CGFloat = 24
+    @State private var section: String?
+    @State private var previousSection: String?
+    @State private var wordPage = "释义与用法"
     let compact: Bool
     init(state: Controller, compact: Bool = false) {
         self.compact = compact
@@ -105,14 +222,45 @@ struct StudyView: View {
         Group {
             if compact { readingCard } else { home }
         }
-        .onChange(of: state.displayedTopic?.id) { _, _ in page = "释义与用法" }
+        .onChange(of: state.lookupParent?.topic?.id ?? state.displayedTopic?.id) { _, _ in
+            page = "释义与用法"
+        }
+        .onChange(of: state.selectedWord) { _, _ in wordPage = "释义与用法" }
+        .onChange(of: state.busy) { _, busy in if busy { showEditor = false } }
     }
+
+    private func lookUp(_ target: LookupWords.Target) {
+        if !state.wordMode { previousSection = section }
+        state.lookup(target)
+    }
+
+    private func restore() {
+        state.restoreSentence()
+        section = previousSection
+    }
+
+    private var backButton: some View {
+        Button("返回" + (state.expressionTopic?.kind ?? "整句"), action: restore)
+    }
+
+    private var original: some View {
+        let hits = LookupWords.tokens(in: state.line).map { LookupWords.Hit(range: $0.range, target: $0) }
+        return ScrollView {
+            LookupText(text: state.line, hits: hits, selection: state.selectedWord, lookup: lookUp)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { sourceHeight = $0 }
+        }
+        .frame(height: min(sourceHeight, compact ? 66 : 132))
+        .scrollBounceBehavior(.basedOnSize)
+        .id(state.line)
+    }
+
     @ViewBuilder private var lookup: some View {
-        let words = LookupWords.candidates(in: state.line)
+        let words = LookupWords.menuTargets(in: state.line)
         if !words.isEmpty {
             Menu("指定查词") {
-                ForEach(words, id: \.self) { word in
-                    Button(word) { state.submit(focus: word) }
+                ForEach(words, id: \.self) { target in
+                    Button(target.word) { lookUp(target) }
                 }
             }.fixedSize()
         }
@@ -126,9 +274,10 @@ struct StudyView: View {
             let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 2)
             LazyVGrid(columns: columns, spacing: 5) {
                 ForEach(card.topics) { topic in
-                    let selected = state.displayedTopic == topic
+                    let selected = (state.lookupParent?.topic ?? state.displayedTopic)?.id == topic.id
                     Button {
-                        if !selected || state.needsRetry { state.choose(topic) }
+                        if selected && state.wordMode { restore() }
+                        else if !selected || state.needsRetry { state.choose(topic) }
                     } label: {
                         HStack(spacing: 5) {
                             Text(topic.kind).font(.system(size: 10, weight: .medium))
@@ -165,24 +314,39 @@ struct StudyView: View {
         }
     }
 
+    @ViewBuilder private var studyHeader: some View {
+        if let card = state.lookupParent?.card ?? state.card { overview(card) }
+        if let topic = state.expressionTopic {
+            HStack(alignment: .top, spacing: 6) {
+                LookupText(text: topic.label, meaning: topic.meaning, hits: topic.lookupHits(in: state.line),
+                           selection: state.selectedWord, lookup: lookUp)
+                if topic.kind != "句式" { PronunciationButton(text: topic.label) }
+                if let entry = state.wordMode ? state.lookupParent?.entry : state.currentEntry {
+                    BookmarkButton(book: state.notebook, entry: entry, original: topic.expression)
+                }
+            }
+            if state.wordMode && state.card != nil { Divider() }
+        }
+    }
+
     @ViewBuilder private func detail(_ card: LearningCard) -> some View {
         if let topic = state.displayedTopic {
             let sections = card.sections.filter { $0.title != "音标与词性" && !$0.rows.isEmpty }
             let pages = ["释义与用法", "词形与词源", "辨析与例句"].filter { name in
                 sections.contains { pageTitle($0) == name }
             }
-            let selected = pages.contains(page) ? page : (pages.first ?? "释义与用法")
+            let selection = state.wordMode ? $wordPage : $page
+            let selected = pages.contains(selection.wrappedValue) ? selection.wrappedValue : (pages.first ?? "释义与用法")
             let heading = VStack(alignment: .leading, spacing: 7) {
-                let term = Text(topic.label).font(.system(size: 20, weight: .semibold, design: .serif))
-                HStack(alignment: .firstTextBaseline) {
-                    Text("\(term)  \(LearningCard.formatted(topic.meaning))").font(.system(size: 16, weight: .semibold))
-                        .lineSpacing(3).textSelection(.enabled)
-                    if topic.kind == "短语" || topic.kind == "搭配" {
-                        PronunciationButton(text: topic.label)
-                    }
-                    Spacer(minLength: 2)
-                    if let entry = state.currentEntry {
-                        BookmarkButton(book: state.notebook, entry: entry, original: topic.expression)
+                if state.wordMode || state.expressionTopic == nil {
+                    let term = Text(topic.label).font(.system(size: 20, weight: .semibold, design: .serif))
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("\(term)  \(LearningCard.formatted(topic.meaning))").font(.system(size: 16, weight: .semibold))
+                            .lineSpacing(3).textSelection(.enabled)
+                        Spacer(minLength: 2)
+                        if let entry = state.currentEntry {
+                            BookmarkButton(book: state.notebook, entry: entry, original: topic.expression)
+                        }
                     }
                 }
                 let form = card.sections.first { $0.title == "音标与词性" }?.rows.joined(separator: "  ") ?? ""
@@ -192,24 +356,26 @@ struct StudyView: View {
                     Text(LearningCard.formatted(form)).foregroundStyle(.secondary).textSelection(.enabled)
                 }
                 if pages.count > 1 && topic.kind == "词汇" {
-                    Picker("词汇详情", selection: Binding(get: { selected }, set: { page = $0 })) {
+                    Picker("词汇详情", selection: Binding(get: { selected }, set: { selection.wrappedValue = $0 })) {
                         ForEach(pages, id: \.self) { name in Text(name).tag(name) }
                     }.pickerStyle(.segmented).labelsHidden().controlSize(.small)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
             let visible = sections.filter { topic.kind != "词汇" || pages.count <= 1 || pageTitle($0) == selected }
             let content = VStack(alignment: .leading, spacing: 6) {
-                ForEach(visible.sorted { $0.title == "一句话记住" && $1.title != "一句话记住" }) { section in
-                    Text(section.title).font(.headline).foregroundStyle(accent).padding(.top, 4)
-                    rows(section)
+                let first = state.wordMode ? "本句用法" : "一句话记住"
+                ForEach(visible.sorted { $0.title == first && $1.title != first }) { section in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(section.title).font(.headline).foregroundStyle(accent).padding(.top, 4)
+                        rows(section)
+                    }.id(section.id)
                 }
-            }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            }.scrollTargetLayout().textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             if compact {
-                VStack(alignment: .leading, spacing: 10) {
-                    overview(card)
-                    heading
-                }.padding(.bottom, 10).readingBlock()
-                ScrollView { content.readingBlock() }.id(topic.id + selected)
+                heading.padding(.bottom, 6).readingBlock()
+                ScrollView { content.readingBlock() }
+                    .scrollPosition(id: $section, anchor: .top)
+                    .id(topic.id + selected)
             } else {
                 heading
                 content
@@ -227,25 +393,20 @@ struct StudyView: View {
 
     private var readingCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !state.readingReady {
-                if !state.line.isEmpty {
-                    Text(state.line).font(.system(size: 17, weight: .medium, design: .serif))
-                        .lineLimit(3).help(state.line).textSelection(.enabled)
-                        .padding(.bottom, 10)
-                }
-            } else if let card = state.card {
-                if card.topics.isEmpty {
-                    overview(card).readingBlock()
-                    Spacer(minLength: 0)
-                } else {
-                    detail(card)
-                }
-            } else {
-                ScrollView {
-                    explanation.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 6).readingBlock()
-                }
+            if !state.line.isEmpty {
+                original.padding(.bottom, 9).readingBlock()
             }
-            if !state.readingReady { Spacer(minLength: 0) }
+            if state.readingReady {
+                VStack(alignment: .leading, spacing: 9) { studyHeader }
+                    .padding(.bottom, 6).readingBlock()
+                if let card = state.card, !card.topics.isEmpty {
+                    detail(card)
+                } else if state.card == nil && !state.answer.isEmpty {
+                    ScrollView {
+                        explanation.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 6).readingBlock()
+                    }
+                } else { Spacer(minLength: 0) }
+            } else { Spacer(minLength: 0) }
             readingFooter.padding(.top, state.readingReady ? 10 : 0).readingBlock()
         }
         .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -274,7 +435,7 @@ struct StudyView: View {
             if !state.busy || state.readingReady {
                 HStack(spacing: 8) {
                     if state.canRestoreSentence {
-                        Button("返回整句") { state.restoreSentence() }
+                        backButton
                     }
                     if !state.busy && (state.needsRetry || state.answer.isEmpty) && !state.line.isEmpty {
                         Button("重试") { state.retryStudy() }
@@ -318,7 +479,7 @@ struct StudyView: View {
         let notes: String
         if let card = state.card, let topic = state.displayedTopic {
             let sections = card.sections.flatMap { [$0.title] + $0.rows }
-            notes = ([card.translation, topic.label, topic.meaning] + sections)
+            notes = ([state.lookupParent?.card?.translation ?? card.translation, topic.label, topic.meaning] + sections)
                 .filter { !$0.isEmpty }.joined(separator: "\n")
         } else { notes = state.answer }
         NSPasteboard.general.setString(state.line + "\n\n" + notes, forType: .string)
@@ -386,10 +547,23 @@ struct StudyView: View {
                             }
                         }.buttonStyle(.plain).foregroundStyle(accent).disabled(state.busy)
                     }
-                    TextField("粘贴英文台词，或在视频窗口按 \(state.shortcut(.read).label)", text: $state.line, axis: .vertical)
-                        .font(.system(size: 18, weight: .medium, design: .serif)).lineLimit(2...6)
-                        .textFieldStyle(.plain).padding(14).background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
-                        .disabled(state.busy)
+                    Group {
+                        if showEditor || (!state.busy && !state.wordMode && state.answer.isEmpty) {
+                            TextField("粘贴英文台词，或在视频窗口按 \(state.shortcut(.read).label)", text: $state.line, axis: .vertical)
+                                .font(.system(size: 18, weight: .medium, design: .serif)).lineLimit(2...6)
+                                .textFieldStyle(.plain).disabled(state.busy).focused($editingLine)
+                                .onChange(of: editingLine) { _, editing in if !editing { showEditor = false } }
+                        } else {
+                            HStack(alignment: .top) {
+                                original
+                                Button {
+                                    showEditor = true
+                                    DispatchQueue.main.async { editingLine = true }
+                                } label: { Image(systemName: "pencil") }
+                                .buttonStyle(.plain).help("编辑台词").accessibilityLabel("编辑台词").disabled(state.busy)
+                            }
+                        }
+                    }.padding(14).background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
                     if state.selected != nil && !state.preceding.isEmpty {
                         HStack {
                             Button { reviewing = true } label: { Label("回看前文", systemImage: "clock.arrow.circlepath") }
@@ -401,12 +575,15 @@ struct StudyView: View {
                         }.controlSize(.small)
                     }
                     if let activity = state.activity {
-                        StudyProgress(label: activity, waiting: state.answer.isEmpty, cancel: state.cancel)
+                        HStack {
+                            if state.canRestoreSentence { backButton }
+                            StudyProgress(label: activity, waiting: state.answer.isEmpty, cancel: state.cancel)
+                        }
                     } else {
                         HStack {
                             if state.needsRetry && !state.line.isEmpty { Button("重试") { state.retryStudy() } }
                             if state.canRestoreSentence {
-                                Button("返回整句") { state.restoreSentence() }
+                                backButton
                             } else if state.answer.isEmpty || state.wordMode {
                                 Button("精读整句") { state.submit() }
                                     .buttonStyle(.borderedProminent).tint(accent)
@@ -425,7 +602,8 @@ struct StudyView: View {
                     if !state.notice.isEmpty { Text(state.notice).foregroundStyle(.orange).textSelection(.enabled) }
                     if state.accessDenied { ScreenPermissionControls(state: state) }
                     if !state.busy { Divider() }
-                    if state.answer.isEmpty && !state.busy {
+                    studyHeader
+                    if state.answer.isEmpty && !state.busy && !state.wordMode {
                         Text("看视频时").font(.headline)
                         ForEach(VideoAction.allCases, id: \.self) { action in
                             ShortcutRow(state: state, action: action)
@@ -433,7 +611,6 @@ struct StudyView: View {
                         Text("点字幕可精读。「AI 提取」会将字幕发送给所选模型，消耗模型额度，可在跟看窗口关闭。")
                             .font(.callout).foregroundStyle(.secondary).lineSpacing(3)
                     } else if let card = state.card {
-                        overview(card)
                         detail(card)
                     } else if !state.answer.isEmpty {
                         explanation
