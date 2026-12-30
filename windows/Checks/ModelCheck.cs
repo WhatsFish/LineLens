@@ -250,7 +250,10 @@ internal static class ModelCheck
         Require(count == 1, "Cancelled wait resent");
         await Tutor.ExplainAsync(Local(mock, true, key: mock.Key), "Test.", default).WaitAsync(TimeSpan.FromSeconds(2));
         Require(!resumed.IsCompleted && count == 2, "Another account blocked or shared cooldown lost");
-        Require(await resumed == "恢复" && timer.Elapsed.TotalSeconds >= 53 && count == 3, "Retry-After not honored");
+        var result = await resumed;
+        Require(result == "恢复", "Retry returned unexpected content");
+        Require(timer.Elapsed.TotalSeconds >= 53, $"Retry-After resumed early at {timer.Elapsed.TotalMilliseconds:F3} ms");
+        Require(count == 3, $"Expected three requests across two accounts, got {count}");
         Console.WriteLine($"PASS 401/402/quota/daily x1, transient 429 foreground x2 / background x4; shared 53s recovery {timer.ElapsedMilliseconds} ms, cancelled waiter x0, independent account x1");
     }
 }

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Net.Http;
 using System.Security.Cryptography;
@@ -73,11 +74,15 @@ internal sealed class KimiWindow
 
 internal static class StudyScheduler
 {
+    // Use one high-resolution monotonic clock for deadlines and rolling windows.
+    private static readonly Stopwatch Clock = Stopwatch.StartNew();
+
     private sealed class Account
     {
         public int Users, Foreground;
         public bool Sending;
-        public long ResumeAt, KeepUntil;
+        public double ResumeAt;
+        public long KeepUntil;
         public KimiWindow Window { get; } = new();
         public TaskCompletionSource Changed { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -99,7 +104,7 @@ internal static class StudyScheduler
         Account account;
         lock (Accounts)
         {
-            long now = Environment.TickCount64;
+            long now = Clock.ElapsedMilliseconds;
             foreach (var (id, state) in Accounts)
                 if (state.Users == 0 && state.KeepUntil <= now && state.ResumeAt <= now) Accounts.Remove(id);
             if (!Accounts.TryGetValue(key, out account!)) Accounts.Add(key, account = new());
@@ -113,7 +118,7 @@ internal static class StudyScheduler
             if (!settings.IsKimi) return;
             lock (Accounts)
             {
-                long now = Environment.TickCount64;
+                long now = Clock.ElapsedMilliseconds;
                 account.Window.RecordStart(now);
                 account.KeepUntil = Math.Max(account.KeepUntil, now + 60_000);
             }
@@ -121,7 +126,7 @@ internal static class StudyScheduler
         try
         {
             int[] backoff = background ? [3, 9, 27] : [2];
-            long retryAt = 0;
+            double retryAt = 0;
             int retries = 0;
             while (true)
             {
@@ -130,16 +135,16 @@ internal static class StudyScheduler
                 long wait;
                 lock (Accounts)
                 {
-                    long now = Environment.TickCount64;
-                    long deadline = Math.Max(account.ResumeAt, retryAt);
+                    double now = Clock.Elapsed.TotalMilliseconds;
+                    double deadline = Math.Max(account.ResumeAt, retryAt);
                     if (background && account.Foreground > 0 || settings.IsKimi && account.Sending)
                         queued = account.Changed.Task;
                     else if (deadline <= now && settings.IsKimi)
                     {
-                        deadline = account.Window.NextStart(now, background);
+                        deadline = account.Window.NextStart((long)now, background);
                         if (deadline <= now) account.Sending = true;
                     }
-                    wait = deadline - now;
+                    wait = (long)Math.Ceiling(deadline - now);
                 }
                 if (queued != null)
                 {
@@ -166,15 +171,15 @@ internal static class StudyScheduler
                     if (seconds > 86400) throw;
                     lock (Accounts)
                     {
-                        long now = Environment.TickCount64;
+                        long now = Clock.ElapsedMilliseconds;
                         if (settings.IsKimi)
                         {
                             account.Window.Throttle(now);
                             account.KeepUntil = now + 300_000;
                         }
-                        retryAt = now + (long)Math.Ceiling(seconds * 1000);
+                        retryAt = Clock.Elapsed.TotalMilliseconds + seconds * 1000;
                         // A background fallback must not impose its full backoff on a manual lookup.
-                        long shared = limit.RetryAfter == null ? Math.Min(retryAt, now + 2000) : retryAt;
+                        double shared = limit.RetryAfter == null ? Math.Min(retryAt, now + 2000) : retryAt;
                         account.ResumeAt = Math.Max(account.ResumeAt, shared);
                     }
                     if (retries++ >= backoff.Length) throw;
