@@ -61,6 +61,7 @@
         </Style>
     </Window.Resources>
     <Grid>
+    <Grid x:Name="Home">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
@@ -231,6 +232,7 @@
         <Border x:Name="ReadingFooter" Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Divider}" Padding="15,13">
             <DockPanel>
                 <Button Content="返回视频   Esc" Click="Dismiss" AutomationProperties.AcceleratorKey="Esc"/>
+                <Button x:Name="TourButton" Content="入门体验" Style="{StaticResource Link}" Margin="10,0,0,0" Click="OpenTour"/>
                 <Button x:Name="CopyNotes" DockPanel.Dock="Right" Content="复制笔记" Click="Copy"
                         Visibility="Collapsed" IsEnabled="False"
                         ToolTip="复制原句、译文和当前卡片的全部分区"/>
@@ -238,5 +240,8 @@
                            FontSize="13" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
             </DockPanel>
         </Border>
+    </Grid>
+    <ContentControl x:Name="TourHost" Visibility="Collapsed" Focusable="False"
+                    HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
     </Grid>
 </Window>

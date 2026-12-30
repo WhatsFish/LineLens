@@ -91,7 +91,7 @@ public partial class SettingsPage
         try
         {
             Models = Checkable(row.Profile) ? catalogs.GetValueOrDefault(row.Profile.ServiceId) ?? [] : [];
-            Commit(connections with { Selected = row.Profile.ConnectionId });
+            Commit(connections with { Selected = row.Profile.ConnectionId, LocalOnly = false });
         }
         catch (StudyException ex) { ListError.Text = ex.Message; }
     }

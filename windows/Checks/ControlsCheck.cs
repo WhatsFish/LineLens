@@ -104,12 +104,12 @@ internal static class ControlsCheck
             registered[VideoChord.Follow]();
             await Caption("The discovered service has no permission.");
             Require(!main.Follow.Learning.Used && mock.Batches.IsEmpty, "Hotkey treated discovery as authorization");
-            LearningUiCheck.Toggle(main.FollowPanel!.OptIn);
+            Require(!main.FollowPanel!.OptIn.IsEnabled, "Unapproved header control was enabled");
             Require(!main.Follow.Learning.Enabled && main.FollowPanel.OptIn.IsChecked == false &&
                 main.Follow.Extraction.Enabled && mock.Batches.IsEmpty, "Header bypassed permission");
             await Stop();
             var local = OpenPicker();
-            Require(local.IsChecked && local.Header.ToString()!.Contains("未授权"), "Picker misrepresented permission");
+            Require(!local.IsEnabled && !local.IsChecked && local.Header.ToString()!.Contains("未授权"), "Picker misrepresented permission");
             Pick();
             await Caption("Keep this one on the device.");
             await Stop();

@@ -51,7 +51,7 @@ public partial class FollowWindow
         bool finalBatch = !session.Live && learning.Enabled;
         bool partial = !session.Live && learning.DiscardedCount > 0 && reviewCount > 0;
         OptIn.IsChecked = learning.Enabled;
-        OptIn.IsEnabled = !learning.Paused || learning.Enabled;
+        OptIn.IsEnabled = learning.Enabled || (!learning.Paused && settings()?.AllowText == true);
         Retry.Visibility = learning.Error != null && !learning.Paused ? Visibility.Visible : Visibility.Collapsed;
         Stop.Visibility = finalBatch ? Visibility.Collapsed : Visibility.Visible;
         CancelBatch.Visibility = finalBatch ? Visibility.Visible : Visibility.Collapsed;

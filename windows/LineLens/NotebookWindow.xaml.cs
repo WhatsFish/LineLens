@@ -38,6 +38,13 @@ public partial class NotebookWindow : Window
 
     private void ShowMemo(object sender, RoutedEventArgs e) => new MaiMemoWindow(sync) { Owner = this }.ShowDialog();
 
+    private async void RecoverSync(object sender, RoutedEventArgs e)
+    {
+        if (sync.Busy) return;
+        if (sync.Expired) ShowMemo(sender, e);
+        else await sync.SyncAsync(false);
+    }
+
     private void ReturnToStudy(object sender, RoutedEventArgs e)
     {
         Hide();
@@ -46,7 +53,11 @@ public partial class NotebookWindow : Window
 
     private void RefreshSync()
     {
-        Memo.Content = sync.Connected ? "墨墨背单词" : "连接墨墨";
+        bool canRecover = sync.Connected || sync.ReadFailed || sync.Expired;
+        Memo.Content = canRecover ? "墨墨背单词" : "连接墨墨";
+        Recover.Visibility = canRecover ? Visibility.Visible : Visibility.Collapsed;
+        Recover.Content = sync.Expired ? "更新令牌" : "立即同步";
+        Recover.IsEnabled = !sync.Busy;
         Feedback.Text = sync.Busy ? "正在同步墨墨…" : sync.Message;
         Items.Items.Refresh();
         if (Items.SelectedItem is NotebookEntry item) ShowMeta(item);

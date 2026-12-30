@@ -8,8 +8,10 @@
 
 ZIP 自带 .NET 10 和 OCR 模型。内置识别需要 Microsoft Visual C++ x64 14.44 或更高版本。缺少时请[从微软下载并安装运行库](https://aka.ms/vs/17/release/vc_redist.x64.exe)。停止跟看后，也可在「本地取句」勾选「使用系统 OCR（本次运行）」，精读和跟看一起切换。取消勾选或重启恢复内置识别。
 
+**源码版入门（0.8.5 之后）**：首次启动或从主页底部「入门体验」选择「先体验一句台词」「连接 AI 模型」或「仅本地跟看」。离线例句无需配置，点 *call* 可跳过等待，按 Esc 返回；示例收藏只在当前体验中保留。仅本地跟看会取消当前模型选择，保留已有连接，重启后仍然有效。可从设置重新选择服务。
+
 1. **只试本机识别**：点「本地取句」→「打开示例」，再点「本地取句」→「识别字幕」，应读出 **We decided to call it a day.**。也可用「本地取句」→「选择视频窗口」选定播放器或浏览器。即使已配置模型，「识别字幕」也不会发送文字。
-2. **启用精读**：首次启动会在后台查找本机 Magpie。点模型名、「连接模型」或页头「设置」即可配置服务。选择或手填模型后，核对接收方并[授权发送文字](#模型与隐私)。首次点「验证并保存」会发送固定英文例句。粘贴或修正英文台词，也可点「试一句」填入示例；点「精读整句」才会提交。
+2. **启用精读**：点模型名、「连接模型」或页头「设置」即可配置服务。选择或手填模型后，核对接收方并[授权发送文字](#模型与隐私)。首次点「验证并保存」会发送固定英文例句。粘贴或修正英文台词，也可点「试一句」填入示例；点「精读整句」才会提交。
 3. **从视频取句**：让视频窗口位于前台，暂停在英文字幕处，按主页「看视频时」显示的精读键（默认 **Alt+1**）。模型就绪后，热键会自动发送本次识别出的原句；**正在跟看同一窗口时，会使用拼合后的当前句和最多 8 句前文**。没有可用设置时只识别。热键不会捕获 LineLens 自己的窗口，内置示例请用第 1 步。
 4. **切换重点**：先看译文，再选词汇、短语、搭配或句式。最多四项，只有一项时直接显示讲解。首次只详解第一项，其他重点点开再加载。例如「试一句」里的 *lukewarm* 是温度，*a few ounces of* 是数量，*I am asking you to* 是请求。实际重点随模型和上下文而变化。
 5. **点词与指定查词**：精读后，在原句或短语、搭配、句式标题中点单词，或用 Tab 聚焦该行、左右键选词、Enter 确认。按原句位置区分重复的词，也能查 *of* 等虚词。拖选文字只用于复制。主页「指定查词」和浮窗「…」→「指定查词」仍按首次出现去重、略过常见虚词。打开菜单不发送。首次查词会发送原句、词位、相关表达和已有前文。点「返回短语」等恢复原卡和分页，不重复发送；点原句右侧的笔可重新编辑。
@@ -40,6 +42,8 @@ Windows 的 JSON 备份会保留重复单词的位置。Mac 0.7.5 及未区分�
 
 个人令牌用 Windows DPAPI 加密，存放在 `%LOCALAPPDATA%\LineLens\maimemo.dat`，不写入备份。过期后需重新连接；本地功能继续可用。断开会清除本机令牌与同步标记，不删除收藏。
 
+**源码版恢复**：Windows 无法读取凭据时，点单词本底部「立即同步」重新读取并补同步。授权失效后暂停自动请求，点「更新令牌」验证同一账号的新令牌，保留自动同步偏好和已确认记录。更换账号请先断开。右侧「墨墨背单词」仍可进入设置。
+
 ## 就绪条与系统托盘
 
 只设置两个动作：**Alt+1** 精读、**Alt+2** 开始或停止跟看。任一默认键被占用时，整组尝试 **Ctrl+1**、**Ctrl+2**，以主页和就绪条实际显示为准。两组都不可用时点「不可用 · 改键」，也可手动选窗。已有自定义键继续沿用。在「设置 → 视频快捷键」选修饰键和字母或数字，点「应用」立即保存；改键冲突时保留旧键。
@@ -62,7 +66,7 @@ Windows 的 JSON 备份会保留重复单词的位置。Mac 0.7.5 及未区分�
 
 ## AI 学习提取与学习小结
 
-**未保存过选择时，AI 提取默认开启。** 选窗菜单和跟看页头共用一个偏好，手动开关后，下一轮、重启、快捷键和就绪条都会沿用。只想本地识别时，在选窗菜单中取消勾选，再选择视频窗口。
+**未保存过选择时，AI 提取偏好默认开启。** 源码版在连接模型并授权前禁用选窗菜单和跟看页头的提取开关，不改变原偏好。两处共用一个偏好，手动开关后，下一轮、重启、快捷键和就绪条都会沿用。只想本地识别时，在选窗菜单中取消勾选，再选择视频窗口。
 
 主动开始跟看时模型已就绪（含发送文字授权），才会按偏好把本轮的当前句、新句和修正交给所选服务。中途开启从当前句开始，不补发历史。关闭开关立即停止提取，本地跟看继续。没有模型时本轮只做本地识别。后台发现模型或保存设置不会中途开始或恢复提取，需要手动开启或重新开始跟看。
 
@@ -90,7 +94,7 @@ Windows 的 JSON 备份会保留重复单词的位置。Mac 0.7.5 及未区分�
 
 **此次源码改动，不在上述分发包中**：首次勾选后点「验证并保存」，只用固定例句 `I like lukewarm coffee.` 检查译文、对应原句的重点和讲解。点「测试精读」只测试不保存，通过后同一草稿直接保存。未授权时可保存配置但不发例句，下次首次启用仍须验证。已有配置可直接保存，后台发现和保存都不会发送你的台词。测试、精读、补问、切换、查词、学习提取及重试可能按服务商规则计费。取消操作不能撤回已经发出的请求。
 
-**Magpie**：没有保存配置时，启动仅匿名请求 `http://127.0.0.1:3425/v1/models`，不使用代理、其他工具的凭据或重定向。优先选 `copilot/gpt-4.1`，若未列出则从返回列表中排除常见非文本模型，优先其他 `copilot/gpt-` 模型。自动选择只在本次运行有效，不覆盖已保存的选择。离线时仍可识别。需要鉴权时，在「模型设置」选择 Magpie、输入 API Key 并刷新；也可以手填模型。Magpie 只允许回环地址，默认使用流式 Responses，兼容 JSON 回答，也可选 Chat Completions。
+**Magpie**：0.8.5 未保存配置时启动探测，源码版改为进入设置时探测。匿名请求 `http://127.0.0.1:3425/v1/models`，不使用代理、其他工具的凭据或重定向。优先选 `copilot/gpt-4.1`，若未列出则从返回列表中排除常见非文本模型，优先其他 `copilot/gpt-` 模型。自动选择只在本次运行有效，不覆盖已保存的选择。离线时仍可识别。需要鉴权时，在「模型设置」选择 Magpie、输入 API Key 并刷新；也可以手填模型。Magpie 只允许回环地址，默认使用流式 Responses，兼容 JSON 回答，也可选 Chat Completions。
 
 [共享预设](../shared/models.json)（Beta）：OpenAI 用 Responses；DeepSeek、通义千问（百炼北京）、Kimi（国内）、小米 MiMo、Ollama 和 LM Studio 用 Chat Completions。Magpie 和自定义服务可切换协议；填基础地址（例如 `http://127.0.0.1:8080/v1`），不要附带 `/responses` 或 `/chat/completions`。仅本机地址允许 HTTP；远程地址须用 HTTPS。兼容服务若不需要鉴权，密钥可留空。手动刷新列表使用当前地址和输入的密钥，不发送台词。服务没有列表接口时直接手填模型 ID。请求不跟随重定向。
 
@@ -153,6 +157,7 @@ dotnet build .\windows\Checks -c Release
 dotnet run --project .\windows\Checks -c Release --no-build
 dotnet run --project .\windows\Checks -c Release --no-build -- --models
 dotnet run --project .\windows\Checks -c Release --no-build -- --models-ui
+dotnet run --project .\windows\Checks -c Release --no-build -- --tour-ui
 dotnet run --project .\windows\Checks -c Release --no-build -- --ocr
 dotnet run --project .\windows\Checks -c Release --no-build -- --live
 dotnet run --project .\windows\Checks -c Release --no-build -- --video
@@ -183,6 +188,8 @@ dotnet run --project .\windows\Checks -c Release --no-build -- --browser edge
 `--controls-ui` exercises the WPF picker, header, standby bar, keyboard labels, manual buttons and preference persistence across restarts using synthetic captions, temporary stores and loopback services. No global keys are registered. `--learning-ui-local` runs the controlled WPF learning cases without the interactive capture/tray phase. `--learning` also tests eleven ungrounded replies followed by a valid caption: no stalled queue, replay or fabricated highlights. Authentication, throttling, server and malformed-response failures must remain retryable.
 
 `--cards` sends nine synthetic requests per loopback protocol (Chat and streaming Responses) for the basic workflow, then checks bounded repair, cancellation and complete first answers separately. `StudyCard` parses complete lines; `StudyTopic` keeps original spans even when displaying a reusable label. `StudySession` holds one sentence snapshot, independent of live `LearningSession` extraction.
+
+`--tour-ui` checks the embedded lesson, interrupted and reduced-motion playback, all words, isolated bookmarks, local-only restart and the notebook footer with locked DPAPI storage and a mock 401. Pass an existing empty directory to save WPF client renders (including simulated 150% DPI).
 
 `--notebook` uses temporary Windows SQLite databases and a v1 interchange fixture. `--notebook-ui` checks streamed stars, local editing, Markdown and cached card layout. `--maimemo` injects an HTTP handler; no account, real token or plan is used. `--watch-ui` injects a shortcut registrar and an owned video window to check conflicts, restart, standby, follow and Escape without global registration. Both UI modes accept an empty screenshot directory. `--home-ready` times a fresh test process through its first sample action after rendering, without model discovery or global shortcuts.
 

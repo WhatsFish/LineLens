@@ -34,7 +34,8 @@ public partial class MainWindow
                 RestoreWindow();
                 notebookWindow?.Hide();
                 returnToNotebook = false;
-                if (Configuring)
+                if (Tour != null) CloseTour();
+                else if (Configuring)
                 {
                     BackFromSettings(this, new RoutedEventArgs());
                     return;
@@ -47,10 +48,11 @@ public partial class MainWindow
             Standby.Closed += (_, _) => { Standby = null; standbyHidden = true; };
         }
         bool ready = StudyKey.Visibility == Visibility.Visible && FollowKey.Visibility == Visibility.Visible;
-        Standby.HomeLabel.Text = Configuring ? "设置" : ready ? "就绪" : "改键";
+        Standby.HomeLabel.Text = Tour != null ? "入门" : Configuring ? "设置" : ready ? "就绪" : "改键";
         Standby.Study.IsEnabled = Standby.Follow.IsEnabled = !Configuring;
         Standby.Indicator.Fill = (Brush)Standby.FindResource(ready ? "Mint" : "Amber");
-        Standby.Home.ToolTip = returnToNotebook ? "恢复单词本" : Configuring ? "恢复设置" : ready ? "恢复 LineLens" : "返回主页更改视频快捷键";
+        Standby.Home.ToolTip = returnToNotebook ? "恢复单词本" : Tour != null ? "恢复入门体验" :
+            Configuring ? "恢复设置" : ready ? "恢复 LineLens" : "返回主页更改视频快捷键";
         Standby.Study.Content = StudyKey.Visibility == Visibility.Visible ? $"精读  {ShortcutLabel.Text}" : "精读";
         Standby.Follow.Content = FollowKey.Visibility == Visibility.Visible ? $"跟看  {FollowHint.Text}" : "跟看";
         Standby.Show();

@@ -242,10 +242,12 @@ internal static class ModelSettingsCheck
             store.Save(null);
             var main = new MainWindow(store, null, dataFolder: folder) { ShowActivated = false, ShowInTaskbar = false, Opacity = 0 };
             var late = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            main.StartOnboarding();
             main.Show();
             try
             {
                 await main.Book.InitializeAsync();
+                Require(main.Tour?.TrySample.IsVisible == true, "Missing first-run model entry");
                 await Configure(main, a);
                 Require(a.Validations == 1 && main.Result.Text == Tutor.Sample && main.Answer.Translation.Text == "我喜欢温咖啡。",
                     "First validation did not yield one reusable lesson");

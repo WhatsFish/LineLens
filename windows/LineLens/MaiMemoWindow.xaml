@@ -11,6 +11,7 @@
             </DockPanel>
             <PasswordBox x:Name="Secret" Padding="8,6" Margin="0,6,0,8" AutomationProperties.Name="个人令牌"/>
             <TextBlock Text="令牌由当前 Windows 用户加密保护。请在墨墨 App 开启自动同步。" TextWrapping="Wrap" Foreground="#506D6B"/>
+            <TextBlock x:Name="Replacement" Text="请使用同一账号的新令牌。更换账号请先断开连接。" TextWrapping="Wrap" Margin="0,6,0,0"/>
         </StackPanel>
         <CheckBox x:Name="Automatic" Content="自动同步已有和新收藏到墨墨学习计划" Click="ChangeAutomatic" Margin="0,14,0,8"/>
         <TextBlock Text="仅同步词汇、短语和搭配的表达。句式、原句和笔记留在本机。取消收藏不影响墨墨学习计划。"
@@ -18,12 +19,12 @@
         <TextBlock x:Name="Status" TextWrapping="Wrap" Margin="0,12" Foreground="#165F5B" AutomationProperties.LiveSetting="Polite"/>
         <DockPanel>
             <Button DockPanel.Dock="Right" Content="完成" IsCancel="True" Padding="9,5"/>
+            <Button x:Name="DisconnectAccount" DockPanel.Dock="Right" Content="断开连接" Click="Disconnect" Padding="9,5" Margin="0,0,6,0"/>
             <Button x:Name="Connect" Content="验证并连接" Click="ConnectAccount" Padding="10,5" HorizontalAlignment="Left"
                     Background="#176B60" Foreground="White"/>
             <StackPanel x:Name="Commands" Orientation="Horizontal">
                 <Button x:Name="Check" Content="核对学习计划" Click="CheckPlan" Padding="9,5"/>
                 <Button x:Name="Sync" Content="立即同步" Click="SyncPlan" Padding="9,5" Margin="6,0"/>
-                <Button Content="断开连接" Click="Disconnect" Padding="9,5"/>
             </StackPanel>
         </DockPanel>
     </StackPanel>

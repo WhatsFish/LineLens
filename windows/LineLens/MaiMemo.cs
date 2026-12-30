@@ -77,7 +77,7 @@ internal sealed class MaiMemoApi(HttpClient client, string token)
 
 internal sealed class MaiMemoSync : IDisposable
 {
-    private sealed record Credential(string Token, bool Automatic);
+    private sealed record Credential(string Token, bool Automatic, bool Expired = false);
     private readonly Notebook book;
     private readonly HttpClient client;
     private readonly string? file;
@@ -89,8 +89,11 @@ internal sealed class MaiMemoSync : IDisposable
     private bool partial;
     private int backoff = 60;
     private DateTimeOffset nextBatch;
-    public bool Connected => credential != null;
-    public bool Automatic => credential?.Automatic == true;
+    public bool ReadFailed { get; private set; }
+    public bool Expired => credential?.Expired == true;
+    public bool Connected => credential is { Expired: false };
+    public bool Automatic => Connected && PreferAutomatic;
+    public bool PreferAutomatic => credential?.Automatic == true;
     public bool Busy { get; private set; }
     public string Message { get; private set; } = "";
     public event Action? Changed;
@@ -102,26 +105,36 @@ internal sealed class MaiMemoSync : IDisposable
         file = folder == null ? null : Path.Combine(folder, "maimemo.dat");
         client = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
             { Timeout = TimeSpan.FromSeconds(18), MaxResponseContentBufferSize = 2 * 1024 * 1024 };
-        if (file != null && File.Exists(file))
-        {
-            try
-            {
-                var data = ProtectedData.Unprotect(File.ReadAllBytes(file), null, DataProtectionScope.CurrentUser);
-                try
-                {
-                    credential = JsonSerializer.Deserialize<Credential>(data);
-                    if (string.IsNullOrWhiteSpace(credential?.Token)) throw new JsonException();
-                }
-                finally { CryptographicOperations.ZeroMemory(data); }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or JsonException)
-            {
-                credential = null;
-                Message = "无法读取墨墨令牌，请重新连接。";
-            }
-        }
+        ReadCredential();
         book.Changed += OnNotebookChanged;
         OnNotebookChanged();
+    }
+
+    private void ReadCredential()
+    {
+        ReadFailed = false;
+        if (file == null) return;
+        try
+        {
+            var data = ProtectedData.Unprotect(File.ReadAllBytes(file), null, DataProtectionScope.CurrentUser);
+            try
+            {
+                credential = JsonSerializer.Deserialize<Credential>(data) ?? throw new JsonException();
+                if (Expired) Message = new MaiMemoExpired().Message;
+                else if (string.IsNullOrWhiteSpace(credential.Token)) throw new JsonException();
+            }
+            finally { CryptographicOperations.ZeroMemory(data); }
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            credential = null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or JsonException)
+        {
+            credential = null;
+            ReadFailed = true;
+            Message = "Windows 无法读取墨墨凭据。请重试或重新连接。";
+        }
     }
 
     private void Store(Credential? value)
@@ -143,6 +156,7 @@ internal sealed class MaiMemoSync : IDisposable
             }
         }
         credential = value;
+        ReadFailed = false;
     }
 
     public string Status(NotebookEntry item) => !Connected || !item.Eligible ? "" :
@@ -173,9 +187,10 @@ internal sealed class MaiMemoSync : IDisposable
     {
         string token = raw.Trim();
         if (token.Length == 0 || token.Any(c => c is < '!' or > '~')) throw new StudyException("请粘贴有效的墨墨个人令牌。");
-        await new MaiMemoApi(client, token).Verify(ct);
+        try { await new MaiMemoApi(client, token).Verify(ct); }
+        catch (MaiMemoExpired ex) { throw new StudyException(ex.Message); }
         ct.ThrowIfCancellationRequested();
-        await book.ReconcileAsync(book.Imported, []);
+        if (!Expired && !Connected) await book.ReconcileAsync(book.Imported, []);
         ct.ThrowIfCancellationRequested();
         Store(new(token, automatic));
         unmatched.Clear();
@@ -188,7 +203,7 @@ internal sealed class MaiMemoSync : IDisposable
         if (!value) active?.Cancel();
         return RunAsync(_ =>
         {
-            if (credential != null) Store(credential with { Automatic = value });
+            if (credential is { Expired: false }) Store(credential with { Automatic = value });
             rerun = value;
             Message = value ? "已启用自动同步。" : "已关闭自动同步。";
             return Task.CompletedTask;
@@ -200,9 +215,10 @@ internal sealed class MaiMemoSync : IDisposable
         active?.Cancel();
         return RunAsync(async _ =>
         {
-            credential = null;
-            unmatched.Clear();
             Store(null);
+            unmatched.Clear();
+            nextBatch = default;
+            backoff = 60;
             await book.ReconcileAsync(book.Imported, []);
             Message = "已断开墨墨连接，本地收藏不变。";
         });
@@ -210,13 +226,15 @@ internal sealed class MaiMemoSync : IDisposable
 
     public Task SyncAsync(bool checkOnly) => RunAsync(async ct =>
     {
+        if (ReadFailed) ReadCredential();
+        if (ReadFailed || Expired) return;
         unmatched.Clear();
         await Sync(checkOnly, ct);
     }, checkOnly: checkOnly);
 
     private async Task Sync(bool checkOnly, CancellationToken ct)
     {
-        if (credential == null) throw new StudyException("请先连接墨墨。");
+        if (credential == null || Expired) throw new StudyException("请先连接墨墨。");
         Busy = true;
         Changed?.Invoke();
         var api = new MaiMemoApi(client, credential.Token);
@@ -267,12 +285,14 @@ internal sealed class MaiMemoSync : IDisposable
             if (partial && !checkOnly && Automatic) retry = 1800;
         }
         catch (OperationCanceledException) when (owner.IsCancellationRequested) { }
-        catch (MaiMemoExpired ex) when (active == owner)
+        catch (MaiMemoExpired ex)
         {
-            credential = null;
+            if (active != owner) return;
+            credential = new("", PreferAutomatic, Expired: true);
             Message = ex.Message;
-            try { Store(null); }
-            catch (Exception io) when (io is IOException or UnauthorizedAccessException) { Message += " 未能清除旧令牌。"; }
+            try { Store(credential); }
+            catch (Exception io) when (io is IOException or UnauthorizedAccessException or CryptographicException)
+            { Message += " 未能保存失效状态，请检查本地权限。"; }
         }
         catch (Exception ex) when (ex is StudyException or HttpRequestException or OperationCanceledException or JsonException
             or IOException or UnauthorizedAccessException or CryptographicException)

@@ -377,7 +377,8 @@ internal static class StudyCheck
 
     private static async Task SaveModel(MainWindow main, Action<SettingsPage> configure)
     {
-        Click(main.Settings);
+        if (main.Tour is { } tour) Click(tour.ConnectModel);
+        else Click(main.Settings);
         var page = main.Preferences!;
         if (page.Rows.Items.Count > 0) Click(ConnectionButton(page, 0, true));
         configure(page);

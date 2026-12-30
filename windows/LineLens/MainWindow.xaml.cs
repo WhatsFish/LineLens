@@ -30,7 +30,8 @@ public partial class MainWindow : Window
     private string[] models = [];
     internal SettingsPage? Preferences => SettingsHost.Content as SettingsPage;
     internal System.Net.Http.HttpClient? SettingsTransport { get; init; }
-    private bool Configuring => Preferences != null;
+    internal FirstRun? Tour => TourHost.Content as FirstRun;
+    private bool Configuring => Preferences != null || Tour != null;
     private UIElement? settingsOrigin;
     private double readingOffset;
     private bool quitting;
@@ -47,9 +48,10 @@ public partial class MainWindow : Window
     private NotebookWindow? notebookWindow;
     private bool returnToNotebook;
 
-    public MainWindow() : this(SettingsStore.ForUser(), VideoWindow.Foreground, ModelSettings.MagpieAddress,
+    public MainWindow() : this(SettingsStore.ForUser(), VideoWindow.Foreground,
         dataFolder: UserFolder)
     {
+        StartOnboarding();
         EnableTray();
         EnableUpdates(AppUpdates.Create(UserFolder));
     }
@@ -203,6 +205,7 @@ public partial class MainWindow : Window
         Resources["ButtonSurface"] = dark ? new SolidColorBrush(Color.FromRgb(59, 65, 75)) : new SolidColorBrush(Color.FromRgb(239, 239, 239));
         Resources["Warning"] = dark ? Brushes.LightSalmon : Brushes.Firebrick;
         Answer.DarkTheme = dark;
+        if (Tour != null) Tour.Card.DarkTheme = dark;
         Preferences?.ApplyTheme(dark);
         ApplyCaption();
     }
@@ -307,6 +310,7 @@ public partial class MainWindow : Window
             LeaveSettings(false);
         }
         standbyHidden = true;
+        if (Tour != null) CloseTour();
         Standby?.Hide();
         CloseReading();
         notebookWindow?.Close();
@@ -362,6 +366,11 @@ public partial class MainWindow : Window
 
     internal bool HandleShortcut(Key key, ModifierKeys modifiers)
     {
+        if (Tour is { } tour && key == Key.Escape)
+        {
+            tour.Back();
+            return true;
+        }
         if (Configuring) return false;
         if (key == Key.Escape)
         {
@@ -394,6 +403,50 @@ public partial class MainWindow : Window
         WindowState = WindowState.Minimized;
         UpdateStandby();
         selected?.Activate();
+    }
+
+    internal void StartOnboarding()
+    {
+        if (!store.Exists) OpenTour(this, new());
+    }
+
+    private void OpenTour(object sender, RoutedEventArgs e)
+    {
+        var tour = new FirstRun();
+        tour.Card.DarkTheme = Answer.DarkTheme;
+        tour.Exit += CloseTour;
+        tour.Connect += () =>
+        {
+            CloseTour();
+            Configure(TourButton, new());
+        };
+        tour.Local += () =>
+        {
+            try { store.Write(store.Read() with { Selected = null, LocalOnly = true }); }
+            catch (StudyException ex) { tour.Error.Text = ex.Message; return; }
+            discovery?.Cancel();
+            CancelOperation();
+            settings = null;
+            models = [];
+            Follow.Learning.Disable();
+            ClearContext();
+            UpdateModel();
+            CloseTour();
+            Notice("仅本地跟看。连接模型并授权后才能启用 AI 提取。");
+            if (!Follow.Live) ShowFollowPicker();
+        };
+        Home.Visibility = Visibility.Collapsed;
+        TourHost.Content = tour;
+        TourHost.Visibility = Visibility.Visible;
+    }
+
+    private void CloseTour()
+    {
+        Tour?.Stop();
+        TourHost.Content = null;
+        TourHost.Visibility = Visibility.Collapsed;
+        Home.Visibility = Visibility.Visible;
+        TourButton.Focus();
     }
 
     private void Configure(object sender, RoutedEventArgs e)
@@ -451,7 +504,9 @@ public partial class MainWindow : Window
         if (settingsOrigin?.IsVisible == true) settingsOrigin.Focus();
         else Settings.Focus();
         if (!saved) Page.ScrollToVerticalOffset(readingOffset);
+        bool senderWasTour = settingsOrigin == TourButton;
         settingsOrigin = null;
+        if (!saved && senderWasTour) OpenTour(this, new());
     }
 
     private void UpdateModel()

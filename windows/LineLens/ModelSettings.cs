@@ -104,15 +104,15 @@ internal sealed class ModelSettings
     }
 }
 
-internal sealed record Connections(ModelSettings[] Profiles, string? Selected)
+internal sealed record Connections(ModelSettings[] Profiles, string? Selected, bool LocalOnly = false)
 {
-    internal ModelSettings? Active => Profiles.FirstOrDefault(p => p.ConnectionId == Selected);
+    internal ModelSettings? Active => LocalOnly ? null : Profiles.FirstOrDefault(p => p.ConnectionId == Selected);
 
     internal Connections Replace(ModelSettings? previous, ModelSettings? next)
     {
         var remaining = Profiles.Where(p => p != previous).ToList();
         if (next == null)
-            return new([.. remaining], previous == Active ? null : Selected);
+            return new([.. remaining], previous == Active ? null : Selected, LocalOnly);
         next.Endpoint();
         if (remaining.Any(p => p.ConnectionId == next.ConnectionId))
             throw new StudyException("这个服务已添加，请在列表中编辑。");
@@ -175,7 +175,7 @@ internal sealed class SettingsStore(string path)
     {
         try
         {
-            if (settings.Profiles.Length == 0)
+            if (settings.Profiles.Length == 0 && !settings.LocalOnly)
             {
                 File.Delete(path);
                 return;
