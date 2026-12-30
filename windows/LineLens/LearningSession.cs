@@ -191,30 +191,45 @@ internal sealed class LearningSession
             do
             {
                 token.ThrowIfCancellationRequested();
-                // The latest row goes first. Fill spare slots from the oldest backlog to avoid starvation.
-                pending.RemoveAll(row => row.Caption.Text != row.Source);
-                if (pending.Count == 0) break;
-                var batch = retryBatch.Select(row => (row.Caption, Source: row.Caption.Text))
-                    .Where(pending.Contains).ToArray();
-                if (batch.Length == 0)
-                    batch = pending.Take(Math.Min(3, pending.Count - 1)).Prepend(pending[^1]).ToArray();
-                retryBatch = batch;
-                var newest = batch[0];
-                foreach (var row in batch) submitted[row.Caption] = row.Source;
-                var (points, unmatched) = await Tutor.ExtractAsync(settings, batch.Select(row => row.Source).ToArray(), token, partial =>
+                var manualRetry = retryBatch;
+                (Caption Caption, string Source)[] batch = [];
+                string[] SelectBatch()
                 {
+                    if (WaitStatus != null)
+                    {
+                        WaitStatus = null;
+                        Changed?.Invoke();
+                    }
+                    token.ThrowIfCancellationRequested();
+                    pending.RemoveAll(row => !approved.Contains(row.Caption) || row.Caption.Text != row.Source);
+                    if (pending.Count == 0) return [];
+                    validate?.Invoke();
+                    token.ThrowIfCancellationRequested();
+                    // Only a user retry pins the failed rows. Automatic retries sample the live queue again.
+                    batch = manualRetry.Select(row => (row.Caption, Source: row.Caption.Text))
+                        .Where(pending.Contains).ToArray();
+                    if (batch.Length == 0)
+                        batch = pending.Take(Math.Min(3, pending.Count - 1)).Prepend(pending[^1]).ToArray();
+                    retryBatch = batch;
+                    foreach (var row in batch) submitted[row.Caption] = row.Source;
+                    return batch.Select(row => row.Source).ToArray();
+                }
+                var result = await Tutor.ExtractPendingAsync(settings, SelectBatch, token, partial =>
+                {
+                    var newest = batch[0];
                     if (worker != owner || token.IsCancellationRequested || newest.Caption.Text != newest.Source) return;
                     var hint = StudyPoint.StreamHint(partial, newest.Source);
                     if (hint != null && hint != newest.Caption.Display.Hint) newest.Caption.Highlight(hint);
                 }, progress: progress =>
                 {
                     if (worker != owner || token.IsCancellationRequested) return;
-                    if (progress.Stage == ModelStage.Sending) validate?.Invoke();
                     if (WaitStatus == progress.WaitStatus) return;
                     WaitStatus = progress.WaitStatus;
                     Changed?.Invoke();
                 });
                 token.ThrowIfCancellationRequested();
+                if (result == null) { retryBatch = []; break; }
+                var (points, unmatched) = result.Value;
                 int skipped = 0;
                 for (int i = 0; i < batch.Length; i++)
                 {

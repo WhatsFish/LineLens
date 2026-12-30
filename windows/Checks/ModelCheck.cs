@@ -137,13 +137,15 @@ internal static class ModelCheck
     {
         var window = new KimiWindow();
         window.Throttle(0);
-        Require(window.Reserve(0, true) == 0 && window.Reserve(1000, true) == 1000
-            && window.Reserve(7000, true) == 60000 && window.Reserve(7000, false) == 7000
-            && window.Reserve(8000, false) == 60000 && window.Reserve(60000, true) == 61000
-            && window.Reserve(61000, true) == 61000, "Kimi manual reservation or rolling window");
-        window.Reserve(299000, true);
-        window.Reserve(299500, true);
-        Require(window.Reserve(299999, true) == 300000 && window.Reserve(300000, true) == 300000, "Kimi throttle expiry");
+        window.RecordStart(0);
+        window.RecordStart(1000);
+        Require(window.NextStart(7000, true) == 60000 && window.NextStart(7000, false) == 7000, "Kimi manual reservation");
+        window.RecordStart(7000);
+        Require(window.NextStart(8000, false) == 60000 && window.NextStart(60000, true) == 61000
+            && window.NextStart(61000, true) == 61000, "Kimi rolling window");
+        window.RecordStart(299000);
+        window.RecordStart(299500);
+        Require(window.NextStart(299999, true) == 300000 && window.NextStart(300000, true) == 300000, "Kimi throttle expiry");
         var kimi = new ModelSettings { Provider = Provider.Catalog, PresetId = "moonshotai-cn",
             Address = ModelSettings.DefaultAddress(Provider.Catalog, "moonshotai-cn"), Model = "kimi-k3.2-flash",
             Chat = true, Key = Guid.NewGuid().ToString("N"), AllowText = true };
@@ -151,8 +153,9 @@ internal static class ModelCheck
         var order = new List<string>();
         int active = 0, peak = 0;
         Task<string> Submit(string name, bool background) =>
-            StudyScheduler.RunAsync(kimi, background, default, null, async () =>
+            StudyScheduler.RunAsync(kimi, background, default, null, async start =>
             {
+                start();
                 peak = Math.Max(peak, Interlocked.Increment(ref active));
                 lock (order) order.Add(name);
                 if (name == "follow1") await hold.Task;

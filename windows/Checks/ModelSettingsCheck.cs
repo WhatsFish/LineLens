@@ -200,13 +200,31 @@ internal static class ModelSettingsCheck
         var service = new ModelSettings { Provider = Provider.Catalog, PresetId = "moonshotai-cn", Address = address,
             Chat = true, Key = key, Model = "kimi-k3.2-flash", AllowText = true, Transport = client };
         var learning = new LearningSession();
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        learning.Reset(() => { dispatcher.VerifyAccess(); throw new TargetUnavailableException("Source closed"); });
+        learning.Enable(service, new Caption(Tutor.Sample, DateTimeOffset.Now));
+        await learning.Completion.WaitAsync(TimeSpan.FromSeconds(2));
+        Require(learning.Error == "Source closed" && learning.PendingCount == 1, "Invalid source did not pause");
+        learning.Reset();
+        var invalidated = new Caption(Tutor.Sample, DateTimeOffset.Now);
+        learning.Enable(service, invalidated);
+        invalidated.Improve("Not observed for extraction.");
+        await learning.Completion.WaitAsync(TimeSpan.FromSeconds(2));
+        Require(learning.Error == null && learning.PendingCount == 0 && api.Calls.Count == 0, "Obsolete batch was sent");
+        learning.Reset(() => learning.Disable());
+        learning.Enable(service, new Caption(Tutor.Sample, DateTimeOffset.Now));
+        await learning.Completion.WaitAsync(TimeSpan.FromSeconds(2));
+        Require(!learning.Enabled && api.Calls.Count == 0, "Revocation during admission posted a batch");
+        // A phantom start in any of the cases above would block the manual pair after the 429.
+        learning.Reset(dispatcher.VerifyAccess);
         learning.Enable(service, new Caption(Tutor.Sample, DateTimeOffset.Now));
         learning.Finish();
         await Until(() => learning.WaitStatus?.Contains("自动继续") == true, "background 429 cooldown");
         var timer = Stopwatch.StartNew();
-        await new StudySession(Tutor.Sample, "", service).LoadAsync(new(), default, _ => { });
+        using var manual = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await new StudySession(Tutor.Sample, "", service).LoadAsync(new(), manual.Token, _ => { });
         await Until(() => learning.WaitStatus?.Contains("自动继续") == true, "manual reservation");
-        await new StudySession(Tutor.Sample, "", service).LoadAsync(new("lukewarm"), default, _ => { });
+        await new StudySession(Tutor.Sample, "", service).LoadAsync(new("lukewarm"), manual.Token, _ => { });
         Require(api.Calls.SequenceEqual(["follow", "study", "lookup"]) && learning.Busy && learning.PendingCount == 1,
             "Kimi drain used the reserved manual slot");
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(2));
@@ -224,7 +242,7 @@ internal static class ModelSettingsCheck
         await learning.Completion.WaitAsync(TimeSpan.FromSeconds(2));
         Require(api.Calls.Count == 3 && learning.WaitStatus == null && learning.End == ExtractionEnd.Cancelled,
             "Cancelled final batch leaked a retry");
-        Console.WriteLine($"PASS simulated Kimi follow 429 -> study -> lookup, reserved slot, cancelled drain; manual pair {timer.ElapsedMilliseconds} ms including shared cooldown");
+        Console.WriteLine($"PASS simulated Kimi: invalid/empty/revoked batches cost 0 slots; follow 429 -> study -> lookup, cancelled drain; manual pair {timer.ElapsedMilliseconds} ms including shared cooldown");
     }
 
     private sealed class SampleApi(string address, string model, string key, bool chat, bool fast) : HttpMessageHandler

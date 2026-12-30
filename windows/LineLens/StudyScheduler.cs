@@ -55,15 +55,19 @@ internal sealed class KimiWindow
 
     public void Throttle(long now) => limitedUntil = now + 300_000;
 
-    public long Reserve(long now, bool background)
+    public long NextStart(long now, bool background)
     {
         starts.RemoveAll(start => start + 60_000 <= now);
         int budget = background ? 2 : 3;
         if (now < limitedUntil && starts.Count >= budget)
             return Math.Min(limitedUntil, starts[^budget] + 60_000);
+        return now;
+    }
+
+    public void RecordStart(long now)
+    {
         starts.Add(now);
         if (starts.Count > 3) starts.RemoveAt(0);
-        return now;
     }
 }
 
@@ -86,8 +90,8 @@ internal static class StudyScheduler
 
     private static readonly Dictionary<(string Service, string Address, string Credential), Account> Accounts = [];
 
-    public static async Task<string> RunAsync(ModelSettings settings, bool background, CancellationToken token,
-        Action<ModelProgress>? progress, Func<Task<string>> send)
+    public static async Task<T> RunAsync<T>(ModelSettings settings, bool background, CancellationToken token,
+        Action<ModelProgress>? progress, Func<Action, Task<T>> send)
     {
         // Share limits across models, not credentials. Keep no API key in the scheduler.
         var key = (ModelPreset.Resolve(settings.Provider, settings.PresetId)?.Id ?? settings.Provider.ToString(),
@@ -101,6 +105,18 @@ internal static class StudyScheduler
             if (!Accounts.TryGetValue(key, out account!)) Accounts.Add(key, account = new());
             account.Users++;
             if (!background) account.Foreground++;
+        }
+        // Admission holds the Kimi lane, but only an actual POST consumes its rolling budget.
+        void StartRequest()
+        {
+            token.ThrowIfCancellationRequested();
+            if (!settings.IsKimi) return;
+            lock (Accounts)
+            {
+                long now = Environment.TickCount64;
+                account.Window.RecordStart(now);
+                account.KeepUntil = Math.Max(account.KeepUntil, now + 60_000);
+            }
         }
         try
         {
@@ -120,12 +136,8 @@ internal static class StudyScheduler
                         queued = account.Changed.Task;
                     else if (deadline <= now && settings.IsKimi)
                     {
-                        deadline = account.Window.Reserve(now, background);
-                        if (deadline <= now)
-                        {
-                            account.Sending = true;
-                            account.KeepUntil = Math.Max(account.KeepUntil, now + 60_000);
-                        }
+                        deadline = account.Window.NextStart(now, background);
+                        if (deadline <= now) account.Sending = true;
                     }
                     wait = deadline - now;
                 }
@@ -146,7 +158,7 @@ internal static class StudyScheduler
                 try
                 {
                     token.ThrowIfCancellationRequested();
-                    return await send();
+                    return await send(StartRequest);
                 }
                 catch (ModelLimit limit)
                 {
