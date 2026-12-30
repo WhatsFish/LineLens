@@ -75,12 +75,18 @@ struct StandbyView: View {
             Button(action: state.toggleTracking) {
                 Text("跟看 \(state.shortcut(.follow).label)")
             }.disabled(state.finding)
+            Button(action: state.openStudy) {
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    .frame(width: 20, height: 26).contentShape(Rectangle())
+            }.help("展开到主页").accessibilityLabel("展开到主页")
             Button(action: state.hideStandby) {
                 Image(systemName: "xmark").frame(width: 20, height: 26)
             }.help("隐藏浮窗，快捷键继续生效").accessibilityLabel("隐藏浮窗")
         }
         .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).lineLimit(1)
-        .frame(width: 266, height: 44)
+        .padding(.horizontal, 12)
+        .frame(minWidth: 266, minHeight: 44)
+        .fixedSize()
         .background(.thickMaterial, in: Capsule())
         .overlay(Capsule().stroke(.primary.opacity(0.12)).allowsHitTesting(false))
     }

@@ -447,7 +447,8 @@ private final class ReadingPanel: StudyPanel {
             return
         }
         if standby == nil {
-            let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 266, height: 44),
+            let host = StandbyHost(rootView: StandbyView(state: self))
+            let window = NSPanel(contentRect: NSRect(origin: .zero, size: host.fittingSize),
                                  styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             window.title = "LineLens · 快捷操作"
             window.isReleasedWhenClosed = false
@@ -458,13 +459,17 @@ private final class ReadingPanel: StudyPanel {
             window.isOpaque = false
             window.backgroundColor = .clear
             window.hasShadow = true
-            window.contentView = StandbyHost(rootView: StandbyView(state: self))
+            window.contentView = host
             if let bounds = screen?.visibleFrame {
                 window.setFrameTopLeftPoint(NSPoint(x: bounds.maxX - window.frame.width - 20, y: bounds.maxY - 24))
             }
             standby = window
         }
         guard let standby else { return }
+        // Longer shortcuts can widen the bar while it is hidden in Settings.
+        if let bounds = (standby.screen ?? screen)?.visibleFrame, standby.frame.maxX > bounds.maxX {
+            standby.setFrameOrigin(NSPoint(x: bounds.maxX - standby.frame.width - 20, y: standby.frame.minY))
+        }
         standby.canHide = false
         standby.orderFrontRegardless()
     }
