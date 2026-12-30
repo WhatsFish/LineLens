@@ -61,7 +61,7 @@ try {
                     $isSubmission = $true
                     $version = '0.7.1-store.2'
                 }
-                $sourceStoreVersion { $version = "$($properties.VersionPrefix)-$sourceStoreSuffix" }
+                $sourceStoreVersion { $version = "$sourceStorePrefix-$sourceStoreSuffix" }
                 default { throw "Unexpected Store version: $packageVersion" }
             }
             if ($manifest -cne (Get-StoreManifest $packageVersion)) { throw 'Unexpected Store manifest.' }

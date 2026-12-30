@@ -33,7 +33,7 @@ model downloads. Evaluation-only recognizers are never included by the builder.
 ```
 
 Each build publishes into a fresh directory, verifies the archive and replaces
-`windows\packaging\out\LineLens-0.8.0-preview-win-x64.zip` and its `.sha256` sidecar.
+`windows\packaging\out\LineLens-X.Y.Z-preview-win-x64.zip` and its `.sha256` sidecar.
 To keep an earlier build of the same version, pass `-OutputDirectory` with a new
 directory to the builder and `-Path` with its ZIP to the verifier.
 The project version determines the filename. Settings shows the version and the
@@ -80,7 +80,8 @@ $zip = ".\windows\packaging\out\LineLens-$version-preview-win-x64.zip"
 .\windows\packaging\build-setup.ps1 -Zip $zip -ZipSha256 $approvedZipSha256 -Iscc $iscc
 ```
 
-For each new `stable-X.Y.Z` Windows release, attach the fallback ZIP and
+For a joint `stable-X.Y.Z` release or a Windows-only `windows-vX.Y.Z`
+prerelease (`--prerelease --latest=false`), attach the fallback ZIP and
 `LineLens-X.Y.Z-preview-win-x64-unsigned-setup.exe`, each with `.sha256`
 appended to the complete filename for its checksum. Use only one installer:
 `-Sign` removes `unsigned-`. Use `-OutputDirectory` for repeat builds;
@@ -170,7 +171,8 @@ substitute a rebuild for an existing submission:
 
 Use a fresh output directory. Keep the first field positive and the final
 field zero; increase the [source package version](msix-assets.ps1) for
-updates. The expected family is `WhatsFish.LineLens_a8q7rksj5cjv2`. The
+updates. The Store app prefix and suffix are pinned there separately from
+standalone previews. The expected family is `WhatsFish.LineLens_a8q7rksj5cjv2`. The
 entry point is the WPF `app\LineLens.exe` at medium integrity, not a script.
 Only the original application, licenses, visual assets, resource index and
 package metadata are included. The `.sha256` is for local verification only.

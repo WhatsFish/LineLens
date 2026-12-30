@@ -98,7 +98,7 @@ try {
         $feed = New-Item -ItemType Directory -Path "$work\feed"
         $restore = @('--source', $feed.FullName, '-p:OcrOffline=true')
     }
-    if ($Store) { $restore += "-p:VersionSuffix=$sourceStoreSuffix" }
+    if ($Store) { $restore += @("-p:VersionPrefix=$sourceStorePrefix", "-p:VersionSuffix=$sourceStoreSuffix") }
     & $dotnet publish "$PSScriptRoot\..\LineLens\LineLens.csproj" -c Release -r win-x64 --self-contained true `
         --artifacts-path "$work\build" -o "$stage\app" -p:DebugType=None -p:DebugSymbols=false `
         -p:ContinuousIntegrationBuild=true -p:OcrEvaluation=false @restore

@@ -14,15 +14,15 @@ namespace LineLens;
 internal sealed record UpdateAsset(string Name, [property: JsonPropertyName("browser_download_url")] string Url,
     long Size, string Digest, string State);
 
-internal sealed record AppRelease(Version Version, string Notes, UpdateAsset? Setup, UpdateAsset? Checksum)
+internal sealed record AppRelease(Version Version, string Tag, string Notes, UpdateAsset? Setup, UpdateAsset? Checksum)
 {
-    public string Page => $"https://github.com/WhatsFish/LineLens/releases/tag/stable-{Version}";
+    public string Page => $"https://github.com/WhatsFish/LineLens/releases/tag/{Tag}";
 }
 
 internal sealed class AppUpdates(bool store, HttpClient client, string folder, Version current,
     Action<ProcessStartInfo>? launch = null)
 {
-    private const string Latest = "https://api.github.com/repos/WhatsFish/LineLens/releases/latest";
+    private const string Releases = "https://api.github.com/repos/WhatsFish/LineLens/releases?per_page=30&page=";
     private const string StorePage = "ms-windows-store://downloadsandupdates";
     private const int MaxSetup = 512 * 1024 * 1024;
     private readonly string manualOnly = Path.Combine(folder, "manual-updates");
@@ -65,15 +65,36 @@ internal sealed class AppUpdates(bool store, HttpClient client, string folder, V
     private async Task FetchAsync()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        using var response = await GetAsync(Latest, timeout.Token);
-        await response.Content.LoadIntoBufferAsync(1024 * 1024, timeout.Token);
-        var release = JsonSerializer.Deserialize<Metadata>(await response.Content.ReadAsByteArrayAsync(timeout.Token),
-            JsonSerializerOptions.Web);
-        if (release is not { Draft: false, Prerelease: false, Tag: not null, Assets: not null } ||
-            !release.Tag.StartsWith("stable-", StringComparison.Ordinal) ||
-            !Version.TryParse(release.Tag[7..], out var version) || version.Build < 0 || version.Revision >= 0 ||
-            release.Tag != $"stable-{version}" || release.Assets.Any(a => a == null))
-            throw new InvalidDataException("无法确认正式发布版本。");
+        AppRelease? installer = null, portable = null;
+        for (int page = 1; ; page++)
+        {
+            using var response = await GetAsync(Releases + page, timeout.Token);
+            await response.Content.LoadIntoBufferAsync(2 * 1024 * 1024, timeout.Token);
+            var releases = JsonSerializer.Deserialize<Metadata[]>(await response.Content.ReadAsByteArrayAsync(timeout.Token),
+                JsonSerializerOptions.Web) ?? throw new InvalidDataException("无法确认发布版本。");
+            foreach (var release in releases)
+            {
+                if (release is not { Draft: false, Prerelease: bool preview, Tag: not null, Assets: not null }) continue;
+                string channel = preview ? "windows-v" : "stable-";
+                if (!release.Tag.StartsWith(channel, StringComparison.Ordinal) ||
+                    !Version.TryParse(release.Tag[channel.Length..], out var version) ||
+                    version.Build < 0 || version.Revision >= 0 || release.Tag != channel + version ||
+                    version <= current || (installer != null && version <= installer.Version)) continue;
+                var candidate = WindowsRelease(release, version);
+                if (candidate?.Checksum != null) installer = candidate;
+                else if (candidate != null && (portable == null || version > portable.Version)) portable = candidate;
+            }
+            // Never follow a URL supplied in Link; keep pagination on the official repository.
+            if (!response.Headers.TryGetValues("Link", out var links) ||
+                !links.Any(link => link.Contains("rel=\"next\"", StringComparison.Ordinal))) break;
+        }
+        Available = installer ?? portable;
+        Changed?.Invoke();
+    }
+
+    private static AppRelease? WindowsRelease(Metadata release, Version version)
+    {
+        if (release.Assets.Any(a => a == null)) throw new InvalidDataException("发布文件列表无效。");
 
         UpdateAsset? Find(string name, long limit)
         {
@@ -87,11 +108,11 @@ internal sealed class AppUpdates(bool store, HttpClient client, string folder, V
             return asset;
         }
 
-        string prefix = $"LineLens-{version}-preview-win-x64-";
-        var setup = Find(prefix + "setup.exe", MaxSetup) ?? Find(prefix + "unsigned-setup.exe", MaxSetup);
+        string prefix = $"LineLens-{version}-preview-win-x64";
+        var setup = Find(prefix + "-setup.exe", MaxSetup) ?? Find(prefix + "-unsigned-setup.exe", MaxSetup);
         var checksum = setup == null ? null : Find(setup.Name + ".sha256", 4096);
-        Available = version > current ? new(version, release.Body?.Trim() ?? "", setup, checksum) : null;
-        Changed?.Invoke();
+        if (checksum == null && Find(prefix + ".zip", MaxSetup) == null) return null;
+        return new(version, release.Tag, release.Body?.Trim() ?? "", setup, checksum);
     }
 
     private async Task<HttpResponseMessage> GetAsync(string url, CancellationToken token)
@@ -102,7 +123,7 @@ internal sealed class AppUpdates(bool store, HttpClient client, string folder, V
         if (response.StatusCode == HttpStatusCode.OK) return response;
         using (response)
         {
-            if (url != Latest && response.StatusCode == HttpStatusCode.Found &&
+            if (!url.StartsWith(Releases, StringComparison.Ordinal) && response.StatusCode == HttpStatusCode.Found &&
                 response.Headers.Location is { IsAbsoluteUri: true, Scheme: "https", IsDefaultPort: true,
                     UserInfo: "", Host: "release-assets.githubusercontent.com" } location &&
                 location.AbsolutePath.StartsWith("/github-production-release-asset/1508436872/", StringComparison.Ordinal))

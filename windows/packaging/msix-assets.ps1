@@ -1,5 +1,6 @@
 #requires -Version 5.1
 $sourceStoreVersion = '1.7.3.0'
+$sourceStorePrefix = '0.8.0'
 $sourceStoreSuffix = 'store.3'
 
 function Get-StoreManifest([string]$PackageVersion) {

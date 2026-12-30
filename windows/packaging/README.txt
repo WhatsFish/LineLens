@@ -1,5 +1,5 @@
-LineLens 0.8.0 for Windows x64 - unsigned offline OCR preview
-https://github.com/WhatsFish/LineLens/releases/tag/stable-0.8.0
+LineLens 0.8.5 for Windows x64 - unsigned offline OCR preview
+https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.8.5
 
 On Windows 11 22H2 or newer, use Extract All, then double-click LineLens.cmd.
 Keep the entire folder together. You can also open app\LineLens.exe directly.
@@ -7,6 +7,9 @@ The .NET 10 desktop runtime, CPU OCR models and ONNX Runtime are included.
 No SDK, Windows OCR language pack or model download is required.
 Exit any previous copy from its tray menu before starting this one so that
 the video shortcuts are available. Settings shows the version and build ID.
+Settings can check for joint releases and Windows preview patches. Automatic
+checks at startup can be disabled. Only an explicit upgrade downloads Setup.
+The installer leaves this portable folder intact. Use Start after installing.
 
 Try the built-in sample from the local capture menu, then choose subtitle
 recognition from the same menu. This step does not contact a model service.
