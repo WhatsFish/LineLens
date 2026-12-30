@@ -254,7 +254,10 @@ enum Reader {
                 text = try subtitle(image, web: web, title: target.title) { box = $0 }
             }
         }
-        if mask != .off, let showMask {
+        // A blank frame leaves the last automatic tile to expire on its original deadline.
+        // An English-only result clears it immediately so a relocated line stays readable.
+        let blank = mask == .automatic && box == nil && text == ""
+        if mask != .off, !blank, let showMask {
             let tile = box.flatMap { SubtitleMask.mosaic(image, box: $0) }
             await showMask(tile, box, window.frame)
         }

@@ -71,16 +71,39 @@ import AppKit
                 for x in [80, 150] {
                     window.setFrameOrigin(CGPoint(x: x, y: 100))
                     RunLoop.current.run(until: Date().addingTimeInterval(0.06))
-                    overlay.display(tile, box: box, window: expected, target: target)
+                    overlay.display(tile, box: box, window: expected, target: target, automatic: true)
                     guard let panel = overlay.panel, panel.isVisible, panel.ignoresMouseEvents,
                           abs(panel.frame.midX - window.frame.midX) < 3,
                           abs(panel.frame.midY - (100 + 360 * box.midY)) < 2 else {
                         throw Issue("Mask did not follow the generated window")
                     }
                 }
+                func wait(_ seconds: TimeInterval) {
+                    RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+                }
+                func confirm() {
+                    overlay.display(tile, box: box, window: expected, target: target, automatic: true)
+                }
+                confirm()
+                wait(0.18)
+                guard overlay.panel?.isVisible == true else { throw Issue("Short gap exposed subtitles") }
+                confirm()
+                wait(0.18)
+                guard overlay.panel?.isVisible == true else { throw Issue("Old timeout cleared a newer mask") }
+                wait(0.17)
+                guard overlay.panel?.isVisible == false else { throw Issue("Mask survived the gap deadline") }
+                confirm()
+                window.setFrameOrigin(CGPoint(x: 210, y: 100))
+                wait(0.15)
+                guard overlay.panel?.isVisible == false else { throw Issue("Stale mask after moving window") }
+                confirm()
+                overlay.display(tile, box: box, window: expected, target: target, automatic: false)
+                wait(0.35)
+                guard overlay.panel?.isVisible == true else { throw Issue("Manual mask expired") }
+                print("PASS short gap, renewal, expiry, movement and manual mask lifetime")
                 window.orderOut(nil)
                 RunLoop.current.run(until: Date().addingTimeInterval(0.06))
-                overlay.display(tile, box: box, window: expected, target: target)
+                overlay.display(tile, box: box, window: expected, target: target, automatic: true)
                 guard overlay.panel?.isVisible == false else { throw Issue("Mask survived hidden window") }
                 print("PASS live AppKit test window, move, click-through flag and hide")
             }

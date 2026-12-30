@@ -368,7 +368,8 @@ enum FollowError: Error { case closed, changed, hidden }
                             guard !Task.isCancelled, mask == mode else { return }
                             if let box, let tile {
                                 if mode == .automatic { maskHint = (box, .now + .seconds(2)) }
-                                subtitleOverlay.display(tile, box: box, window: frame, target: target.id)
+                                subtitleOverlay.display(tile, box: box, window: frame, target: target.id,
+                                                        automatic: mode == .automatic)
                             } else { subtitleOverlay.hide() }
                         })
                     try Task.checkCancellation()

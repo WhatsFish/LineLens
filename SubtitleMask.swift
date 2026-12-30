@@ -111,18 +111,25 @@ enum SubtitleMask: Equatable {
 @MainActor final class SubtitleOverlay {
     private(set) var panel: NSPanel?
 
+    private var expiry: Task<Void, Never>?
+
     func hide() {
+        expiry?.cancel()
+        expiry = nil
         panel?.orderOut(nil)
         panel?.contentView?.layer?.contents = nil
     }
 
-    func display(_ tile: CGImage, box: CGRect, window: CGRect, target: CGWindowID) {
-        guard let top = NSScreen.screens.first?.frame.maxY else { hide(); return }
-        // OCR may finish after the window moves, closes or leaves this Space.
+    private static func visibleFrame(_ target: CGWindowID) -> CGRect? {
         guard let rows = CGWindowListCopyWindowInfo(.optionIncludingWindow, target) as? [[String: Any]],
               let row = rows.first, row[kCGWindowIsOnscreen as String] as? Bool == true,
-              let bounds = row[kCGWindowBounds as String] as? [String: Any],
-              let live = CGRect(dictionaryRepresentation: bounds as CFDictionary),
+              let bounds = row[kCGWindowBounds as String] as? [String: Any] else { return nil }
+        return CGRect(dictionaryRepresentation: bounds as CFDictionary)
+    }
+
+    func display(_ tile: CGImage, box: CGRect, window: CGRect, target: CGWindowID, automatic: Bool) {
+        // OCR may finish after the window moves, closes or leaves this Space.
+        guard let top = NSScreen.screens.first?.frame.maxY, let live = Self.visibleFrame(target),
               abs(live.width - window.width) <= max(2, window.width * 0.02),
               abs(live.height - window.height) <= max(2, window.height * 0.02) else { hide(); return }
         let rect = SubtitleMask.frame(box, in: live, desktopTop: top)
@@ -147,6 +154,23 @@ enum SubtitleMask: Equatable {
         panel.contentView?.layer?.contents = tile
         CATransaction.commit()
         panel.order(.above, relativeTo: Int(target))
+        expiry?.cancel()
+        expiry = nil
+        guard automatic else { return }
+        // Only a confirmed detection renews the deadline, even if the next OCR stalls.
+        let deadline = ContinuousClock.now + .milliseconds(300)
+        expiry = Task { [weak self] in
+            while !Task.isCancelled {
+                let check = min(deadline, ContinuousClock.now + .milliseconds(75))
+                do { try await Task.sleep(until: check, clock: .continuous) }
+                catch { return }
+                guard !Task.isCancelled else { return }
+                if ContinuousClock.now >= deadline || Self.visibleFrame(target) != live {
+                    self?.hide()
+                    return
+                }
+            }
+        }
     }
 }
 
