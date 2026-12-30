@@ -62,7 +62,7 @@
 
 ### Windows 多连接复测
 
-[任务 #42](https://github.com/WhatsFish/LineLens/issues/42) · Windows 11 x64 26200，Ryzen 7 7800X3D，.NET SDK 10.0.405，Release，`394e848` → `1bd491b`。源码使用独立桌面、临时 DPAPI 文件和模拟服务；非安装包或 Store。`--models-ui` 按 492×610、580×750 DIP 在 96/144 DPI 离屏渲染列表，首连另测 120 DPI。未改变系统缩放，未复测 Mac、物理输入、真实账号或服务商耗时。
+[任务 #42](https://github.com/WhatsFish/LineLens/issues/42) · [Windows PR #44](https://github.com/WhatsFish/LineLens/pull/44) · [同输入前后图、连接列表、编辑和首验卡](https://github.com/WhatsFish/LineLens/pull/44#issuecomment-8233339377)。Windows 11 x64 26200，Ryzen 7 7800X3D，.NET SDK 10.0.405，Release，`394e848` → `1bd491b`。源码使用独立桌面、临时 DPAPI 文件和模拟服务；非安装包或 Store。`--models-ui` 按 492×610、580×750 DIP 在 96/144 DPI 离屏渲染列表，首连另测 120 DPI。未改变系统缩放，未复测 Mac、物理输入、真实账号或服务商耗时。
 
 - `--models-ui`：已授权和未授权旧单配置各锁定目标文件阻止替换，重开旧字节、密钥、协议与授权不变，解锁后再写成功。Kimi、Magpie 加两个同名不同地址的自定义服务共存，勾选 1 项、目录命中 2 项。模拟本机未启动、空列表、慢响应及重检；仅匿名 GET 三个预设回环目录，自定义不自动访问。空主页复用首验，非空输入原样保留。A 正在精读并排队 2 条提取时切 B，旧队列发送 0、迟到结果未覆盖，切回 A 用原密钥再次成功。`--controls-ui` 撤回、重启、跳过 Mac 单发包及商店隔离通过。
 - 上表九类三入口重新通过。`--models` 两协议 SSE/整包、推理隔离、Kimi 串行与预留、取消通过；53 秒限流回环实等 53016 ms。`--learning` 重试与撤销、`--magpie` 例句复用及流式回退、`--cards-ui` 和 `--watch-ui` 设置返回与历史上下文通过。
