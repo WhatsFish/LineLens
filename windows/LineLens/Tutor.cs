@@ -154,7 +154,7 @@ internal static class Tutor
         {
             var captions = select();
             if (captions.Length == 0) return null;
-            var body = RequestBody(settings, prompt + "\n" + JsonSerializer.Serialize(captions));
+            var body = RequestBody(settings, prompt + "\n" + JsonSerializer.Serialize(captions), background: true);
             var answer = await GenerateAsync(settings, endpoint, body, cancellation, preview, "", progress, start);
             cancellation.ThrowIfCancellationRequested();
             var points = StudyPoint.Parse(answer, captions, out var unmatched);
@@ -162,11 +162,16 @@ internal static class Tutor
         }
     }
 
-    internal static string RequestBody(ModelSettings settings, string input)
+    internal static string RequestBody(ModelSettings settings, string input, bool background = false)
     {
         var body = new Dictionary<string, object> { ["model"] = settings.Model, ["stream"] = settings.Streaming };
         if (settings.Chat) body["messages"] = new[] { new { role = "user", content = input } };
         else body["input"] = input;
+        // DeepSeek defaults to high-effort reasoning even with stream=true.
+        if (!background && settings.Chat &&
+            settings.Model is "deepseek-flash" or "deepseek-v4-pro" or "deepseek-v4-flash" or "deepseek-v4-flash-vision-exp" &&
+            ModelPreset.Resolve(settings.Provider, settings.PresetId) is { Id: "deepseek" } preset && settings.Address == preset.Address)
+            body["thinking"] = new { type = "disabled" };
         if (settings.FastStudy && ModelSettings.SupportsFastStudy(settings.Provider, settings.PresetId, settings.Model, settings.Chat))
         {
             if (settings.Chat) body["reasoning_effort"] = "low";

@@ -94,6 +94,7 @@ internal static class ModelSettingsCheck
             Save(draft);
             Require(mock.Validations == 2 && store.Load()?.AllowText == true, "Reposted after explicit test");
             Console.WriteLine("PASS WPF first validation, invalid and stale responses, test reuse, refresh, DPAPI, save and revoke");
+            await CheckDeepSeekPreview(mock);
             await CheckProfiles(store, path);
             await CheckKimiContention();
         }
@@ -101,6 +102,92 @@ internal static class ModelSettingsCheck
         {
             store.Save(null);
             folder.Delete();
+        }
+    }
+
+    private sealed class LoopbackChat(MockTutor mock) : DelegatingHandler(
+        new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false, UseCookies = false })
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Require(request.RequestUri?.AbsoluteUri == "https://api.deepseek.com/chat/completions", "Unexpected Chat route");
+            request.RequestUri = new Uri(mock.Address + "/chat/completions");
+            return base.SendAsync(request, token);
+        }
+    }
+
+    private static async Task CheckDeepSeekPreview(MockTutor mock)
+    {
+        using var client = new HttpClient(new LoopbackChat(mock));
+        const string translation = "我喜欢温咖啡。";
+        foreach (var (provider, model) in new[] { (Provider.Custom, "deepseek-flash"),
+            (Provider.DeepSeek, "deepseek-flash"), (Provider.DeepSeek, "deepseek-v4-pro") })
+        {
+            var service = new ModelSettings { Provider = provider, Address = ModelSettings.DefaultAddress(Provider.DeepSeek),
+                Model = model, Key = mock.Key, Chat = true, AllowText = true, Transport = client };
+            bool repair = model == "deepseek-v4-pro";
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var preview = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            int requests = 0;
+            mock.Respond = async (context, body) =>
+            {
+                int attempt = Interlocked.Increment(ref requests);
+                Require(body.GetProperty("stream").GetBoolean(), "DeepSeek must request SSE");
+                const string detail = "本句用法｜这里形容咖啡的温度。";
+                if (attempt == 2)
+                {
+                    var input = body.GetProperty("messages")[0].GetProperty("content").GetString()!;
+                    using var fields = JsonDocument.Parse(input[(input.LastIndexOf('\n') + 1)..]);
+                    Require(repair && fields.RootElement.GetProperty("expression").GetString() == "lukewarm" &&
+                        body.GetProperty("thinking").GetProperty("type").GetString() == "disabled", "Unexpected detail repair");
+                    await ModelCheck.Event(context, ModelCheck.Delta(true, detail));
+                    await ModelCheck.Event(context, ModelCheck.Stop(true));
+                    return;
+                }
+                if (!body.TryGetProperty("thinking", out var mode) || mode.GetProperty("type").GetString() != "disabled")
+                {
+                    await ModelCheck.Event(context, new { choices = new[] { new { delta = new { reasoning_content = "hidden" } } } });
+                    await Task.Delay(300, context.RequestAborted);
+                }
+                await ModelCheck.Event(context, ModelCheck.Delta(true, translation + "\n"));
+                await release.Task.WaitAsync(TimeSpan.FromSeconds(5), context.RequestAborted);
+                await ModelCheck.Event(context, ModelCheck.Delta(true, "词汇｜lukewarm｜微温的\n" + (repair ? "" : detail)));
+                await ModelCheck.Event(context, ModelCheck.Stop(true));
+            };
+            var session = new StudySession(Tutor.Sample, "", service);
+            var view = new StudyView();
+            view.Resources["Accent"] = Brushes.Teal;
+            var timer = new Stopwatch();
+            var stages = new Dictionary<ModelStage, double>();
+            var load = session.LoadAsync(new(), default, card =>
+            {
+                view.Display(session, Tutor.Sample, "");
+                if (card == null) return;
+                Require(view.Translation.Text == translation, "Reasoning escaped into the study card");
+                if (view.Translation.Visibility == Visibility.Visible && view.Visibility == Visibility.Visible)
+                    preview.TrySetResult();
+            }, progress: p =>
+            {
+                if (p.Stage == ModelStage.Sending) timer.Start();
+                stages.TryAdd(p.Stage, timer.Elapsed.TotalMilliseconds);
+            });
+            double firstCard;
+            try
+            {
+                await Task.WhenAny(load, preview.Task).WaitAsync(TimeSpan.FromSeconds(4));
+                if (load.IsCompleted) await load;
+                Require(preview.Task.IsCompletedSuccessfully && !load.IsCompleted && !stages.ContainsKey(ModelStage.Completed),
+                    "The WPF card waited for completion instead of displaying the first line");
+                firstCard = timer.Elapsed.TotalMilliseconds;
+            }
+            finally { release.TrySetResult(); }
+            await load;
+            Require(requests == (repair ? 2 : 1) && session.Card?.HasExplanation() == true &&
+                stages.ContainsKey(ModelStage.Reasoning) == (provider == Provider.Custom),
+                "Only official DeepSeek interactive Chat should skip the simulated thinking delay");
+            Console.WriteLine($"DeepSeek loopback {provider}/{model}: headers={stages[ModelStage.StreamHeaders]:F2} ms, " +
+                $"reasoning={stages.ContainsKey(ModelStage.Reasoning)}, text={stages[ModelStage.FirstText]:F2} ms, " +
+                $"card={firstCard:F2} ms, first complete={stages[ModelStage.Completed]:F2} ms, POSTs={requests}");
         }
     }
 
@@ -269,6 +356,9 @@ internal static class ModelSettingsCheck
             using var payload = JsonDocument.Parse(input[(input.LastIndexOf('\n') + 1)..]);
             var data = payload.RootElement;
             bool follow = data.ValueKind == JsonValueKind.Array;
+            Require(body.TryGetProperty("thinking", out var mode) == (model == "deepseek-flash" && !follow)
+                && (mode.ValueKind == JsonValueKind.Undefined || mode.GetProperty("type").GetString() == "disabled"),
+                "DeepSeek study/lookup or background thinking mode");
             Require(follow ? data.GetArrayLength() == 1 && data[0].GetString() == "I like lukewarm coffee."
                 : data.GetProperty("current").GetString() == "I like lukewarm coffee." && data.GetProperty("previous").GetString() == "",
                 "Only the fixed sample may be sent");

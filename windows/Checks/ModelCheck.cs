@@ -28,9 +28,21 @@ internal static class ModelCheck
                 using var json = JsonDocument.Parse(Tutor.RequestBody(settings, "test"));
                 var body = json.RootElement;
                 Require(body.GetProperty("stream").GetBoolean() && body.TryGetProperty(settings.Chat ? "messages" : "input", out _)
+                    && body.TryGetProperty("thinking", out var thinking) == (preset.Id == "deepseek")
+                    && (thinking.ValueKind == JsonValueKind.Undefined || thinking.GetProperty("type").GetString() == "disabled")
                     && body.TryGetProperty("reasoning_effort", out var effort) == (fast && preset.Id == "moonshotai-cn")
                     && (effort.ValueKind == JsonValueKind.Undefined || effort.GetString() == "low"), preset.Id);
             }
+        }
+        foreach (var (model, chat, disabled) in new[] { ("deepseek-v4-pro", true, true), ("deepseek-v4-flash", true, true),
+            ("deepseek-v4-flash-vision-exp", true, true), ("deepseek-reasoner", true, false), ("other", true, false),
+            ("deepseek-flash", false, false) })
+        {
+            var settings = new ModelSettings { Provider = Provider.DeepSeek, Address = ModelSettings.DefaultAddress(Provider.DeepSeek),
+                Model = model, Chat = chat, Key = "" };
+            using var json = JsonDocument.Parse(Tutor.RequestBody(settings, "test"));
+            Require(json.RootElement.TryGetProperty("thinking", out var mode) == disabled &&
+                (!disabled || mode.GetProperty("type").GetString() == "disabled"), $"Unexpected thinking override: {model}, chat={chat}");
         }
         using var terra = JsonDocument.Parse(Tutor.RequestBody(ModelSettings.Magpie("copilot/gpt-6.1-terra"), "test"));
         Require(terra.RootElement.GetProperty("reasoning").GetProperty("effort").GetString() == "low", "Magpie fast mode");
