@@ -222,6 +222,54 @@ enum FollowError: Error { case closed, changed, hidden }
     private var monitor: Task<Void, Never>?
     private var worker: Task<Void, Never>?
     private var overlay: NSPanel?
+    private let subtitleOverlay = SubtitleOverlay()
+    @Published private(set) var mask: SubtitleMask = .off
+    @Published var choosingMask = false {
+        didSet { if !choosingMask { maskPreview = nil } }
+    }
+    @Published private(set) var maskPreview: CGImage?
+    var maskLabel: String {
+        switch mask {
+        case .off: return "遮中文"
+        case .automatic: return "自动遮挡"
+        case .fixed: return "区域遮挡"
+        }
+    }
+    private var lastMask: SubtitleMask = .automatic
+
+    // A shortcut-owned mask can keep the same capture loop alive after follow stops.
+    private var standaloneTarget: VideoSource?
+
+    func startMask(_ target: VideoSource, controller: Controller) {
+        guard source == nil || source?.id == target.id else { return }
+        self.controller = controller
+        standaloneTarget = source ?? target
+        setMask(.automatic)
+        if source == nil { observe(target) }
+    }
+
+    func setMask(_ mode: SubtitleMask) {
+        subtitleOverlay.hide()
+        mask = mode
+        if mode == .off {
+            choosingMask = false
+            if standaloneTarget != nil && source == nil {
+                monitor?.cancel()
+                monitor = nil
+                lastMask = .automatic
+            }
+            standaloneTarget = nil
+        } else { lastMask = mode }
+        controller?.updateIcon()
+    }
+
+    func toggleMask() { setMask(mask == .off ? lastMask : .off) }
+
+    private func resetMask() {
+        choosingMask = false
+        lastMask = .automatic
+        setMask(.off)
+    }
     private weak var controller: Controller?
     #if LINELENS_SCREENSHOTS
     func preview(_ captions: [Caption]) {
@@ -290,7 +338,9 @@ enum FollowError: Error { case closed, changed, hidden }
         controller?.updateStandby(on: screen ?? NSScreen.main)
     }
     func start(_ target: VideoSource, controller: Controller) {
-        monitor?.cancel()
+        if standaloneTarget?.id != target.id || standaloneTarget?.pid != target.pid || standaloneTarget?.title != target.title {
+            resetMask()
+        }
         current = nil; usedExtraction = false; showReview = false
         stream = CaptionStream()
         lines = []; expanded = true; source = target
@@ -299,25 +349,50 @@ enum FollowError: Error { case closed, changed, hidden }
         status = "正在识别字幕…"
         present(controller: controller)
         controller.updateIcon()
+        observe(target)
+    }
+    private func observe(_ target: VideoSource) {
+        monitor?.cancel()
         monitor = Task {
             while !Task.isCancelled {
                 do {
-                    let (_, text) = try await Reader.capture(pid: target.pid, source: target)
+                    let mode = mask
+                    let capture = try await Reader.capture(pid: target.pid, source: target, mask: mode,
+                                                           preview: choosingMask && maskPreview == nil)
                     try Task.checkCancellation()
-                    record(text)
-                    try await Task.sleep(for: .milliseconds(430))
+                    if choosingMask, let preview = capture.preview { maskPreview = preview }
+                    if mask == mode, let box = capture.maskBox, let tile = capture.tile {
+                        subtitleOverlay.display(tile, box: box, window: capture.frame, target: target.id)
+                    } else { subtitleOverlay.hide() }
+                    if source != nil { record(capture.text) }
+                    try await Task.sleep(for: .milliseconds(mask == .off ? 430 : 180))
                 } catch {
                     guard !Task.isCancelled else { return }
+                    subtitleOverlay.hide()
+                    choosingMask = false
+                    let code = error as NSError
+                    let denied = code.domain == SCStreamErrorDomain && code.code == SCStreamError.Code.userDeclined.rawValue
+                    if case FollowError.closed = error {
+                        resetMask()
+                        if source != nil { stop("视频窗口已关闭") }
+                        return
+                    }
+                    if denied {
+                        resetMask()
+                        if source != nil { stop("请在设置中允许屏幕录制") }
+                        else { controller?.maskPermissionDenied() }
+                        return
+                    }
+                    if source == nil {
+                        try? await Task.sleep(for: .seconds(1))
+                        continue
+                    }
                     current = nil
                     stream = CaptionStream()
                     switch error {
-                    case FollowError.closed: stop("视频窗口已关闭"); return
                     case FollowError.changed: status = "页面已切换，等待原视频…"
                     case FollowError.hidden: status = "等待视频窗口恢复…"
                     default:
-                        if (error as NSError).domain == SCStreamErrorDomain && (error as NSError).code == SCStreamError.Code.userDeclined.rawValue {
-                            stop("请在设置中允许屏幕录制"); return
-                        }
                         status = "暂时无法取帧，正在重试…"
                     }
                     try? await Task.sleep(for: .seconds(1))
@@ -326,7 +401,11 @@ enum FollowError: Error { case closed, changed, hidden }
         }
     }
     func stop(_ reason: String = "已停止跟看") {
-        monitor?.cancel(); monitor = nil
+        choosingMask = false
+        if standaloneTarget == nil {
+            monitor?.cancel(); monitor = nil
+            resetMask()
+        }
         current = nil; source = nil; status = reason
         if worker == nil { extracting = false }
         expanded = true
@@ -551,6 +630,21 @@ struct FollowView: View {
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.32), value: session.current)
             }
             HStack {
+                if session.live {
+                    HStack(spacing: 4) {
+                        Button(action: session.toggleMask) {
+                            Label(session.maskLabel, systemImage: session.mask == .off ? "eye" : "eye.slash.fill")
+                                .foregroundStyle(session.mask == .off ? Color.secondary : .mint)
+                        }.help("切换中文字幕遮罩")
+                        Menu {
+                            Button("自动识别中文行") { session.setMask(.automatic) }
+                            Button("手动框选区域…") { session.choosingMask = true }
+                            Button("关闭遮罩") { session.setMask(.off) }.disabled(session.mask == .off)
+                        } label: { Image(systemName: "chevron.down") }
+                            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                            .accessibilityLabel("字幕遮罩选项")
+                    }.fixedSize()
+                }
                 if !session.live && !items.isEmpty {
                     Button("复制小结") { session.copyReview() }.buttonStyle(.bordered)
                 }
@@ -625,6 +719,7 @@ struct FollowView: View {
             }
         }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .buttonStyle(.plain)
+        .sheet(isPresented: $session.choosingMask) { MaskSelection(session: session) }
         .onChange(of: session.extractionError) { session.resize() }
         .onChange(of: session.extracting) { session.resize() }
     }

@@ -1,0 +1,84 @@
+import AppKit
+
+// Generated frames only. Exercise the production OCR and mosaic paths without a player or screen access.
+@main enum MaskCheck {
+    @MainActor static func main() throws {
+        let folder = URL(fileURLWithPath: ".build/mask-check")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (name, chinese, above, web) in [("short", "今天就到这吧。", true, false),
+                                             ("long", "我们从日出就一直忙到现在。", false, false),
+                                             ("web", "明天再接着做吧。", true, true),
+                                             ("english", "", true, false)] {
+            let width = 1280, height = 720
+            let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+            let canvas = CGRect(x: 0, y: 0, width: width, height: height)
+            let colors = [CGColor(red: 0.05, green: 0.10, blue: 0.14, alpha: 1),
+                          CGColor(red: 0.25, green: 0.38, blue: 0.45, alpha: 1)]
+            let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: nil)!
+            context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: height), options: [])
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+            func draw(_ text: String, y: CGFloat) -> CGRect {
+                let string = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: 34, weight: .medium),
+                                                                           .foregroundColor: NSColor.white])
+                let point = CGPoint(x: canvas.midX - string.size().width / 2, y: y)
+                string.draw(at: point)
+                return CGRect(origin: point, size: string.size())
+            }
+            let english = draw("Let's call it a day.", y: above ? 58 : 112)
+            let target = draw(chinese, y: above ? 112 : 58)
+            NSGraphicsContext.restoreGraphicsState()
+            let frame = context.makeImage()!
+            var box: CGRect?
+            let start = ContinuousClock.now
+            let text = try Reader.subtitle(frame, web: web) { box = $0 }
+            FileHandle.standardError.write(Data("\(name) \(text) \(String(describing: box)) \(start.duration(to: .now))\n".utf8))
+            func save(_ image: CGImage, suffix: String) throws {
+                let bitmap = NSBitmapImageRep(cgImage: image)
+                try bitmap.representation(using: .png, properties: [:])!.write(to: folder.appending(path: name + suffix + ".png"))
+            }
+            try save(frame, suffix: "-before")
+            guard text.contains("call") else { throw Issue("Lost English in " + name) }
+            if chinese.isEmpty {
+                guard box == nil else { throw Issue("Covered English-only frame") }
+                continue
+            }
+            guard let box, let tile = SubtitleMask.mosaic(frame, box: box) else { throw Issue("No mask for " + name) }
+            let rect = SubtitleMask.frame(box, in: canvas, desktopTop: canvas.height)
+            guard rect.contains(target.insetBy(dx: 6, dy: 8)), !rect.intersects(english.insetBy(dx: 0, dy: 5)) else {
+                throw Issue("Unexpected mask bounds for " + name + " " + String(describing: rect) + " target " + String(describing: target))
+            }
+            if name == "short" {
+                _ = NSApplication.shared
+                let window = NSWindow(contentRect: CGRect(x: 80, y: 100, width: 640, height: 360),
+                                      styleMask: .borderless, backing: .buffered, defer: false)
+                window.animationBehavior = .none
+                window.contentView = NSImageView(image: NSImage(cgImage: frame, size: window.frame.size))
+                window.orderFrontRegardless()
+                defer { window.orderOut(nil) }
+                let overlay = SubtitleOverlay()
+                let target = CGWindowID(window.windowNumber)
+                let expected = CGRect(origin: .zero, size: window.frame.size)
+                for x in [80, 150] {
+                    window.setFrameOrigin(CGPoint(x: x, y: 100))
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.06))
+                    overlay.display(tile, box: box, window: expected, target: target)
+                    guard let panel = overlay.panel, panel.isVisible, panel.ignoresMouseEvents,
+                          abs(panel.frame.midX - window.frame.midX) < 3,
+                          abs(panel.frame.midY - (100 + 360 * box.midY)) < 2 else {
+                        throw Issue("Mask did not follow the generated window")
+                    }
+                }
+                window.orderOut(nil)
+                RunLoop.current.run(until: Date().addingTimeInterval(0.06))
+                overlay.display(tile, box: box, window: expected, target: target)
+                guard overlay.panel?.isVisible == false else { throw Issue("Mask survived hidden window") }
+                print("PASS live AppKit test window, move, click-through flag and hide")
+            }
+            context.interpolationQuality = .none
+            context.draw(tile, in: rect)
+            try save(context.makeImage()!, suffix: "-after")
+        }
+    }
+}

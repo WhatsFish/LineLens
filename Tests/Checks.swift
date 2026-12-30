@@ -2,6 +2,7 @@ import Foundation
 
 @main enum Checks {
     @MainActor static func main() async throws {
+        checkSubtitleMask()
         let form = PronunciationForm("**英** /ˌluːkˈwɔːm/ 美 /ˌluːkˈwɔːrm/ adj. 形容词")
         precondition(form.parts.map(\.accent) == [.british, .american, nil])
         precondition(form.parts.last?.text == "adj. 形容词" && form.missing.isEmpty)
@@ -339,6 +340,46 @@ import Foundation
         let review = ReviewItem(point: point, caption: caption)
         precondition(review.topic == topic && review.entry.expression == topic?.label && review.entry.sentence == source)
         print("PASS reusable phrase headings, grounded quotes and follow bookmarks")
+    }
+
+    @MainActor private static func checkSubtitleMask() {
+        let state = Controller()
+        precondition(VideoAction.allCases.map { $0.standard.label } == ["⌥1", "⌥2", "⌥3"])
+        let domain = UUID().uuidString
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        defaults.set(["modifiers": VideoAction.mask.standard.modifiers, "key": "3"], forKey: "videoShortcut.1")
+        state.restoreShortcuts(defaults: defaults)
+        precondition(state.shortcut(.read).label == "⌥3" && state.shortcut(.follow).label == "⌥2")
+        precondition(state.shortcut(.mask) != state.shortcut(.read) && state.shortcut(.mask) != state.shortcut(.follow))
+        state.follow.setMask(.automatic)
+        state.updateIcon()
+        precondition(state.masking && !state.tracking && state.follow.lines.isEmpty)
+        state.toggleSubtitleMask()
+        precondition(state.follow.mask == .off)
+        let size = CGSize(width: 400, height: 200)
+        let start = CGPoint(x: 300, y: 175), end = CGPoint(x: 100, y: 150)
+        let box = SubtitleMask.selection(from: start, to: end, size: size)!
+        precondition(box == CGRect(x: 0.25, y: 0.125, width: 0.5, height: 0.125))
+        precondition(SubtitleMask.selection(from: start, to: start, size: size) == nil)
+        let moved = CGRect(x: -1200, y: 120, width: 800, height: 400)
+        precondition(SubtitleMask.frame(box, in: moved, desktopTop: 900) == CGRect(x: -1000, y: 430, width: 400, height: 50))
+        let english = CGRect(x: 0.3, y: 0.1, width: 0.4, height: 0.05)
+        let han = CGRect(x: 0.35, y: 0.152, width: 0.3, height: 0.05)
+        let region = SubtitleMask.automaticBox(rows: [(han, "今天就到这吧")], english: [english], band: 0...1)!
+        precondition(region.minY >= english.maxY && region.contains(han))
+        precondition(SubtitleMask.automaticBox(rows: [(han, "今天就到这吧")], english: [], band: 0...1) == nil)
+        precondition(SubtitleMask.automaticBox(rows: [(han, "中文 Let's call it a day.")], english: [english], band: 0...1) == nil)
+        precondition(SubtitleMask.automaticBox(rows: [(han, "今天就到这吧")], english: [english], band: 0.3...1) == nil)
+        let session = FollowSession()
+        session.setMask(.fixed(box))
+        session.toggleMask()
+        precondition(session.mask == .off)
+        session.toggleMask()
+        precondition(session.mask == .fixed(box))
+        session.stop()
+        precondition(session.mask == .off && session.maskPreview == nil)
+        print("PASS Chinese subtitle mask alignment, manual scaling, toggle and cleanup")
     }
 
     @MainActor private static func checkConnections() async throws {

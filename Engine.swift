@@ -132,7 +132,8 @@ enum Reader {
         return rows.map(\.1).joined(separator: " ")
     }
 
-    static func subtitle(_ image: CGImage, web: Bool = false, title: String = "") throws -> String {
+    static func subtitle(_ image: CGImage, web: Bool = false, title: String = "",
+                         mask: ((CGRect?) -> Void)? = nil) throws -> String {
         let request = VNRecognizeTextRequest()
         request.recognitionLanguages = ["en-US", "zh-Hans"]
         request.recognitionLevel = .accurate
@@ -178,6 +179,10 @@ enum Reader {
                 group.append(Candidate(box: box, text: text, score: 0))
             }
         }
+        if let mask {
+            let english = group.map { SubtitleMask.map($0.box, from: request.regionOfInterest) }
+            mask(try? SubtitleMask.locate(in: image, english: english, band: band))
+        }
         if web, group.allSatisfy({ abs($0.box.midX - best.box.midX) < 0.085 }),
            let refined = try? captionBand(image, anchor: best.box, title: title, band: band),
            refined.count >= best.text.count * 2 / 3 && (group.count == 1 || refined.count >= group.map({ $0.text.count }).reduce(0, +) - 5) {
@@ -207,7 +212,17 @@ enum Reader {
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
 
-    static func capture(pid: pid_t, source: VideoSource? = nil, event: StudyEvent? = nil) async throws -> (CGWindowID, String) {
+    struct Capture {
+        let id: CGWindowID
+        let text: String
+        let frame: CGRect
+        let maskBox: CGRect?
+        let tile: CGImage?
+        let preview: CGImage?
+    }
+
+    static func capture(pid: pid_t, source: VideoSource? = nil, mask: SubtitleMask = .off,
+                        preview: Bool = false, event: StudyEvent? = nil) async throws -> Capture {
         let target: VideoSource
         if let source { target = source }
         else {
@@ -225,9 +240,17 @@ enum Reader {
         await event?("定位窗口", nil)
         let image = try await snapshot(window, maxWidth: 2200)
         await event?("截取画面", nil)
-        let text = try subtitle(image, web: web, title: target.title)
+        var box: CGRect?
+        let text: String
+        if mask == .automatic {
+            text = try subtitle(image, web: web, title: target.title) { box = $0 }
+        } else {
+            if case .fixed(let selection) = mask { box = selection }
+            text = try subtitle(image, web: web, title: target.title)
+        }
         await event?("OCR 与字幕合并", nil)
-        return (window.windowID, text)
+        return Capture(id: window.windowID, text: text, frame: window.frame, maskBox: box,
+                       tile: box.flatMap { SubtitleMask.mosaic(image, box: $0) }, preview: preview ? image : nil)
     }
 }
 

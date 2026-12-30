@@ -66,7 +66,7 @@ import SwiftUI
         state.onboarding = false
         state.setupPage = nil
         try render("home", 520, 680, home)
-        try render("standby", 320, 60, StandbyView(state: state))
+        try render("standby", 400, 60, StandbyView(state: state))
         state.settings = true
         try render("settings", 520, 680, home)
         try render("connections-dark", 520, 680, home, dark: true)
@@ -119,6 +119,9 @@ import SwiftUI
         let follow = FollowView(session: session, book: state.notebook).playbackPanelStyle()
         session.expanded = false
         try render("follow", 360, 170, follow, dark: true)
+        session.setMask(.automatic)
+        try render("follow-mask", 360, 170, follow, dark: true)
+        session.setMask(.off)
         session.expanded = true
         try render("follow-history", 360, 412, follow, dark: true)
         let pair = HStack(alignment: .top, spacing: 12) {
