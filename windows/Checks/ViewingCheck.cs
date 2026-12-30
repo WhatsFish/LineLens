@@ -4,6 +4,7 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Threading;
 using LineLens;
@@ -14,6 +15,20 @@ internal static class ViewingCheck
     private sealed class Lease(Action release) : IDisposable
     {
         public void Dispose() => release();
+    }
+
+    private static void CheckHeadingActions(LookupText heading, Pronunciation voice, BookmarkButton star)
+    {
+        heading.UpdateLayout();
+        var play = voice.Children.OfType<Button>().Single();
+        var left = play.TranslatePoint(new Point(), heading);
+        var right = star.TranslatePoint(new Point(), heading);
+        var start = heading.Document.ContentStart.GetNextInsertionPosition(LogicalDirection.Forward)!;
+        var first = start.GetCharacterRect(LogicalDirection.Forward);
+        Require(play.IsVisible && star.IsVisible && play.RenderSize == star.RenderSize &&
+            Math.Abs(left.Y - right.Y) < 1 && right.X - left.X - play.ActualWidth >= 4 &&
+            Math.Abs(left.Y + play.ActualHeight / 2 - first.Y - first.Height / 2) <= 3,
+            $"Misaligned heading actions: {left}, {right}, first character {first}");
     }
 
     public static void CheckBindings()
@@ -322,6 +337,9 @@ internal static class ViewingCheck
                 await Until(() => main.CopyNotes.IsEnabled && view.ParentRow.IsVisible, "compact word");
                 Require(mock.Requests.Last().Expression == scene.Phrase && mock.Requests.Last().Previous == previous, "Wrong phrase or context");
                 await Shot(card, "word-lookup");
+                CheckHeadingActions(view.ParentHeading, view.ParentVoice, view.ParentStar);
+                Require(view.PhraseVoice.Children.Count == 0 && view.WordVoices.Children.Count == 2 &&
+                    view.Star.IsVisible, "Word actions replaced the accent row");
                 Click(view.ParentStar);
                 await Until(() => main.Book.Entries.Count == 1, "parent star");
                 Click(card.Back);
@@ -330,6 +348,7 @@ internal static class ViewingCheck
                 Require(view.Heading.Text == scene.Phrase && Equals(view.Star.Content, "★") &&
                     mock.Requests.Count == requests + 1, "Return or source click reissued a request");
                 await Shot(card, "reading-saved");
+                CheckHeadingActions(view.Heading, view.PhraseVoice, view.Star);
                 if (directory != null) await UiCapture.Playback(panel, card, directory);
                 panel.Left = card.Left;
                 panel.Top = card.Top;

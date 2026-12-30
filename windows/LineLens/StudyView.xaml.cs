@@ -23,6 +23,15 @@ public partial class StudyView : UserControl
     // a separate detail viewport and a fallback for very short work areas.
     internal void UsePanelLayout()
     {
+        var action = (Style)FindResource("HeadingAction");
+        foreach (var (heading, voice, star) in new[] { (Heading, PhraseVoice, Star), (ParentHeading, ParentVoice, ParentStar) })
+        {
+            heading.Margin = new Thickness(-2, 2, 0, 0);
+            voice.Resources[typeof(Button)] = action;
+            voice.Margin = new Thickness(6, 0, 0, 0);
+            star.Style = action;
+            star.Margin = new Thickness(6, 0, 0, 0);
+        }
         SourceLine.Visibility = Visibility.Visible;
         Layout.Children.Remove(Sections);
         panelBody = new StackPanel { Children = { Sections } };

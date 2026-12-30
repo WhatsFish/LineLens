@@ -64,6 +64,7 @@ Windows 列依据[使用指南和测试入口](../windows/README.md)。实现记
 
 | 优先级 | 场景和 Mac 目标 | Windows 当前证据 | 实机对照 |
 |---|---|---|---|
+| P0 | 精读浮窗标题操作 | Windows 源码 `--watch-ui`：call it a day → 点 call → 收藏原短语 → 返回，核对发音与星标等宽等高、对齐首行。另用 Be that as it may 和折行释义在 388 DIP 宽、96/120/144 DPI 离屏渲染 | 对照 Mac，短语发音和收藏在标题右侧，单词英美发音仍在音标旁。未改系统缩放，未发布 |
 | P0 | 快捷键精读等待 | Windows 源码 `--cards-ui`：示例字幕 I am asking you to take a few ounces of lukewarm coffee.，模拟延迟和分段回复；原句保留，首译替换占位，生成中可停止，隐藏、取消、失败、Esc 和完成均停止动画 | 对照 Mac `StudyProgress`，识别时不显示占位，关闭动画保留静态波形。Windows 独立桌面渲染，未验证物理热键和播放器前台焦点；未发布 |
 | P0 | 输入、精读、深浅色信息层级 | `--cards-ui` [主页](https://github.com/user-attachments/assets/faafeb1f-9b94-4c98-a413-cfcdfd8cff03) → [精读](https://github.com/user-attachments/assets/66b4905b-ff49-4a67-a074-5b6adaea1047) · [深色](https://github.com/user-attachments/assets/5626861d-3ac0-4d83-a741-8462894feec2)；默认 580×750、窄窗 492×610 DIP，长页与切页通过 | 固定场景 520×680；窄窗使用单层纵向滚动，末行可达。待实屏变更 DPI |
 | P0 | 跟看、历史、双窗、Esc | `--watch-ui` 当前句与倒序历史分别点读，旧句不带后文。[双窗](https://github.com/user-attachments/assets/46712775-b18c-48ac-94c1-35c6a46ba823)移动避让，Esc 先关菜单再[仅留跟看](https://github.com/user-attachments/assets/95400cae-9dbc-45f7-8a2f-e3fe1902d1fa) | Windows 跟看按句号拆分最后一帧，暂停精读保留完整输入。浅灰、黑底两档已渲染；样例窗口恢复 WPF 激活，真实前台焦点、WGC 与桌面合成待测 |
