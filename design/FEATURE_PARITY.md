@@ -29,6 +29,8 @@
 
 ### Windows 遮中文
 
+[Windows PR #45](https://github.com/WhatsFish/LineLens/pull/45) · [同场景前后图、双行字幕与冲突恢复](https://github.com/WhatsFish/LineLens/pull/45#issuecomment-8233448690)。仅源码，生成帧合成与 WPF 客户区离屏渲染，不是实机播放器截图。
+
 基于 [#43](https://github.com/WhatsFish/LineLens/pull/43) `44ffccb`。`--controls-ui`、`--watch-ui`、默认 Checks：旧双键、第三键单独回退及均冲突后手动选窗；独立模式回放网页双语帧，两套后端各新增历史、模拟提取和精读请求均为 0。`--mask`：两后端分别通过上述 6 个舞台场景的英文保护与中文定位；另测短、长、换位、换行、舞台、纯英文、空白和仅网页，均定位 5/5、误收 0/2，整句内置 6/6、系统 5/6（Let's → Letts）。隔离桌面验证非激活、穿透样式、移动、隐藏、失权模拟、迟到与手动比例。空白后阻塞，观察到可见至隐藏 264 ms；纯英文入队至隐藏 31 ms，均单次。
 
 Windows 11 26200 / Ryzen 7 7800X3D，1280×720 短、长、换位循环，各 24 帧，内存 BGRA 复制至返回，中位数/P95（ms）。内置 PP-OCRv6 Tiny/Small 纯文本 51.4/59.3、完整定位含马赛克 50.6/60.4、位置提示 49.0/56.1；系统纯文本 27.7/33.2、完整定位 26.7/33.5。单轮波动不代表提速。内置另测复制到 WPF 离屏绘制 109.0/116.4 ms。`--live`、`--video` 在非交互桌面 WGC 返回窗口过小；真实取帧到显示、露字与残留、托盘、鼠标穿透、全屏浏览器与播放器、混合 DPI 多屏留给 [#42](https://github.com/WhatsFish/LineLens/issues/42) 交互桌面复测。
