@@ -633,12 +633,20 @@ public partial class MainWindow : Window
                 studySession = new StudySession(line, context, service);
             Notice(request.IsSentence ? "正在翻译并分析台词…" : request.Word.Length > 0
                 ? $"正在查阅「{request.Word}」…" : $"正在讲解「{request.Topic!.Label}」…");
+            bool waiting = false;
             bool reused = await studySession.LoadAsync(request, token, card =>
             {
                 if (operation != current || token.IsCancellationRequested) return;
                 Timings.Observe(request, card);
                 DisplayCard();
                 if (card != null) Notice(request.Word.Length > 0 ? "正在补充词条…" : "正在生成讲解…");
+            }, progress: progress =>
+            {
+                if (operation != current || token.IsCancellationRequested) return;
+                Timings.Observe(progress);
+                if (progress.WaitStatus != null) Notice(progress.WaitStatus);
+                else if (waiting) Notice("正在请求…");
+                waiting = progress.WaitStatus != null;
             });
             token.ThrowIfCancellationRequested();
             Timings.Finish(reused ? "缓存复用" : "完成", reused);

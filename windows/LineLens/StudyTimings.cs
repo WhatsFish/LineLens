@@ -2,6 +2,10 @@ using System.Diagnostics;
 
 namespace LineLens;
 
+internal enum ModelStage { Waiting, Sending, StreamHeaders, JsonHeaders, Reasoning, FirstText, Completed }
+
+internal readonly record struct ModelProgress(ModelStage Stage, string? WaitStatus = null);
+
 internal sealed class StudyTimings
 {
     private readonly List<string> entries = [];
@@ -39,6 +43,22 @@ internal sealed class StudyTimings
             stages.Add($"首段详解 {ms} ms");
             detail = true;
         }
+    }
+
+    public void Observe(ModelProgress progress)
+    {
+        if (!clock.IsRunning) return;
+        string? stage = progress.Stage switch
+        {
+            ModelStage.Sending => "发出请求",
+            ModelStage.StreamHeaders => "响应头（流式）",
+            ModelStage.JsonHeaders => "响应头（整包）",
+            ModelStage.Reasoning => "首段推理",
+            ModelStage.FirstText => "首段正文",
+            ModelStage.Completed => "完整响应",
+            _ => null
+        };
+        if (stage != null) stages.Add($"{stage} {clock.ElapsedMilliseconds} ms");
     }
 
     public void Finish(string status, bool reused = false)

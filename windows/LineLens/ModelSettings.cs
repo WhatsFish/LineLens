@@ -1,4 +1,5 @@
 using System.IO;
+using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -46,6 +47,14 @@ internal sealed class ModelSettings
     public required string Model { get; init; }
     public required string Key { get; init; }
     public required bool Chat { get; init; }
+    public bool Streaming { get; init; } = true;
+    public bool FastStudy { get; init; } = true;
+    public bool NeedsValidation { get; init; }
+    internal HttpClient? Transport { get; init; }
+    internal bool IsKimi => Provider == Provider.Catalog && PresetId == "moonshotai-cn";
+    public static bool SupportsFastStudy(Provider provider, string? presetId, string model, bool chat) =>
+        chat ? provider == Provider.Catalog && presetId == "moonshotai-cn" && model == "kimi-k3.2-flash"
+            : provider == Provider.Magpie && model == "copilot/gpt-6.1-terra";
     // Missing on legacy profiles. An extraction preference is not permission
     // to send text to a newly discovered or configured service.
     public bool AllowText { get; init; }
@@ -93,6 +102,8 @@ internal sealed class ModelSettings
 
 internal sealed class SettingsStore(string path)
 {
+    public bool Exists => File.Exists(path);
+
     public static SettingsStore ForUser() => new(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LineLens", "model.dat"));
 

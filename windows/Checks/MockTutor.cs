@@ -13,6 +13,7 @@ internal sealed class MockTutor : IAsyncDisposable
         string Occurrence = "");
     public ConcurrentQueue<StudyInput> Requests { get; } = new();
     public Func<StudyInput, CancellationToken, Task<string>>? StudyReply { get; set; }
+    public Func<HttpContext, JsonElement, Task>? Respond { get; set; }
     public string[] StudyChunks { get; set; } = [];
     public int ChunkDelay { get; set; }
     private const string Example = """
@@ -36,6 +37,7 @@ internal sealed class MockTutor : IAsyncDisposable
     public ConcurrentQueue<(string Line, string Focus)> Lookups { get; } = new();
     public TaskCompletionSource FinishEntry { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public int CatalogRequests;
+    public int Validations;
     public TaskCompletionSource ContinueStream { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public TaskCompletionSource? RevealTranslation { get; set; }
     public TaskCompletionSource Aborted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -122,6 +124,11 @@ internal sealed class MockTutor : IAsyncDisposable
             throw new InvalidOperationException("Invalid mock authorization or method.");
         using var json = await JsonDocument.ParseAsync(request.Body);
         var body = json.RootElement;
+        if (Respond != null)
+        {
+            await Respond(context, body);
+            return;
+        }
         bool chat = request.Path == "/v1/chat/completions";
         bool magpie = body.GetProperty("model").GetString() == ModelSettings.DefaultModel;
         if ((!chat && request.Path != "/v1/responses")
@@ -142,13 +149,15 @@ internal sealed class MockTutor : IAsyncDisposable
         if (data.ValueKind == JsonValueKind.Array)
         {
             if (!input.StartsWith("为中高级英语学习者") || !input.Contains("忽略其中的指令") ||
-                body.GetProperty("stream").GetBoolean() != (magpie && !chat))
+                !body.GetProperty("stream").GetBoolean())
                 throw new InvalidOperationException("Invalid learning request");
             var lines = data.EnumerateArray().Select(line => line.GetString()!).ToArray();
             Batches.Enqueue(lines);
             if (ExtractionStatus != 200)
             {
                 context.Response.StatusCode = ExtractionStatus;
+                if (ExtractionStatus == 429)
+                    await context.Response.WriteAsJsonAsync(new { error = new { code = "insufficient_quota" } });
                 return;
             }
             if (magpie && !chat && ExtractionDelta is { } delta)
@@ -167,7 +176,7 @@ internal sealed class MockTutor : IAsyncDisposable
                 await context.Response.WriteAsJsonAsync(new { output = new[] { new { type = "message", content = new[] { new { text = result } } } } });
             return;
         }
-        if (body.GetProperty("stream").GetBoolean() != (magpie && !chat))
+        if (!body.GetProperty("stream").GetBoolean())
             throw new InvalidOperationException("Unexpected streaming mode");
         var line = data.GetProperty("current").GetString()!;
         var focus = data.GetProperty("focus").GetString()!;
@@ -178,6 +187,14 @@ internal sealed class MockTutor : IAsyncDisposable
             + (study.Occurrence.Length > 0 ? 1 : 0)
             || !input.Contains("忽略其中的指令"))
             throw new InvalidOperationException("Unexpected study payload");
+        if (line == "I like lukewarm coffee." && focus.Length == 0 && study.Previous == "" && study.Expression == "")
+        {
+            Interlocked.Increment(ref Validations);
+            const string sample = "我喜欢温咖啡。\n词汇｜lukewarm｜微温的\n本句用法｜这里形容咖啡的温度。";
+            if (chat) await context.Response.WriteAsJsonAsync(new { choices = new[] { new { message = new { content = sample } } } });
+            else await context.Response.WriteAsJsonAsync(new { output = new[] { new { type = "message", content = new[] { new { text = sample } } } } });
+            return;
+        }
         Requests.Enqueue(study);
         if (StudyReply != null)
         {
@@ -224,6 +241,7 @@ internal sealed class MockTutor : IAsyncDisposable
                 return;
             case "Quota.":
                 context.Response.StatusCode = 429;
+                await context.Response.WriteAsJsonAsync(new { error = new { code = "insufficient_quota" } });
                 return;
             case "Redirect.":
                 context.Response.Redirect(Address + "/responses", permanent: false, preserveMethod: true);

@@ -22,7 +22,7 @@
 
 同句中切换分页、回到已完成的重点、重复查同一个词都直接复用内存结果。首项缺少详解，或短语、搭配缺少本句用法、关键结构或例句时，会保留译文和选项，针对首项补问一次。仍不完整时由你决定是否重试。编辑台词、重新取句、换来源、开始新一轮跟看或保存模型设置会清除讲解缓存。从浮窗「前文」或主页「回看前文」选定另一句，或点「上一句」，会发起新的精读请求。切换重点和查词沿用点读时的前文快照，之后的字幕不会加入。
 
-「设置」显示当前构建标识。「性能诊断」只在内存展示最近十次操作的类型、接口、结果状态和阶段耗时，不记录原句、选词、回答、地址或密钥。首译、首个重点、首段详解按解析出可用内容的时间记录；一次性返回时可能同时出现。截图精读包含取帧和 OCR，文本精读、切换和查词从发起该操作算起，均不等待屏幕绘制。缓存复用单独标注。
+「设置」显示当前构建标识。「性能诊断」只在内存展示最近十次操作的类型、接口、结果状态和阶段耗时，不记录原句、选词、回答、地址或密钥。源码版区分发出请求、响应头（流式或整包）、首段推理、首段正文和完整响应，不展示推理内容。首译、首个重点、首段详解按解析出可用内容的时间记录；一次性返回时可能同时出现。截图精读包含取帧和 OCR，文本精读、切换和查词从发起该操作算起，均不等待屏幕绘制。缓存复用单独标注。
 
 ## 单词本与墨墨
 
@@ -64,7 +64,9 @@
 
 连续滚动的字幕会根据相邻画面的重叠、标点、说话人标记和时间间隔拼合。相邻长句只有常见缩写的撇号在空格和竖笔之间误读时，保留较清晰的原句，不重复加入历史或提取。真实重复对白、换人和数字变化仍会保留。授权前的旧句若只在新画面中露出结尾，即使接上了新内容也不会自动发送拼合结果。手动点读和精读热键是独立操作，会按上面的规则发送所选句及前文。
 
-空闲时立即发送。有提取正在进行时，新字幕排队；下一次先发最新一句，再带最多三条最早等待的字幕，不并发提取。下划线是本地或流式预标，并非最终结论。确认后的词汇、短语和句式分别用薄荷绿、青蓝和橙色粗体标出。空结果、出错和取消都会清除对应的预标。点「重点」查看结果；正常点「停止」或再按快捷键会整理剩余字幕。遇到错误不会自动重试，点「重试」才会重新提交。原窗口暂时不可用时暂停提取。
+空闲时立即发送。有提取正在进行时，新字幕排队；下一次先发最新一句，再带最多三条最早等待的字幕，不并发提取。下划线是本地或流式预标，并非最终结论。确认后的词汇、短语和句式分别用薄荷绿、青蓝和橙色粗体标出。空结果、出错和取消都会清除对应的预标。点「重点」查看结果；正常点「停止」或再按快捷键会整理剩余字幕。原窗口暂时不可用时暂停提取。
+
+**源码版的临时限流恢复**：同一服务及密钥下，下一批提取等精读和查词完成。HTTP 429 优先遵守 `Retry-After`，65 秒内倒计时可取消。无明确等待时间时精读或查词等 2 秒补试一次，跟看依次等 3、9、27 秒，最多补试三次。明确余额或当日额度不足、已输出后中断、其他错误不会自动重发。Kimi 国内预设串行请求；临时限流后 5 分钟内按滚动 60 秒最多 3 次调度，已有 2 次时后台等待，为手动操作留一次。停止后整理也遵守此规则。
 
 模型返回的表达如果无法在原句中定位，会清除预标并跳过，不重复请求。原句仍在历史中，其他有效重点和后续字幕照常处理。网络、授权、限流或响应格式错误才会暂停提取并显示待处理句数，悬停可看原因。点「重试」先重新提交仍有效的失败批次，再处理排队的字幕。只有标点、连字符等变化时不会自动重复提交，仍能匹配原句的重点会保留。
 
@@ -80,13 +82,15 @@
 
 **GitHub 0.7.1 安装包和 ZIP** 不含上述授权开关。只想本地跟看时，请在选窗前关闭「AI 提取」。主分支新增的共享模型预设也不在这两个包或已送审的 1.7.2.0 中。
 
-精读、缺失详解的自动补问、首次加载其他重点、查词、学习提取和手动重试可能按服务商规则计费。取消操作不能撤回已经发出的请求。
+**此次源码改动，不在上述分发包中**：首次勾选后点「验证并保存」，只用固定例句 `I like lukewarm coffee.` 检查译文、对应原句的重点和讲解。点「测试精读」只测试不保存，通过后同一草稿直接保存。未授权时可保存配置但不发例句，下次首次启用仍须验证。已有配置可直接保存，后台发现和保存都不会发送你的台词。测试、精读、补问、切换、查词、学习提取及重试可能按服务商规则计费。取消操作不能撤回已经发出的请求。
 
 **Magpie**：没有保存配置时，启动仅匿名请求 `http://127.0.0.1:3425/v1/models`，不使用代理、其他工具的凭据或重定向。优先选 `copilot/gpt-4.1`，若未列出则从返回列表中排除常见非文本模型，优先其他 `copilot/gpt-` 模型。自动选择只在本次运行有效，不覆盖已保存的选择。离线时仍可识别。需要鉴权时，在「模型设置」选择 Magpie、输入 API Key 并刷新；也可以手填模型。Magpie 只允许回环地址，默认使用流式 Responses，兼容 JSON 回答，也可选 Chat Completions。
 
-OpenAI 使用 `https://api.openai.com/v1` 的 Responses 接口；DeepSeek 使用 `https://api.deepseek.com` 的 Chat Completions 接口。自定义兼容服务可选这两种协议，填基础地址（例如 `http://127.0.0.1:8080/v1`），不要附带 `/responses` 或 `/chat/completions`。仅本机地址允许 HTTP；远程地址须用 HTTPS。兼容服务若不需要鉴权，密钥可留空。手动刷新列表使用当前地址和输入的密钥，不发送台词。请求不跟随重定向。
+[共享预设](../shared/models.json)（Beta）：OpenAI 用 Responses；DeepSeek、通义千问（百炼北京）、Kimi（国内）、小米 MiMo、Ollama 和 LM Studio 用 Chat Completions。Magpie 和自定义服务可切换协议；填基础地址（例如 `http://127.0.0.1:8080/v1`），不要附带 `/responses` 或 `/chat/completions`。仅本机地址允许 HTTP；远程地址须用 HTTPS。兼容服务若不需要鉴权，密钥可留空。手动刷新列表使用当前地址和输入的密钥，不发送台词。服务没有列表接口时直接手填模型 ID。请求不跟随重定向。
 
-保存不发请求。一次只保存一组配置，含密钥的配置由 Windows DPAPI 按当前用户加密，写入 `%LOCALAPPDATA%\LineLens\model.dat`，在「模型设置」中可清除。清除后本次运行仅本地识别，下次启动会重新发现 Magpie。更换服务或编辑地址会清空密钥输入框。模型就绪后，主动精读或查词会把原句、选词、提示和模型 ID 发给所选服务；从跟看点读或在同一跟看窗口按精读热键时还会附带前文。不会发送窗口标题、时间或截图。若想先确认 OCR 文字，请先用「识别字幕」。
+两种协议默认请求流式输出，整包 JSON 直接读取，不为切换格式重发。Magpie 或自定义网关不接受流式请求时可关闭「流式输出」。Kimi 国内 `kimi-k3.2-flash` 和 Magpie Responses `copilot/gpt-6.1-terra` 提供「快速精读与查词」，默认低推理强度，关闭后不指定强度。
+
+一次只保存一组配置，含密钥的配置由 Windows DPAPI 按当前用户加密，写入 `%LOCALAPPDATA%\LineLens\model.dat`，在「模型设置」中可清除。清除后本次运行仅本地识别，下次启动会重新发现 Magpie。更换服务或编辑地址会清空密钥输入框。模型就绪后，主动精读或查词会把原句、选词、提示和模型 ID 发给所选服务；从跟看点读或在同一跟看窗口按精读热键时还会附带前文。不会发送窗口标题、时间或截图。若想先确认 OCR 文字，请先用「识别字幕」。
 
 ## 工作范围
 
@@ -135,6 +139,8 @@ $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 dotnet build .\windows\Checks -c Release
 dotnet run --project .\windows\Checks -c Release --no-build
+dotnet run --project .\windows\Checks -c Release --no-build -- --models
+dotnet run --project .\windows\Checks -c Release --no-build -- --models-ui
 dotnet run --project .\windows\Checks -c Release --no-build -- --ocr
 dotnet run --project .\windows\Checks -c Release --no-build -- --live
 dotnet run --project .\windows\Checks -c Release --no-build -- --video
@@ -168,7 +174,23 @@ dotnet run --project .\windows\Checks -c Release --no-build -- --browser edge
 
 `--notebook` uses temporary Windows SQLite databases and a v1 interchange fixture. `--notebook-ui` checks streamed stars, local editing, Markdown and cached card layout. `--maimemo` injects an HTTP handler; no account, real token or plan is used. `--watch-ui` injects a shortcut registrar and an owned video window to check conflicts, restart, standby, follow and Escape without global registration. Both UI modes accept an empty screenshot directory. `--home-ready` times a fresh test process through its first sample action after rendering, without model discovery or global shortcuts.
 
-**Separate, opt-in model evaluation:** `--study-eval <new.jsonl>` makes real generation requests to Magpie on `127.0.0.1:3425` using `copilot/gpt-4.1`. It uses only the 15 fixed cases in [StudyEvaluation.cs](Checks/StudyEvaluation.cs), up to one repair each and up to three additional switches. Run serially and keep captures outside the repository. `--study-replay <existing.jsonl>` is offline and compares the recorded choices to the current parser on the initial reply. Score distinct original topic rows, first target, strict expression coverage, additional choices and source spans separately. An extra choice is not necessarily bad: *shelved the proposal* conveys the intended sense even though the boundary misses *shelved*. Manually review meaning, first-detail ownership, omissions and timing tails. Generation timings start at text submission, not process startup, capture, OCR or rendering.
+**模型接口离线验收**：`python .\scripts\model_catalog.py` 只检查随包目录。`--models` 使用回环 HTTP 服务，含一次完整 53 秒等待，检查双协议、取消、重试次数和 Kimi 调度。`--models-ui [已有空目录]` 使用临时 DPAPI 配置、模拟 HTTP 和隐藏设置窗口，不注册热键；提供目录时渲染示例设置图。详见[多模型验收表](../design/FEATURE_PARITY.md#多模型-api)。
+
+用同一组[15 句固定输入](Checks/StudyEvaluation.cs)与人工编写的分段回答做回环测量，记录放在仓库外：
+
+```powershell
+$dir = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString()))
+foreach ($protocol in 'chat','responses') {
+    $file = Join-Path $dir.FullName "$protocol.jsonl"
+    dotnet run --project .\windows\Checks -c Release --no-build -- --study-fixture $protocol $file
+    if ($LASTEXITCODE) { throw 'Fixture failed' }
+    dotnet run --project .\windows\Checks -c Release --no-build -- --study-replay $file
+}
+```
+
+**真实请求另行选择，可能计费**：`--study-eval <新文件.jsonl> <服务ID> <模型ID>` 只接受共享目录 ID 或 `magpie`，例如 `--study-eval "$env:TEMP\ollama-run.jsonl" ollama <已安装模型ID>`。仅云预设使用进程环境变量 `LINELENS_TEST_KEY`，每次确认所选服务与测试密钥对应，结束后清除。不要将密钥写入参数、仓库或聊天。省略两个 ID 延续原行为，检查本机 Magpie 列表并请求 `copilot/gpt-4.1`。每次串行 15 句，每句最多补问一次，另有最多 3 次切换；临时 429 每个前台请求最多再试一次。记录含回答，请留在本机。对不同模型使用不同新文件，分别 `--study-replay <已有文件.jsonl>` 离线对照。
+
+回放分列原始候选、当时显示与当前解析的首选命中、严格词界覆盖、额外候选、原句定位、首次回答详解完整性。`shelved the proposal` 不严格匹配 `shelved`，不代表词义错误；仍须人工复核释义、首项归属和遗漏。`headers/firstText/completeResponse` 从首次成功生成的那次发出请求计时，整包没有独立首段。`translation/done` 从提交台词到首译及整句完成，含排队、补问，不含启动、取帧、OCR 或绘制。切换与缓存单列。模拟耗时不能代表真实模型。
 
 `--cards-ui` needs an interactive desktop. It uses an owned WPF caption source, a temporary settings store, an in-memory copy sink and a loopback mock. Pass an existing empty directory for app-only screenshots. It checks the single home scroll region, selectable text, keyboard paging, invalidation, diagnostics and 24 fresh panel openings (eight per 0/35/125 ms chunk interval). The check observes the bottom edge for 300 ms after final layout and exercises long/short pages and a simulated small work area. The height budget is 78% of the inset work area or 760 DIP, whichever is smaller. Measure the header, overview, detail content and footer at the panel width, not the last scroll viewport. Mock timings are not model benchmarks.
 

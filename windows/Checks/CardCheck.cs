@@ -243,7 +243,9 @@ internal static class CardCheck
         await Load(new());
         var original = session.Card;
         var second = new StudyRequest("cold", WordIndex: line.LastIndexOf("cold", StringComparison.Ordinal));
-        Require(!await Load(second) && session.Card?.Selected?.Meaning == "胆怯" &&
+        var stages = new List<ModelStage>();
+        Require(!await session.LoadAsync(second, default, _ => { }, progress: p => stages.Add(p.Stage)) &&
+            stages.Contains(ModelStage.Sending) && stages.Contains(ModelStage.Completed) && session.Card?.Selected?.Meaning == "胆怯" &&
             mock.Requests.Last() is { Occurrence: "2", Expression: "got cold feet", Previous: "Context." }, "Wrong idiom occurrence");
         Require(!await Load(new("cold")) && session.Card?.Selected?.Meaning == "冷" &&
             mock.Requests.Last() is { Occurrence: "1", Expression: "" }, "Lookup cache mixed identical spellings");
@@ -298,8 +300,10 @@ internal static class CardCheck
         mock.Requests.Clear();
         mock.StudyReply = (input, _) => Task.FromResult(input.Expression == "" ? brief + "\n本句用法｜仔细查阅法规。" : detail);
         session = new(source, "", model);
-        await session.LoadAsync(new(), default, _ => { });
-        Require(mock.Requests.Count == 2 && session.Card?.HasExplanation() == true, "Missing structure and example not repaired");
+        int completions = 0;
+        await session.LoadAsync(new(), default, _ => { }, progress: p => { if (p.Stage == ModelStage.Completed) completions++; });
+        Require(mock.Requests.Count == 2 && completions == 2 && session.Card?.HasExplanation() == true,
+            "Missing structure and example not repaired or repair progress lost");
         using var cts = new CancellationTokenSource();
         session = new(source, "", model);
         try

@@ -21,6 +21,11 @@ internal static class Program
         LearningCheck.CheckRules();
         StudyCheck.CheckAddresses();
         ViewingCheck.CheckBindings();
+        if (args is ["--models"])
+        {
+            ModelCheck.RunAsync().GetAwaiter().GetResult();
+            return 0;
+        }
         if (args is ["--maimemo"])
         {
             MaiMemoCheck.RunAsync().GetAwaiter().GetResult();
@@ -41,6 +46,16 @@ internal static class Program
             StudyEvaluation.RunAsync(output).GetAwaiter().GetResult();
             return 0;
         }
+        if (args is ["--study-eval", var file, var provider, var model])
+        {
+            StudyEvaluation.EvaluateAsync(file, provider, model).GetAwaiter().GetResult();
+            return 0;
+        }
+        if (args is ["--study-fixture", "chat" or "responses", var capture])
+        {
+            StudyEvaluation.FixtureAsync(capture, args[1] == "chat").GetAwaiter().GetResult();
+            return 0;
+        }
         if (args is ["--cards"])
         {
             CardCheck.CheckRequestsAsync().GetAwaiter().GetResult();
@@ -53,13 +68,15 @@ internal static class Program
             return 0;
         }
         if (args.Length == 0) return 0;
-        if (args is not (["--ocr"] or ["--ocr-eval", "create" or "system" or "tiny" or "en" or "small", _, "development" or "holdout"]
+        if (args is not (["--models-ui"] or ["--models-ui", _]
+            or ["--ocr"] or ["--ocr-eval", "create" or "system" or "tiny" or "en" or "small", _, "development" or "holdout"]
             or ["--live"] or ["--live", _] or ["--video"] or ["--browser", "chrome" or "edge"]
             or ["--notebook-ui" or "--watch-ui" or "--controls-ui"] or ["--notebook-ui" or "--watch-ui" or "--controls-ui", _]
             or ["--study"] or ["--study", _] or ["--image" or "--image-prefix", _, _] or ["--magpie"] or ["--discover"]
             or ["--words" or "--follow" or "--learning-ui" or "--learning-ui-local" or "--density" or "--cards-ui"]
             or ["--magpie" or "--words" or "--follow" or "--learning-ui" or "--density" or "--cards-ui", _] or ["--tray" or "--tray-local"]))
         {
+            Console.Error.WriteLine("Models: --models | --models-ui [screenshot directory] | --study-fixture chat|responses new.jsonl | --study-eval new.jsonl [preset-id model-id] (live model)");
             Console.Error.WriteLine("Checks [--ocr | --ocr-eval create|system|tiny|en|small directory development|holdout | --live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --image-prefix file.png prefix | --magpie [screenshot directory] | --discover | --words [screenshot directory] | --follow [screenshot directory] | --tray | --tray-local | --learning | --learning-ui [screenshot directory] | --learning-ui-local | --density [screenshot directory] | --cards | --cards-ui [screenshot directory] | --notebook | --notebook-ui [screenshot directory] | --maimemo | --watch-ui [screenshot directory] | --controls-ui [screenshot directory] | --home-ready | --study-replay existing.jsonl | --study-eval new.jsonl (live model)]");
             return 2;
         }
@@ -70,6 +87,7 @@ internal static class Program
         {
             run = args[0] switch
             {
+                "--models-ui" => ModelSettingsCheck.RunAsync(args.ElementAtOrDefault(1)),
                 "--ocr" => OcrCheck.CheckBundledAsync(),
                 "--ocr-eval" => OcrCheck.RunAsync(args[1], args[2], args[3] == "holdout"),
                 "--video" => VideoCheck.PlayAsync(),

@@ -353,33 +353,34 @@ internal static class StudyCheck
     internal static bool HasPhrase(MainWindow main) =>
         Answer(main).Contains("短语｜call it a day");
 
-    internal static void SetPermission(MainWindow main, bool allowed)
+    internal static void SetPermission(MainWindow main, bool allowed) =>
+        SaveModel(main, dialog => dialog.ShareText.IsChecked = allowed);
+
+    internal static void Configure(MainWindow main, MockTutor mock) => SaveModel(main, dialog =>
     {
+        dialog.Service.SelectedIndex = (int)Provider.Custom;
+        dialog.Address.Text = mock.Address;
+        dialog.Model.Text = "local-mock";
+        dialog.Secret.Password = mock.Key;
+        dialog.ShareText.IsChecked = true;
+    });
+
+    private static void SaveModel(MainWindow main, Action<SettingsWindow> configure)
+    {
+        var timeout = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+        SettingsWindow? dialog = null;
         var action = main.Dispatcher.InvokeAsync(() =>
         {
-            var dialog = main.OwnedWindows.OfType<SettingsWindow>().Single();
-            dialog.ShareText.IsChecked = allowed;
+            dialog = main.OwnedWindows.OfType<SettingsWindow>().Single();
+            timeout.Tick += (_, _) => dialog.Close();
+            timeout.Start();
+            configure(dialog);
             Click(dialog.Enable);
-            if (dialog.IsVisible) dialog.Close();
         });
         Click(main.Settings);
+        timeout.Stop();
         action.Task.GetAwaiter().GetResult();
-    }
-
-    internal static void Configure(MainWindow main, MockTutor mock)
-    {
-        main.Dispatcher.InvokeAsync(() =>
-        {
-            var dialog = main.OwnedWindows.OfType<SettingsWindow>().Single();
-            dialog.Service.SelectedIndex = (int)Provider.Custom;
-            dialog.Address.Text = mock.Address;
-            dialog.Model.Text = "local-mock";
-            dialog.Secret.Password = mock.Key;
-            dialog.ShareText.IsChecked = true;
-            Click(dialog.Enable);
-            if (dialog.IsVisible) dialog.Close();
-        });
-        Click(main.Settings);
+        Require(dialog?.DialogResult == true, $"Model settings did not save: {dialog?.Error.Text}");
     }
 
     internal static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

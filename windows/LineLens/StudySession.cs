@@ -75,7 +75,7 @@ internal sealed class StudySession(string source, string previous, ModelSettings
     }
 
     public async Task<bool> LoadAsync(StudyRequest request, CancellationToken token, Action<StudyCard?> changed,
-        Action<string>? observeReply = null)
+        Action<string>? observeReply = null, Action<ModelProgress>? progress = null)
     {
         token.ThrowIfCancellationRequested();
         if (request.Word.Length != 0)
@@ -119,7 +119,7 @@ internal sealed class StudySession(string source, string previous, ModelSettings
             if (request.Topic != null && preview.Sections.Count == 0) return;
             Card = Combine(preview);
             changed(Card);
-        }, focus, previous, topic: target ?? parent, wordIndex: request.WordIndex);
+        }, focus, previous, topic: target ?? parent, progress: progress, wordIndex: request.WordIndex);
         token.ThrowIfCancellationRequested();
         observeReply?.Invoke(answer);
         var parsed = Parse(answer, false);
@@ -143,7 +143,7 @@ internal sealed class StudySession(string source, string previous, ModelSettings
             sentence = Card = parsed;
             changed(Card);
             token.ThrowIfCancellationRequested();
-            await LoadAsync(new(Topic: selected), token, changed, observeReply);
+            await LoadAsync(new(Topic: selected), token, changed, observeReply, progress: progress);
             token.ThrowIfCancellationRequested();
             sentence = Card;
             sentenceComplete = true;
