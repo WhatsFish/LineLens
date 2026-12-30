@@ -66,7 +66,7 @@ public partial class FollowWindow : Window
     private void Refresh()
     {
         Status.ToolTip = Status.Text = session.Status;
-        SourceLabel.ToolTip = SourceLabel.Text = session.Target?.Title ?? "";
+        SourceHeader.ToolTip = session.Target?.Title;
         Stop.Content = session.Live ? "停止" : "收起";
         Stop.Foreground = ColorOf(session.Live ? "Amber" : "Ink");
         PanelSurface.Background = ColorOf(session.Live ? "LiveSurface" : "ReviewSurface");

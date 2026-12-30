@@ -40,6 +40,7 @@ public partial class MainWindow : Window
     internal Notebook Book { get; }
     internal MaiMemoSync Memo { get; }
     private NotebookWindow? notebookWindow;
+    private bool returnToNotebook;
 
     public MainWindow() : this(SettingsStore.ForUser(), VideoWindow.Foreground, ModelSettings.MagpieAddress,
         dataFolder: UserFolder)
@@ -160,13 +161,23 @@ public partial class MainWindow : Window
         Answer.DarkTheme = dark;
     }
 
-    private void ShowNotebook(object sender, RoutedEventArgs e)
+    private void ShowNotebook(object sender, RoutedEventArgs e) => OpenNotebook();
+
+    private void OpenNotebook()
     {
         if (notebookWindow == null)
         {
             notebookWindow = new NotebookWindow(Book, Memo) { Owner = this };
-            notebookWindow.Closed += (_, _) => notebookWindow = null;
+            notebookWindow.Closed += (_, _) => { notebookWindow = null; returnToNotebook = false; };
+            notebookWindow.StateChanged += (_, _) =>
+            {
+                if (notebookWindow?.WindowState != WindowState.Minimized) return;
+                returnToNotebook = true;
+                WindowState = WindowState.Minimized;
+                UpdateStandby();
+            };
         }
+        returnToNotebook = false;
         notebookWindow.Show();
         notebookWindow.WindowState = WindowState.Normal;
         notebookWindow.Activate();

@@ -38,6 +38,12 @@ public partial class NotebookWindow : Window
 
     private void ShowMemo(object sender, RoutedEventArgs e) => new MaiMemoWindow(sync) { Owner = this }.ShowDialog();
 
+    private void ReturnToStudy(object sender, RoutedEventArgs e)
+    {
+        Hide();
+        Owner?.Activate();
+    }
+
     private void RefreshSync()
     {
         Memo.Content = sync.Connected ? "墨墨背单词" : "连接墨墨";

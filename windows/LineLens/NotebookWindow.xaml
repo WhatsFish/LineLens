@@ -33,7 +33,8 @@
             </Button>
             <Button x:Name="Delete" Content="删除所选" DockPanel.Dock="Right" Click="DeleteSelected" Foreground="#A33229"/>
             <Button Content="全选" DockPanel.Dock="Right" Click="SelectAll"/>
-            <TextBlock Text="单词本" FontWeight="SemiBold" FontSize="22"/>
+            <TextBlock Text="单词本" FontWeight="SemiBold" FontSize="22" VerticalAlignment="Center"/>
+            <TextBlock x:Name="Count" Foreground="#58676A" VerticalAlignment="Center" Margin="10,0,0,0"/>
         </DockPanel>
         <DockPanel DockPanel.Dock="Top" Margin="0,16,0,14">
             <ComboBox x:Name="Kind" Width="108" Margin="12,0,0,0" DockPanel.Dock="Right"
@@ -46,7 +47,7 @@
         </DockPanel>
         <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
             <Button x:Name="Memo" DockPanel.Dock="Right" Content="连接墨墨" Click="ShowMemo"/>
-            <TextBlock x:Name="Count" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,14,0"/>
+            <Button Content="返回精读   Esc" Click="ReturnToStudy" Margin="0,0,14,0" AutomationProperties.AcceleratorKey="Esc"/>
             <TextBlock x:Name="Feedback" TextWrapping="Wrap" Foreground="#176B60" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
         </DockPanel>
         <Grid>

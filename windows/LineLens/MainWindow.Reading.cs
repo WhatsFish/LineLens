@@ -24,7 +24,18 @@ public partial class MainWindow
         if (Standby == null)
         {
             Standby = new StandbyWindow();
-            Standby.Home.Click += (_, _) => RestoreWindow();
+            Standby.Home.Click += (_, _) =>
+            {
+                RestoreWindow();
+                if (returnToNotebook) OpenNotebook();
+            };
+            Standby.Expand.Click += (_, _) =>
+            {
+                RestoreWindow();
+                notebookWindow?.Hide();
+                returnToNotebook = false;
+                Page.ScrollToTop();
+            };
             Standby.Study.Click += (_, _) => OnShortcut(foreground);
             Standby.Follow.Click += (_, _) => OnFollowShortcut(foreground());
             Standby.Dismiss.Click += (_, _) => { standbyHidden = true; Standby.Hide(); };
@@ -32,7 +43,7 @@ public partial class MainWindow
         }
         bool ready = StudyKey.Visibility == Visibility.Visible && FollowKey.Visibility == Visibility.Visible;
         Standby.Home.Content = ready ? "●  就绪" : "●  改键";
-        Standby.Home.ToolTip = ready ? "打开 LineLens" : "返回主页更改视频快捷键";
+        Standby.Home.ToolTip = returnToNotebook ? "恢复单词本" : ready ? "恢复 LineLens" : "返回主页更改视频快捷键";
         Standby.Study.Content = StudyKey.Visibility == Visibility.Visible ? $"精读  {ShortcutLabel.Text}" : "精读";
         Standby.Follow.Content = FollowKey.Visibility == Visibility.Visible ? $"跟看  {FollowHint.Text}" : "跟看";
         Standby.Show();

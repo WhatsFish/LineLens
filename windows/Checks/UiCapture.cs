@@ -3,6 +3,7 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using LineLens;
 using Windows.Graphics.Imaging;
 using BitmapFrame = System.Windows.Media.Imaging.BitmapFrame;
@@ -41,10 +42,70 @@ internal static class UiCapture
             dc.DrawRectangle(new VisualBrush(root) { AutoLayoutContent = false, ViewboxUnits = BrushMappingMode.Absolute,
                 Viewbox = bounds }, null, bounds);
         }
+        return Rasterize(visual, bounds, dpi);
+    }
+
+    private static RenderTargetBitmap Rasterize(Visual visual, Rect bounds, double dpi)
+    {
         var bitmap = new RenderTargetBitmap((int)Math.Ceiling(bounds.Width * dpi / 96),
             (int)Math.Ceiling(bounds.Height * dpi / 96), dpi, dpi, PixelFormats.Pbgra32);
         bitmap.Render(visual);
         return bitmap;
+    }
+
+    internal static async Task Playback(FollowWindow follow, ReadingWindow reading, string directory)
+    {
+        Window[] windows = [follow, reading];
+        var initial = windows.Select(VisualTreeHelper.GetDpi).ToArray();
+        Console.WriteLine($"WPF window DPI before simulation: {initial[0].PixelsPerInchX}, {initial[1].PixelsPerInchX}");
+        try
+        {
+            foreach (int percent in new[] { 100, 150 })
+            {
+                double scale = percent / 100d;
+                foreach (var window in windows)
+                {
+                    VisualTreeHelper.SetRootDpi(window, new DpiScale(scale, scale));
+                    window.InvalidateMeasure();
+                }
+                await follow.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+                var area = Rect.Empty;
+                foreach (var window in windows)
+                {
+                    window.UpdateLayout();
+                    var root = (FrameworkElement)window.Content;
+                    StudyCheck.Require(VisualTreeHelper.GetDpi(root).PixelsPerDip == scale, "DPI did not reach content");
+                    var frame = new Rect(window.Left, window.Top, root.ActualWidth, root.ActualHeight);
+                    StudyCheck.Require(!frame.IntersectsWith(area), "Panels overlap after DPI layout");
+                    area.Union(frame);
+                }
+                StudyCheck.Require(reading.Explanation.DetailScroll!.ScrollableWidth == 0 &&
+                    reading.Footer.TranslatePoint(new Point(0, reading.Footer.ActualHeight), reading).Y <= reading.ActualHeight,
+                    "Reading overflow after DPI layout");
+                area.Inflate(14, 14);
+                foreach (var tone in new[] { "light", "dark" })
+                {
+                    var visual = new DrawingVisual();
+                    using (var dc = visual.RenderOpen())
+                    {
+                        dc.DrawRectangle(tone == "light" ? Brushes.WhiteSmoke : Brushes.Black, null, new Rect(area.Size));
+                        foreach (var window in windows)
+                        {
+                            var root = (FrameworkElement)window.Content;
+                            var dest = new Rect(new Point(window.Left - area.Left, window.Top - area.Top), root.RenderSize);
+                            dc.DrawRectangle(new VisualBrush(root) { AutoLayoutContent = false, ViewboxUnits = BrushMappingMode.Absolute,
+                                Viewbox = new Rect(root.RenderSize) }, null, dest);
+                        }
+                    }
+                    Save(Rasterize(visual, area, 96 * scale), Path.Combine(directory, $"pair-{tone}-{percent}.png"));
+                }
+                Console.WriteLine($"WPF {percent}%: follow {follow.ActualWidth}x{follow.ActualHeight}, reading {reading.ActualWidth}x{reading.ActualHeight} DIP");
+            }
+        }
+        finally
+        {
+            for (int i = 0; i < windows.Length; i++) VisualTreeHelper.SetRootDpi(windows[i], initial[i]);
+        }
     }
 
     internal static void Save(BitmapSource image, string path)

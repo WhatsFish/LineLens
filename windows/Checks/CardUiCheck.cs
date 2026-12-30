@@ -1,5 +1,4 @@
 using System.IO;
-using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -215,52 +214,47 @@ internal static class CardUiCheck
 
     private static async Task CaptureSharedScene(MainWindow main, MockTutor mock, string? directory)
     {
-        using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "scene.json")));
-        var scene = document.RootElement;
-        string Field(string key) => scene.GetProperty(key).GetString()!;
-        var detail = scene.GetProperty("detail").EnumerateArray().Select(row => row.GetString());
-        var response = Field("translation") + "\n短语｜" + Field("phrase") + "｜" + Field("meaning") + "\n" + string.Join("\n", detail);
-        var definition = scene.GetProperty("definition").EnumerateArray().Select(row => row.GetString()!).ToArray();
-        string entry = JsonSerializer.Serialize(new { meaning = definition[0], form = definition[1].Split('｜')[1], usage = definition[2].Split('｜')[1] });
-        mock.StudyReply = (input, _) => Task.FromResult(input.Focus == "" ? response : entry);
+        var scene = ReferenceScene.Load();
+        string entry = scene.Entry;
+        mock.StudyReply = (input, _) => Task.FromResult(input.Focus == "" ? scene.Answer : entry);
         main.ShowStudyShortcut(VideoChord.Study);
         main.ShowFollowShortcut(VideoChord.Follow);
         main.ApplyTheme(false);
         main.Width = 520;
         main.Height = 680;
-        main.Result.Text = Field("line");
+        main.Result.Text = scene.Line;
         main.Page.ScrollToTop();
         await main.Dispatcher.InvokeAsync(main.UpdateLayout, DispatcherPriority.ApplicationIdle);
         if (directory != null) await Program.ScreenshotAsync(main, Path.Combine(directory, "reference-home.png"));
         Click(main.Study);
         await Until(() => main.CopyNotes.IsEnabled, "shared design scene");
-        Require(main.Answer.Translation.Text == Field("translation") && Answer(main).Contains(Field("phrase")),
+        Require(main.Answer.Translation.Text == scene.Translation && Answer(main).Contains(scene.Phrase),
             "Shared design fixture did not render");
         main.Page.ScrollToTop();
         await Inspect(main, main.Answer, directory, "study");
         int requests = mock.Requests.Count;
         var home = main.Answer;
-        ClickWord(home.Heading, Field("word"), select: true);
+        ClickWord(home.Heading, scene.Word, select: true);
         Require(ApplicationCommands.Copy.CanExecute(null, home.Heading) && !main.Back.IsVisible, "Selection submitted a lookup");
         Click(home.Star);
         await Until(() => main.Book.Entries.Count == 1, "shared phrase saved");
-        ClickWord(home.Heading, Field("word"));
+        ClickWord(home.Heading, scene.Word);
         await Until(() => main.Back.IsVisible && main.CopyNotes.IsEnabled, "direct lookup");
-        Require(home.ParentHeading.Text == Field("phrase") && Equals(home.ParentStar.Content, "★") &&
-            Equals(home.Star.Content, "☆") && home.Heading.Text == Field("word") && main.Back.Content.Equals("返回短语"),
+        Require(home.ParentHeading.Text == scene.Phrase && Equals(home.ParentStar.Content, "★") &&
+            Equals(home.Star.Content, "☆") && home.Heading.Text == scene.Word && main.Back.Content.Equals("返回短语"),
             "Lookup lost the expression or reused its star");
         Click(home.Star);
         await Until(() => main.Book.Entries.Count == 2, "independent word saved");
         await Inspect(main, home, directory, "study-word");
         Click(home.ParentStar);
-        await Until(() => main.Book.Entries.Count == 1 && main.Book.Entries.Single().Expression == Field("word"), "only word remains");
+        await Until(() => main.Book.Entries.Count == 1 && main.Book.Entries.Single().Expression == scene.Word, "only word remains");
         Click(main.Back);
-        ClickWord(main.SourceLine, Field("word"));
+        ClickWord(main.SourceLine, scene.Word);
         Require(Equals(home.Star.Content, "★") && mock.Requests.Count == requests + 1, "Same source position missed cache");
         Click(home.Star);
         await Until(() => main.Book.Entries.Count == 0, "word removed");
         Click(main.Back);
-        Require(home.Heading.Text == Field("phrase") && main.CopyNotes.IsEnabled &&
+        Require(home.Heading.Text == scene.Phrase && main.CopyNotes.IsEnabled &&
             mock.Requests.Count == requests + 1, "Parent return issued an extra request");
         main.ApplyTheme(true);
         Click(main.EditLine);
@@ -288,7 +282,7 @@ internal static class CardUiCheck
             Click(main.PendingBack);
             late.SetResult(entry);
             await Task.Delay(150);
-            Require(home.Heading.Text == Field("phrase") && main.CopyNotes.IsEnabled && !main.Back.IsVisible, "Late lookup replaced original");
+            Require(home.Heading.Text == scene.Phrase && main.CopyNotes.IsEnabled && !main.Back.IsVisible, "Late lookup replaced original");
         }
         finally { late.TrySetResult(entry); }
         Console.WriteLine("PASS shared home, selection, indexed keyboard and pointer targets, independent stars, cached and pending return");

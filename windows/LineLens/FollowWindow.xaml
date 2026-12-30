@@ -12,7 +12,7 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="Overlay.xaml"/>
             </ResourceDictionary.MergedDictionaries>
-            <SolidColorBrush x:Key="ReviewSurface" Color="#181F2B"/>
+            <SolidColorBrush x:Key="ReviewSurface" Color="#212833"/>
             <Style x:Key="Tab" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                 <Setter Property="Background" Value="Transparent"/>
                 <Setter Property="Padding" Value="9,4"/>
@@ -86,12 +86,10 @@
                                 </ControlTemplate>
                             </CheckBox.Template>
                         </CheckBox>
-                    <DockPanel MouseLeftButtonDown="MovePanel" Background="Transparent" Cursor="SizeAll" Margin="0,0,6,0">
+                    <DockPanel x:Name="SourceHeader" MouseLeftButtonDown="MovePanel" Background="Transparent" Cursor="SizeAll" Margin="0,0,6,0">
                         <Ellipse x:Name="Indicator" Width="8" Height="8" Margin="0,0,8,0"/>
-                        <TextBlock x:Name="Status" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="15"
+                        <TextBlock x:Name="Status" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="15" HorizontalAlignment="Left"
                                    VerticalAlignment="Center" MaxWidth="132" AutomationProperties.LiveSetting="Polite"/>
-                        <TextBlock x:Name="SourceLabel" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                                   Margin="8,0,0,0" Foreground="{StaticResource Secondary}" FontSize="12"/>
                     </DockPanel>
                 </DockPanel>
                 <Button x:Name="LiveCard" Style="{StaticResource CaptionRow}" Padding="3,0" Margin="-3,7"
@@ -99,9 +97,9 @@
                         AutomationProperties.HelpText="点击精读这句字幕">
                     <Grid ClipToBounds="True">
                         <local:CaptionText x:Name="Outgoing" TextWrapping="Wrap" ShowEnding="True" LineStackingStrategy="BlockLineHeight"
-                                   VerticalAlignment="Center" LineHeight="21" FontSize="17" Opacity="0"/>
+                                   VerticalAlignment="Center" LineHeight="21" FontWeight="SemiBold" FontSize="17" Opacity="0"/>
                         <local:CaptionText x:Name="CurrentLine" Reading="{Binding Display}" TextWrapping="Wrap" ShowEnding="True" LineStackingStrategy="BlockLineHeight"
-                                   VerticalAlignment="Center" LineHeight="21" FontSize="17"/>
+                                   VerticalAlignment="Center" LineHeight="21" FontWeight="SemiBold" FontSize="17"/>
                     </Grid>
                 </Button>
                 <StackPanel x:Name="LearningBar" Margin="0,2,0,9">

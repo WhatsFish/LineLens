@@ -12,6 +12,9 @@
                     ToolTip="打开 LineLens"/>
             <Button x:Name="Study" Padding="9,4" Margin="4,0"/>
             <Button x:Name="Follow" Padding="9,4"/>
+            <Button x:Name="Expand" Content="&#xE740;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                    Background="Transparent" Padding="7,5" Margin="4,0,0,0"
+                    ToolTip="展开到精读主页" AutomationProperties.Name="展开到精读主页"/>
             <Button x:Name="Dismiss" Content="×" Padding="7,2" FontSize="17" Background="Transparent"
                     ToolTip="隐藏就绪条，快捷键仍可用" AutomationProperties.Name="隐藏就绪条"/>
         </StackPanel>

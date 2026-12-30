@@ -954,7 +954,7 @@ internal static class FollowCheck
 
     private static void SelectHistory(FollowWindow panel, Caption caption) => Click(HistoryButton(panel, caption));
 
-    private static Button HistoryButton(FollowWindow panel, Caption caption)
+    internal static Button HistoryButton(FollowWindow panel, Caption caption)
     {
         panel.HistoryList.ScrollIntoView(caption);
         panel.HistoryList.UpdateLayout();
