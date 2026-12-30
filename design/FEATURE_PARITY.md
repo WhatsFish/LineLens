@@ -8,14 +8,14 @@
 
 | 能力 | 两端共同验收 | 当前差异或证据入口 |
 |---|---|---|
-| 多模型 API | 配置后完成精读、查词、跟看；取消和恢复行为可验证 | [分项检查](#多模型-api) · Windows 源码九类服务模拟通过，真实服务待测，未发布 |
+| 多模型 API | 配置后完成精读、查词、跟看；取消和恢复行为可验证 | [Windows PR #33](https://github.com/WhatsFish/LineLens/pull/33) · [分项检查](#多模型-api)九类服务模拟通过，真实服务待测，未发布 |
 | 字幕识别与上下文 | 同一段 A+B → B+C 只记一次 B，历史点读只发送当时前文 | [跨端样例](../PROJECT_MEMORY.md#反复出现的问题)，分别记录 OCR 后端和测试输入 |
 | 学习与收藏 | 原句保留 looked up to、wonders，收藏为 look up to、wonder；重复点击与查词返回可复用 | [精读](../PROJECT_MEMORY.md#精读与查词)与[单词本](../PROJECT_MEMORY.md#单词本)，待双端同例复测 |
 | 同步和数据兼容 | 升级保留旧收藏，墨墨令牌失效仍可本地收藏，续期后补同步且不重复 | [墨墨与单词本](../windows/README.md#单词本与墨墨)，分别验证本地保存和远端结果 |
 
 ## 多模型 API
 
-对照 [macOS 0.7.5 Build 49](https://github.com/WhatsFish/LineLens/blob/stable-0.7.5/Service.swift)（`69e05a5`）。Windows 11 x64 26200、.NET SDK 10.0.405、[源码构建 574ead4](https://github.com/WhatsFish/LineLens/tree/574ead4/windows)（`0.7.1-preview` 版本字段，**未发布**）。[公开 0.7.1 和送审 1.7.2.0](../windows/README.md#模型与隐私)均早于七个共享预设和本次重构；送审版有文字授权，公开版没有。未在 Mac 上复测。
+对照 [macOS 0.7.5 Build 49](https://github.com/WhatsFish/LineLens/blob/stable-0.7.5/Service.swift)（`69e05a5`）。以下五项均为 [Windows PR #33](https://github.com/WhatsFish/LineLens/pull/33) 的[源码构建 574ead4](https://github.com/WhatsFish/LineLens/tree/574ead4/windows)，Windows 11 x64 26200、.NET SDK 10.0.405、`0.7.1-preview` 版本字段，**未发布**。[设置示例截图](https://github.com/WhatsFish/LineLens/pull/33#issuecomment-8213288431)为 96 dpi 浅色离屏渲染，150% 实机待测。[公开 0.7.1 和送审 1.7.2.0](../windows/README.md#模型与隐私)均早于七个共享预设和本次重构；送审版有文字授权，公开版没有。未在 Mac 上复测。
 
 | 检查项 | 预期和复现方法 | Windows 源码验收与待测项 |
 |---|---|---|
