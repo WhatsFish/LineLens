@@ -74,7 +74,7 @@ bash scripts/publish-stable.sh
 
 以 0.8.0 为首个联合里程碑。大版本和次版本共用一个 stable-X.Y.Z 标签。Mac 补丁沿用 stable-X.Y.Z，Windows 独立版沿用 windows-vX.Y.Z，同一产品线补丁号先查远端再分配。Mac 的 v* 标签会触发预览发布，联合版使用 stable- 前缀。商店 MSIX 按[独立送审流程](windows/packaging/README.md)管理版本和进度，商店上线后再展示商店链接。
 
-1. 两端确认[验收表](design/FEATURE_PARITY.md)中的发布范围、已知差异和测试记录。同步 Info.plist 短版本和 Windows VersionPrefix，单独递增 Mac Build。CHANGELOG 最新一节写明共同变化、macOS、Windows、平台要求和预览状态。合入 main 后固定完整 SHA，协调人在集成窗口内暂缓向 main 合入其他提交。任一端修改代码后重定草稿到新 SHA，再核对两端构建来源。
+1. 两端从上次各自发布的标签核对新增功能和行为变化，在[验收表](design/FEATURE_PARITY.md)分别复核功能与界面，注明验证版本、测试证据、已知差异和延期项。共同更新说明只列两个交付包都具备的能力，单端变化、商店送审进度分列。同步 Info.plist 短版本和 Windows VersionPrefix，单独递增 Mac Build。CHANGELOG 最新一节写明共同变化、macOS、Windows、平台要求和预览状态。合入 main 后固定完整 SHA，协调人在集成窗口内暂缓向 main 合入其他提交。任一端修改代码后重定草稿到新 SHA，再核对两端构建来源。
 2. 协调人从该提交执行下列命令一次。示例版本需替换成实际版本。草稿由两端共用，先完成的一方可以先上传。已有同名草稿时核对 targetCommitish 与本机 HEAD，再续传缺少的文件。
 
 ~~~bash
