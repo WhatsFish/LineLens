@@ -222,6 +222,34 @@ enum FollowError: Error { case closed, changed, hidden }
     private var monitor: Task<Void, Never>?
     private var worker: Task<Void, Never>?
     private var overlay: NSPanel?
+    private let subtitleOverlay = SubtitleOverlay()
+    @Published private(set) var mask: SubtitleMask = .off
+    @Published var choosingMask = false {
+        didSet { if !choosingMask { maskPreview = nil } }
+    }
+    @Published private(set) var maskPreview: CGImage?
+    var maskLabel: String {
+        switch mask {
+        case .off: return "遮中文"
+        case .automatic: return "自动遮挡"
+        case .fixed: return "区域遮挡"
+        }
+    }
+    private var lastMask: SubtitleMask = .automatic
+
+    func setMask(_ mode: SubtitleMask) {
+        subtitleOverlay.hide()
+        mask = mode
+        if mode != .off { lastMask = mode }
+    }
+
+    func toggleMask() { setMask(mask == .off ? lastMask : .off) }
+
+    private func resetMask() {
+        choosingMask = false
+        lastMask = .automatic
+        setMask(.off)
+    }
     private weak var controller: Controller?
     #if LINELENS_SCREENSHOTS
     func preview(_ captions: [Caption]) {
@@ -291,6 +319,7 @@ enum FollowError: Error { case closed, changed, hidden }
     }
     func start(_ target: VideoSource, controller: Controller) {
         monitor?.cancel()
+        resetMask()
         current = nil; usedExtraction = false; showReview = false
         stream = CaptionStream()
         lines = []; expanded = true; source = target
@@ -302,12 +331,20 @@ enum FollowError: Error { case closed, changed, hidden }
         monitor = Task {
             while !Task.isCancelled {
                 do {
-                    let (_, text) = try await Reader.capture(pid: target.pid, source: target)
+                    let mode = mask
+                    let capture = try await Reader.capture(pid: target.pid, source: target, mask: mode,
+                                                           preview: choosingMask && maskPreview == nil)
                     try Task.checkCancellation()
-                    record(text)
-                    try await Task.sleep(for: .milliseconds(430))
+                    if choosingMask, let preview = capture.preview { maskPreview = preview }
+                    if mask == mode, let box = capture.maskBox, let tile = capture.tile {
+                        subtitleOverlay.display(tile, box: box, window: capture.frame, target: target.id)
+                    } else { subtitleOverlay.hide() }
+                    record(capture.text)
+                    try await Task.sleep(for: .milliseconds(mask == .off ? 430 : 180))
                 } catch {
                     guard !Task.isCancelled else { return }
+                    subtitleOverlay.hide()
+                    choosingMask = false
                     current = nil
                     stream = CaptionStream()
                     switch error {
@@ -327,6 +364,7 @@ enum FollowError: Error { case closed, changed, hidden }
     }
     func stop(_ reason: String = "已停止跟看") {
         monitor?.cancel(); monitor = nil
+        resetMask()
         current = nil; source = nil; status = reason
         if worker == nil { extracting = false }
         expanded = true
@@ -551,6 +589,21 @@ struct FollowView: View {
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.32), value: session.current)
             }
             HStack {
+                if session.live {
+                    HStack(spacing: 4) {
+                        Button(action: session.toggleMask) {
+                            Label(session.maskLabel, systemImage: session.mask == .off ? "eye" : "eye.slash.fill")
+                                .foregroundStyle(session.mask == .off ? Color.secondary : .mint)
+                        }.help("切换中文字幕遮罩")
+                        Menu {
+                            Button("自动识别中文行") { session.setMask(.automatic) }
+                            Button("手动框选区域…") { session.choosingMask = true }
+                            Button("关闭遮罩") { session.setMask(.off) }.disabled(session.mask == .off)
+                        } label: { Image(systemName: "chevron.down") }
+                            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                            .accessibilityLabel("字幕遮罩选项")
+                    }.fixedSize()
+                }
                 if !session.live && !items.isEmpty {
                     Button("复制小结") { session.copyReview() }.buttonStyle(.bordered)
                 }
@@ -625,6 +678,7 @@ struct FollowView: View {
             }
         }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .buttonStyle(.plain)
+        .sheet(isPresented: $session.choosingMask) { MaskSelection(session: session) }
         .onChange(of: session.extractionError) { session.resize() }
         .onChange(of: session.extracting) { session.resize() }
     }

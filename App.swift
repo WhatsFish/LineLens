@@ -824,7 +824,8 @@ private final class ReadingPanel: StudyPanel {
         presentReading()
         operation = Task {
             do {
-                let (id, text) = try await Reader.capture(pid: pid, event: progress)
+                let frame = try await Reader.capture(pid: pid, event: progress)
+                let (id, text) = (frame.id, frame.text)
                 try Task.checkCancellation()
                 accessDenied = false
                 line = text
