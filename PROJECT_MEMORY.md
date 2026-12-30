@@ -79,6 +79,9 @@ macOS 0.7.0（Build 43）优先支持看剧时收藏、在本地整理和通过�
 - **macOS · 正式分发** 0.7.2 Build 46 首次通过 stable-0.7.2 公开分发，应用和 DMG 分别公证。等待进程中断时先用 notarytool history 核对文件和提交编号，用 wait 续接已有请求。钥匙串暂时不可用时先复查配置和提交记录。发布后比对回下载文件、线上 appcast 的构建号和签名，再用旧版检查更新。
 - **macOS · 钥匙串** 启动时跳过模型列表预取，模型设置按需刷新。墨墨自动同步仅读取已授权的令牌，钥匙串需要交互时保留待同步项，点「立即同步」再授权。离线模拟锁定和手动重试，区分系统授权失败与墨墨 401。
 - **macOS · 授权** 临时签名构建替换后，系统开关即使打开，当前程序也可能无法取帧。曾因从构建目录启动、系统设置却选中 Applications 的旧副本而回退。用 [本机安装脚本](scripts/install-local.sh) 备份旧版并更新固定路径，核对实际运行路径、构建号和签名，再在应用内检测。检查首次安装与升级，分别记录签名、公证和自动更新结果。
+- **Windows · 字幕去重** [先对齐相邻整屏](windows/LineLens/CaptionHistory.cs)再拼接滚动字幕，单靠放宽相似度会误合并新句。[回放](windows/Checks/FollowCheck.cs) A+B → A → A+B，或模拟首词、连字符抖动，应原位保留记录；12 → 13、can → can't 和间隔后的重说应另记。
+- **Windows · 学习提取** [在空帧确认开启](windows/Checks/LearningUiCheck.cs)后只读到旧句尾，历史可保留整句，但不能补发授权前的内容。请求期间若标点或连字符变化，按修正后的原句[重新匹配重点](windows/Checks/LearningCheck.cs)。同批保留已匹配的结果，未匹配的重点清除预标并跳过，服务错误才暂停并允许手动重试。
+- **Windows · 托盘** 跟看时点主窗口 × [收进托盘](windows/Checks/TrayCheck.cs)，应停止取帧、取消未完成的精读和提取，已注册的快捷键仍可唤回。
 - **Windows · 分发** 0.7.1 起默认用 PP-OCRv6 Tiny 检测、Small 识别，保留手动切回系统 OCR。用 `--ocr` 和 `--ocr-eval` 对照完整帧及滚动历史，`--learning` 检查缩写误读的历史身份、重点归属与实际提取次数。解压后还要核对包内推理库、VC++ 依赖、取帧和热键。缺少包内 ONNX Runtime 时不能搜索系统同名 DLL，版本不匹配曾使进程退出。参见 [Windows 打包说明](windows/packaging/README.md)。
 
 ## 墨墨账户授权
