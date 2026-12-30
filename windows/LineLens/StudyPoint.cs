@@ -8,9 +8,10 @@ internal sealed record StudyPoint(int Index, string Kind, string Quote, string M
 {
     public string Key { get; } = Regex.Replace(Quote.ToLowerInvariant(), @"[^\p{L}\p{N}]+", " ").Trim();
 
+    internal static string WithBoundaries(string pattern) => @"(?<![\p{L}\d])" + pattern + @"(?![\p{L}\d]|['’]\p{L})";
+
     internal static Match Match(string source, string quote) =>
-        Regex.Match(source, @"(?<![\p{L}\d])" + Regex.Escape(quote) + @"(?![\p{L}\d]|['’]\p{L})",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        Regex.Match(source, WithBoundaries(Regex.Escape(quote)), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     // Preserve the exact source span. Only typography may differ, never words,
     // numbers or punctuation boundaries. A relaxed match must be unique.

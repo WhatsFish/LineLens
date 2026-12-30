@@ -14,6 +14,12 @@ internal static class WordCheck
         var words = WordLookup.Candidates("She's reluctant, but he isn't. Reluctant? We're well-read. Rock’s, rock's!");
         Require(words.SequenceEqual(["reluctant", "well-read", "Rock’s"]), "Candidate filtering and first spelling");
         Require(!WordLookup.Candidates("It’s just me and you!").Any(), "Common word filtering");
+        const string mixed = "3D and D";
+        var standalone = new WordLookup.Target("D", mixed.LastIndexOf('D'));
+        Require(WordLookup.Menu(mixed).Single() == standalone &&
+            WordLookup.Hits(mixed, new("短语", mixed, "示例")).Single(h => h.Target.Word == "D").Target == standalone &&
+            !WordLookup.Candidates("We watched a 3D movie.").Contains("D") &&
+            !WordLookup.Tokens("A1 2B 字C D字").Any(), "Lookup exposed a partial alphanumeric token");
         const string line = "They took Ben for granted.";
         var phrase = StudyTopic.Ground(line, "短语", "take someone for granted", "想当然")!;
         var hits = WordLookup.Hits(line, phrase).ToArray();

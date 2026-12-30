@@ -42,8 +42,10 @@ internal static class WordLookup
     internal sealed record Target(string Word, int Index);
     internal sealed record Hit(int Start, int Length, Target Target);
 
+    private static readonly Regex Token = new(StudyPoint.WithBoundaries(@"[A-Za-z]+(?:['’-][A-Za-z]+)*"));
+
     public static IEnumerable<Target> Tokens(string line) =>
-        Regex.Matches(line, "[A-Za-z]+(?:['’-][A-Za-z]+)*").Select(m => new Target(m.Value, m.Index));
+        Token.Matches(line).Select(m => new Target(m.Value, m.Index));
 
     public static IEnumerable<Target> Menu(string line)
     {

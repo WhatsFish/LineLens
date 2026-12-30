@@ -254,6 +254,27 @@ internal static class CardCheck
         catch (StudyException) { }
         Require(session.Card == original && mock.Requests.Count == 3, "Invalid target changed the card or submitted a request");
         Console.WriteLine("PASS word positions, parent expression, sibling lookup, cache, stale index");
+
+        mock.Requests.Clear();
+        mock.StudyReply = (_, _) => Task.FromResult("""{"meaning":"字母 D","usage":"指独立出现的字母。"}""");
+        foreach (var source in new[] { "We watched a 3D movie.", "3D and D" })
+        {
+            int fragment = source.IndexOf('D');
+            try
+            {
+                await Tutor.ExplainAsync(model, source, default, focus: "D", wordIndex: fragment);
+                throw new InvalidOperationException("Submitted the D inside 3D");
+            }
+            catch (StudyException) { }
+            Require(mock.Requests.IsEmpty && !WordLookup.Hits(source).Any(hit => hit.Target.Index == fragment) &&
+                !WordLookup.Menu(source).Any(t => t.Index == fragment), "Fragment leaked into a hit, menu or request");
+        }
+        const string mixed = "3D and D";
+        var letter = new StudySession(mixed, "", model);
+        await letter.LoadAsync(new("D"), default, _ => { });
+        Require(mock.Requests.Single() is { Focus: "D", Occurrence: "1" } && letter.Selection?.Index == mixed.LastIndexOf('D') &&
+            letter.Card?.Selected?.Meaning == "字母 D", "A fragment displaced the first standalone D");
+        Console.WriteLine("PASS no request for 3D fragment; standalone D is occurrence 1");
     }
 
     private static async Task CheckRecovery(MockTutor mock, ModelSettings model)
