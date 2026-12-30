@@ -58,7 +58,7 @@ public partial class FollowWindow
         LearningBar.Visibility = finalBatch || partial || learning.Error != null ? Visibility.Visible : Visibility.Collapsed;
         Actions.Margin = new Thickness(0, session.Live || LearningBar.Visibility == Visibility.Visible ? 3 : 11, 0, 0);
         LearningHint.Text = session.Extraction.Error ?? (learning.Paused ? "等待视频恢复" : learning.Error != null ? "提取已暂停"
-            : learning.Busy ? "正在提取…" : learning.Enabled && learning.LastBatchSkipped ? "未匹配的重点已跳过"
+            : learning.Busy ? learning.WaitStatus ?? "正在提取…" : learning.Enabled && learning.LastBatchSkipped ? "未匹配的重点已跳过"
             : learning.Enabled ? "" : settings() is not { } model ? "未连接模型，仅本地识别"
             : !model.AllowText ? "仅本地识别 · 可在设置中授权"
             : session.Extraction.Enabled ? "本轮仅本地识别" : "");
@@ -69,7 +69,7 @@ public partial class FollowWindow
         LearningStatus.Text = learning.Paused && session.Live ? "提取中断，视频恢复后可重试"
             : learning.Error != null ? $"提取失败 · {learning.PendingCount} 句待处理"
             : partial ? $"已保留 {reviewCount} 项重点 · {(learning.End == ExtractionEnd.Cancelled ? "已取消" : "已中断")} {learning.DiscardedCount} 句提取"
-            : $"正在整理 {learning.PendingCount} 句…";
+            : learning.WaitStatus ?? $"正在整理 {learning.PendingCount} 句…";
         Retry.ToolTip = learning.Error;
         CancelBatch.ToolTip = $"取消剩余 {learning.PendingCount} 句，保留已完成的重点。";
         if (!shownReview.SequenceEqual(review))

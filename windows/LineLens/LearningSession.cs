@@ -30,6 +30,7 @@ internal sealed class LearningSession
     public int SkippedCount { get; private set; }
     public bool LastBatchSkipped { get; private set; }
     public string? Error { get; private set; }
+    public string? WaitStatus { get; private set; }
     public Task Completion { get; private set; } = Task.CompletedTask;
     public event Action? Changed;
     public IReadOnlyList<ReviewItem> Review => results
@@ -91,6 +92,7 @@ internal sealed class LearningSession
     {
         var previous = worker;
         worker = null;
+        WaitStatus = null;
         previous?.Cancel();
     }
 
@@ -189,7 +191,6 @@ internal sealed class LearningSession
             do
             {
                 token.ThrowIfCancellationRequested();
-                validate?.Invoke();
                 // The latest row goes first. Fill spare slots from the oldest backlog to avoid starvation.
                 pending.RemoveAll(row => row.Caption.Text != row.Source);
                 if (pending.Count == 0) break;
@@ -205,6 +206,13 @@ internal sealed class LearningSession
                     if (worker != owner || token.IsCancellationRequested || newest.Caption.Text != newest.Source) return;
                     var hint = StudyPoint.StreamHint(partial, newest.Source);
                     if (hint != null && hint != newest.Caption.Display.Hint) newest.Caption.Highlight(hint);
+                }, progress: progress =>
+                {
+                    if (worker != owner || token.IsCancellationRequested) return;
+                    if (progress.Stage == ModelStage.Sending) validate?.Invoke();
+                    if (WaitStatus == progress.WaitStatus) return;
+                    WaitStatus = progress.WaitStatus;
+                    Changed?.Invoke();
                 });
                 token.ThrowIfCancellationRequested();
                 int skipped = 0;
@@ -254,6 +262,7 @@ internal sealed class LearningSession
             if (worker == owner)
             {
                 worker = null;
+                WaitStatus = null;
                 if (Error != null) ClearHints();
                 if (finishing && Error == null) Disable();
                 else Changed?.Invoke();
