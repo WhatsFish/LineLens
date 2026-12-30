@@ -8,7 +8,6 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using LineLens;
 using Microsoft.AspNetCore.Http;
@@ -402,25 +401,23 @@ internal static class ModelSettingsCheck
     private static void Screenshot(SettingsStore store, string directory)
     {
         var dialog = new SettingsWindow(store, ModelSettings.Magpie("English"));
-        var root = dialog.SettingsScroll;
-        var bounds = new Rect(0, 0, 474, 940);
-        root.Measure(bounds.Size);
-        root.Arrange(bounds);
-        root.UpdateLayout();
-        Require(root.ScrollableWidth == 0 && root.ScrollableHeight == 0, "Settings clipped");
-        var visual = new DrawingVisual();
-        using (var dc = visual.RenderOpen())
+        var root = (FrameworkElement)dialog.Content;
+        root.Width = dialog.Width - 16;
+        foreach (int dpi in new[] { 96, 120, 144 })
         {
-            dc.DrawRectangle(dialog.Background, null, bounds);
-            dc.DrawRectangle(new VisualBrush(root)
-                { AutoLayoutContent = false, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = bounds }, null, bounds);
+            VisualTreeHelper.SetRootDpi(root, new DpiScale(dpi / 96d, dpi / 96d));
+            root.InvalidateMeasure();
+            root.Measure(new Size(root.Width, double.PositiveInfinity));
+            root.Arrange(new Rect(root.DesiredSize));
+            root.UpdateLayout();
+            Require(VisualTreeHelper.GetDpi(dialog.Model).PixelsPerInchX == dpi, $"Model did not inherit {dpi} dpi");
+            Require(Math.Abs(root.ActualWidth - root.Width) < 1 &&
+                dialog.SettingsScroll.ScrollableWidth == 0 && dialog.SettingsScroll.ScrollableHeight < 1 &&
+                dialog.ShareText.DesiredSize.Width <= dialog.ShareText.ActualWidth + 1 &&
+                dialog.Model.ActualWidth > 200, $"Settings clipped at {dpi} dpi");
+            string name = dpi == 96 ? "model-settings.png" : $"model-settings-{dpi}.png";
+            UiCapture.Save(UiCapture.Render(root, dialog.Background, dpi), Path.Combine(directory, name));
         }
-        var bitmap = new RenderTargetBitmap((int)bounds.Width, (int)bounds.Height, 96, 96, PixelFormats.Pbgra32);
-        bitmap.Render(visual);
-        var png = new PngBitmapEncoder();
-        png.Frames.Add(BitmapFrame.Create(bitmap));
-        using var output = File.Open(Path.Combine(directory, "model-settings.png"), FileMode.CreateNew);
-        png.Save(output);
         dialog.Close();
     }
 }

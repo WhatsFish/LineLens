@@ -10,7 +10,7 @@ public partial class SettingsWindow
     private CancellationTokenSource? download;
     internal bool InstallerStarted { get; private set; }
 
-    internal void EnableUpdates(AppUpdates service)
+    internal void EnableUpdates(AppUpdates service, bool fromSettings)
     {
         updates = service;
         CheckUpdate.Visibility = Visibility.Visible;
@@ -26,7 +26,15 @@ public partial class SettingsWindow
         Automatic.IsChecked = service.Automatic;
         service.Changed += ShowRelease;
         Closed += (_, _) => service.Changed -= ShowRelease;
-        if (service.Available != null) ShowRelease();
+        if (service.Available != null)
+        {
+            ShowRelease();
+            if (fromSettings) Loaded += (_, _) =>
+            {
+                CheckUpdate.Focus();
+                UpdatePanel.BringIntoView();
+            };
+        }
     }
 
     private void ChangeAutomatic(object sender, RoutedEventArgs e)
@@ -56,7 +64,11 @@ public partial class SettingsWindow
         {
             UpdateStatus.Text = updates.Store ? "请在 Microsoft Store 中检查更新。" : "未能确认最新版本，请稍后重试。";
         }
-        finally { CheckUpdate.IsEnabled = true; }
+        finally
+        {
+            CheckUpdate.IsEnabled = true;
+            UpdatePanel.BringIntoView();
+        }
     }
 
     private void ShowRelease()

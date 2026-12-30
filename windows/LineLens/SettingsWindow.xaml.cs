@@ -31,6 +31,12 @@ public partial class SettingsWindow : Window
         this.store = store;
         this.transport = transport;
         firstConnection = current == null || current.NeedsValidation || !store.Exists;
+        if (firstConnection) SectionTitle.Text = "连接你的第一个模型";
+        Loaded += (_, _) =>
+        {
+            if (Shortcuts.IsExpanded) Shortcuts.BringIntoView();
+            else Service.Focus();
+        };
         Closed += (_, _) => pending?.Cancel();
         Address.TextChanged += (_, _) =>
         {
@@ -92,23 +98,27 @@ public partial class SettingsWindow : Window
         catch (Win32Exception) { ShowError($"无法打开浏览器：{e.Uri}"); }
     }
 
-    private void ToggleDiagnostics(object sender, RoutedEventArgs e)
+    private void ToggleDisclosure(object sender, RoutedEventArgs e)
     {
-        bool show = Report.Visibility != Visibility.Visible;
-        if (show)
-        {
-            Report.MaxHeight = Math.Max(0, Configuration.ActualHeight - SettingsScroll.ScrollableHeight);
-            Report.ScrollToTop();
-        }
+        bool show = Details.Visibility != Visibility.Visible;
+        Details.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        DisclosureLabel.Text = show ? "收起详情" : "发送详情与撤回";
+        if (show) Dispatcher.InvokeAsync(() => Details.BringIntoView(), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
 
-        Configuration.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
-        Report.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        SectionTitle.Text = show ? "性能诊断" : "模型服务";
-        Diagnostics.Content = show ? "返回设置" : "性能诊断";
+    private void RevealSection(object sender, RoutedEventArgs e)
+    {
+        var section = (Expander)sender;
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (section.IsVisible && section.IsExpanded)
+                section.BringIntoView(new Rect(0, 0, section.ActualWidth, Math.Min(section.ActualHeight, SettingsScroll.ViewportHeight)));
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     private void LoadShortcuts(object sender, RoutedEventArgs e)
     {
+        RevealSection(sender, e);
         if (Owner is not MainWindow { Bindings: { } keys } main || ShortcutRows.Children.Count > 0) return;
         foreach (bool reading in new[] { true, false })
         {
@@ -129,15 +139,16 @@ public partial class SettingsWindow : Window
                         (char)key.SelectedItem);
                     keys.Change(reading, candidate);
                     main.UpdateShortcuts();
-                    Error.Foreground = System.Windows.Media.Brushes.DarkSlateGray;
-                    Error.Text = $"已应用 {candidate}";
+                    ShortcutStatus.Foreground = System.Windows.Media.Brushes.DarkSlateGray;
+                    ShortcutStatus.Text = $"已应用 {candidate}";
                 }
                 catch (StudyException ex)
                 {
                     var current = reading ? keys.Study : keys.Follow;
                     modifiers.SelectedItem = VideoChord.Options[current.Modifiers];
                     key.SelectedItem = current.Key;
-                    ShowError(ex.Message);
+                    ShortcutStatus.Foreground = System.Windows.Media.Brushes.Firebrick;
+                    ShortcutStatus.Text = ex.Message;
                 }
             };
             row.Children.Add(new TextBlock { Text = reading ? "暂停精读" : "切换跟看", Width = 80, VerticalAlignment = VerticalAlignment.Center });
@@ -173,7 +184,7 @@ public partial class SettingsWindow : Window
         Streaming.Visibility = Address.IsReadOnly ? Visibility.Collapsed : Visibility.Visible;
         FastStudy.Visibility = ModelSettings.SupportsFastStudy(SelectedProvider, SelectedId, Model.Text.Trim(), Protocol.SelectedIndex == 0)
             ? Visibility.Visible : Visibility.Collapsed;
-        Enable.Content = firstConnection && allowed && !validated ? "验证并保存" : "保存";
+        Enable.Content = firstConnection && allowed && !validated ? "验证并保存" : "保存模型设置";
         Refresh.IsEnabled = Enable.IsEnabled = pending == null;
         Test.IsEnabled = allowed && pending == null;
     }
