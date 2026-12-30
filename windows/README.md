@@ -115,6 +115,8 @@ Remove-Item -LiteralPath $zip
 
 ## 复现检查
 
+跨端 UI 改动先打开[按版本索引的 Mac 参考图](../design/README.md)。给 --cards-ui 传空目录后，reference-home.png 和 study.png 使用共享样例。在[对齐表](../design/FEATURE_PARITY.md)记录实际构建、缩放、截图和保留差异。
+
 在仓库根目录的 PowerShell 中依次运行。首次构建后，各项检查都可以离线运行，不需要账号、用户视频或 API Key。最后两项需要相应浏览器和可见的交互式桌面。
 
 ```powershell

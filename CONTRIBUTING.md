@@ -27,7 +27,7 @@ macOS 客户端位于仓库根目录，Windows 客户端位于 `windows/`。提�
 
 官网首页位于 docs/index.html，交互动效和照片位于 docs/motion/。发布时检查首页、留白版（?layout=studio）及两端下载链接。README 的实拍图为 docs/assets/scene.jpg。该图由用户提供，剧集画面归原权利人所有，独立于 MIT 源码许可。
 
-修改 `scripts/Screenshots.swift` 的示例可重新拍摄。`docs/assets/study.png` 是 README 的折叠示例，`docs/assets/icon.png` 是共用图标。替换图标时同步更新 `Icon.swift` 和 `Icon.png`。所有公开图片请使用可分享的数据。
+两端共用[示例数据](design/scene.json)。[截图索引与更新步骤](design/README.md)列出每个场景和版本。`docs/assets/study.png` 是 README 的折叠示例，`docs/assets/icon.png` 是共用图标。替换图标时同步更新 `Icon.swift` 和 `Icon.png`。所有公开图片请使用可分享的数据。
 
 ## 发布 macOS 预览版
 
@@ -69,3 +69,29 @@ bash scripts/publish-stable.sh
 ```
 
 该命令发布 `stable-版本号`，回下载比对文件后才推送更新清单。确认 Website 工作流成功，在旧版应用菜单点击「检查更新…」实测一次升级。脚本只面向 WhatsFish/LineLens；分叉项目必须更换更新地址、独立密钥、仓库和应用标识。
+
+## 联合发布
+
+以 0.8.0 为首个联合里程碑。大版本和次版本共用一个 stable-X.Y.Z 标签。Mac 补丁沿用 stable-X.Y.Z，Windows 独立版沿用 windows-vX.Y.Z，同一产品线补丁号先查远端再分配。Mac 的 v* 标签会触发预览发布，联合版使用 stable- 前缀。商店 MSIX 按[独立送审流程](windows/packaging/README.md)管理版本和进度，商店上线后再展示商店链接。
+
+1. 两端确认[验收表](design/FEATURE_PARITY.md)中的发布范围、已知差异和测试记录。同步 Info.plist 短版本和 Windows VersionPrefix，单独递增 Mac Build。CHANGELOG 最新一节写明共同变化、macOS、Windows、平台要求和预览状态。合入 main 后固定完整 SHA，协调人在集成窗口内暂缓向 main 合入其他提交。任一端修改代码后重定草稿到新 SHA，再核对两端构建来源。
+2. 协调人从该提交执行下列命令一次。示例版本需替换成实际版本。草稿由两端共用，先完成的一方可以先上传。已有同名草稿时核对 targetCommitish 与本机 HEAD，再续传缺少的文件。
+
+~~~bash
+mkdir -p .build
+python3 scripts/release.py > .build/joint-notes.md
+gh release create stable-0.8.0 --draft --target "$(git rev-parse HEAD)" --title 'LineLens 0.8.0' --notes-file .build/joint-notes.md
+~~~
+
+3. Mac 按上面的正式分发流程运行 distribute.sh，保留本机 .build/stable 及 commit。Windows 从相同 SHA 构建并验证 x64 ZIP，保留 VersionSuffix 和校验文件。以下两条命令分别在对应电脑执行。Windows 示例适用于 VersionSuffix 为 preview，文件名以构建结果为准。EXE 及同名校验可选。现有独立安装器锁定 0.7.1 的 ZIP，更新该构建流程并实测后才能附新版 EXE。商店包单独送审。
+
+~~~bash
+gh release upload stable-0.8.0 .build/stable/LineLens-0.8.0-arm64.dmg .build/stable/LineLens-0.8.0-arm64.dmg.sha256
+~~~
+
+~~~powershell
+gh release upload stable-0.8.0 windows/packaging/out/LineLens-0.8.0-preview-win-x64.zip windows/packaging/out/LineLens-0.8.0-preview-win-x64.zip.sha256
+~~~
+
+4. 两端在 PR 回填 SHA、安装包摘要与本机验证结果。协调人在 Mac 运行 `python3 scripts/joint_release.py` 只读预检。核对输出摘要与两端记录，检查下载说明。草稿附件冻结后运行 `bash scripts/publish-stable.sh --joint`。脚本校验版本、草稿目标、附件集合、回下载摘要与本地 Mac 包，公开后再回下载 DMG 并推送 Sparkle 清单。发布中断先检查 Release 与 appcast 状态，同提交已公开但清单尚未更新时可重跑联合命令。
+5. 一次更新 README、官网两端链接、Windows 指南及[设计基线](design/README.md)。检查官网、隐私政策、两端下载和旧版 Mac 升级。商店审核状态与 GitHub 安装包分别记录。
