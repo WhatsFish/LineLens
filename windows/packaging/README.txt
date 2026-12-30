@@ -1,4 +1,5 @@
-LineLens 0.7.0 for Windows x64 - unsigned offline OCR preview
+LineLens 0.7.1 for Windows x64 - unsigned offline OCR preview
+https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.7.1
 
 On Windows 11 22H2 or newer, use Extract All, then double-click LineLens.cmd.
 Keep the entire folder together. You can also open app\LineLens.exe directly.
@@ -12,9 +13,9 @@ recognition from the same menu. This step does not contact a model service.
 Expect "We decided to call it a day." You can paste a sentence instead.
 
 CPU inference needs Microsoft Visual C++ x64 v14.44 or newer. If missing,
-use the Microsoft-signed prerequisites\VC_redist.x64.exe if provided, or
-https://aka.ms/vs/17/release/vc_redist.x64.exe, then restart LineLens.
-LineLens never runs this installer. Setup may require administrator rights.
+download and install the official Microsoft runtime from
+https://aka.ms/vs/17/release/vc_redist.x64.exe then restart LineLens.
+The public ZIP does not include the installer. Setup may require admin rights.
 The local capture menu lets you switch to Windows OCR for this run only.
 That fallback needs English (US) OCR and is not guaranteed to work without
 Windows package identity. Stop following before switching.

@@ -2,12 +2,12 @@
 <h1 align="center">LineLens · 台词精读</h1>
 <p align="center">看英文视频时，暂停一下，弄懂刚才那句话。</p>
 <p align="center">LineLens 在本机识别视频窗口里的英文字幕，结合台词讲解生词和习语。错过一句？从跟看历史里点回来。</p>
-<p align="center"><a href="https://github.com/WhatsFish/LineLens/releases">下载 macOS 预览版</a> · <a href="https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.0/LineLens-0.7.0-trial-win-x64.zip">下载 Windows 预览版</a> · <a href="https://whatsfish.github.io/LineLens/">官网</a> · <a href="https://github.com/WhatsFish/LineLens/issues/new/choose">反馈问题</a></p>
+<p align="center"><a href="https://github.com/WhatsFish/LineLens/releases">下载 macOS 预览版</a> · <a href="https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.1/LineLens-0.7.1-preview-win-x64.zip">下载 Windows 预览版</a> · <a href="https://whatsfish.github.io/LineLens/">官网</a> · <a href="https://github.com/WhatsFish/LineLens/issues/new/choose">反馈问题</a></p>
 
 | 平台 | 当前进展 | 运行环境 |
 | --- | --- | --- |
 | **macOS** | 已发布 [DMG 预览包](https://github.com/WhatsFish/LineLens/releases)，主分支包含后续改进 | Apple 芯片 · macOS 14+ |
-| **Windows** | 已发布 [0.7.0 ZIP 预览版](https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.7.0)，支持精读、跟看和[本地单词本](windows/README.md#单词本与墨墨) | Windows 11 22H2+ · x64 · 自带 .NET 10 |
+| **Windows** | [0.7.1 ZIP 预览版与使用教程](https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.7.1)，支持精读、跟看和[本地单词本](windows/README.md#单词本与墨墨) | Windows 11 22H2+ · x64 · 自带 .NET 10 和离线 OCR |
 
 ## 每个词都认识，整句却没看懂？
 
@@ -38,8 +38,8 @@
 
 ### Windows 预览版
 
-1. [下载 Windows x64 ZIP](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.0/LineLens-0.7.0-trial-win-x64.zip)，无需另装 .NET SDK。选择「全部解压」，保留整个文件夹，双击 `LineLens.cmd`。
-2. 识别字幕需安装英语（美国）OCR。预览包未签名、没有 Windows 包身份，系统 OCR 不保证可用；也可以直接粘贴台词。详见 [Windows 指南](windows/README.md)。
+1. [下载 Windows x64 ZIP](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.1/LineLens-0.7.1-preview-win-x64.zip)，无需另装 .NET SDK。选择「全部解压」，保留整个文件夹，双击 `LineLens.cmd`。
+2. 默认在本机离线识别，无需 Windows OCR 语言包。如缺少运行库，请安装 [Microsoft Visual C++ x64](https://aka.ms/vs/17/release/vc_redist.x64.exe)（14.44 或更高版本）。预览包未签名。详见 [Windows 指南](windows/README.md)。
 3. 从「本地取句」打开示例，再从同一菜单点「识别字幕」，可在本地试读 *We decided to call it a day.*。这一步无需 API Key。想看讲解时，再打开「设置」配置服务。
 
 ### 连接模型
