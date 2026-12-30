@@ -247,8 +247,8 @@ internal static class ControlsCheck
                 && main.Lookup.ContextMenu == null && mock.Requests.IsEmpty, "Removed study or word key acted");
             Click(main.Study);
             await Until(() => main.CopyNotes.IsEnabled, "study button");
-            main.Result.Select(0, 2);
-            Require(ApplicationCommands.Copy.CanExecute(null, main.Result), "Standard copy unavailable");
+            main.SourceLine.SelectAll();
+            Require(main.SourceLine.IsVisible && ApplicationCommands.Copy.CanExecute(null, main.SourceLine), "Standard copy unavailable");
             Require(!main.HandleShortcut(Key.C, ModifierKeys.Control | ModifierKeys.Shift) && copied == "" &&
                 !main.HandleShortcut(Key.C, ModifierKeys.Control), "Removed copy key or intercepted standard Ctrl+C");
             Click(main.CopyNotes);

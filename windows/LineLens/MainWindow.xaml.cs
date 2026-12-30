@@ -99,6 +99,8 @@ public partial class MainWindow : Window
         this.availableWindows = availableWindows ?? VideoWindow.Available;
         this.writeNotes = writeNotes ?? Clipboard.SetText;
         InitializeComponent();
+        ApplyTheme(new Windows.UI.ViewManagement.UISettings().GetColorValue(Windows.UI.ViewManagement.UIColorType.Background).R < 128);
+        SourceLine.Lookup += LookupWord;
         BindCard(Answer);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         SizeChanged += (_, e) => Result.MaxLines = e.NewSize.Height < 680 ? 3 : 5;
@@ -143,6 +145,19 @@ public partial class MainWindow : Window
         };
         IsVisibleChanged += (_, _) => Dispatcher.InvokeAsync(UpdateStandby);
         Closed += (_, _) => sample?.Close();
+    }
+
+    internal void ApplyTheme(bool dark)
+    {
+        Resources["Paper"] = dark ? new SolidColorBrush(Color.FromRgb(41, 48, 59)) : Brushes.White;
+        Resources["Ink"] = dark ? Brushes.WhiteSmoke : new SolidColorBrush(Color.FromRgb(37, 38, 38));
+        Resources["Secondary"] = dark ? Brushes.LightGray : new SolidColorBrush(Color.FromRgb(97, 105, 107));
+        Resources["Accent"] = dark ? Brushes.Turquoise : new SolidColorBrush(Color.FromRgb(6, 110, 105));
+        Resources["Divider"] = dark ? Brushes.DimGray : new SolidColorBrush(Color.FromRgb(226, 229, 229));
+        Resources["LineSurface"] = dark ? new SolidColorBrush(Color.FromRgb(46, 64, 73)) : new SolidColorBrush(Color.FromRgb(233, 244, 243));
+        Resources["ButtonSurface"] = dark ? new SolidColorBrush(Color.FromRgb(59, 65, 75)) : new SolidColorBrush(Color.FromRgb(239, 239, 239));
+        Resources["Warning"] = dark ? Brushes.LightSalmon : Brushes.Firebrick;
+        Answer.DarkTheme = dark;
     }
 
     private void ShowNotebook(object sender, RoutedEventArgs e)
@@ -454,6 +469,7 @@ public partial class MainWindow : Window
         Lookup.Visibility = Lookup.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
         TryLine.Visibility = hasLine ? Visibility.Collapsed : Visibility.Visible;
         Back.Visibility = canRestore ? Visibility.Visible : Visibility.Collapsed;
+        PendingBack.Visibility = !idle && canRestore ? Visibility.Visible : Visibility.Collapsed;
         Retry.Visibility = studySession is { Retry: true } && (hasSentence || !studySession.Request.IsSentence)
             ? Visibility.Visible : Visibility.Collapsed;
         CopyNotes.IsEnabled = idle && notes.Length > 0;
@@ -471,15 +487,15 @@ public partial class MainWindow : Window
     private void OpenWords()
     {
         var anchor = Reading?.More ?? Lookup;
-        var line = Result.Text;
+        var line = Result.Text.Trim();
         var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
-        foreach (string word in WordLookup.Candidates(Result.Text))
+        foreach (var word in WordLookup.Menu(line))
         {
-            var item = new MenuItem { Header = word };
-            item.Click += async (_, _) =>
+            var item = new MenuItem { Header = word.Word };
+            item.Click += (_, _) =>
             {
                 menu.IsOpen = false;
-                if (line == Result.Text && Lookup.IsEnabled) await RunAsync(null, true, new(Word: word));
+                if (line == Result.Text.Trim() && Lookup.IsEnabled) LookupWord(word);
             };
             menu.Items.Add(item);
         }
@@ -532,14 +548,14 @@ public partial class MainWindow : Window
 
     private void Cancel(object sender, RoutedEventArgs e) => CancelOperation();
 
-    private void CancelOperation()
+    private void CancelOperation(bool forLookup = false)
     {
         if (operation == null) return;
         var previous = operation;
         operation = null;
         previous.Cancel();
         Timings.Finish("已取消");
-        studySession?.Interrupt();
+        studySession?.Interrupt(forLookup);
         DisplayCard();
         SetBusy(false);
         Notice("已取消，可以修改原句后重试。");
@@ -560,7 +576,9 @@ public partial class MainWindow : Window
 
     private async Task RunAsync(VideoWindow? target, bool study, StudyRequest? request = null)
     {
-        CancelOperation();
+        bool lookup = request?.Word.Length > 0;
+        if (lookup && studySession?.CanRestore != true) parentPage = selectedPage;
+        CancelOperation(forLookup: lookup);
         using var current = new CancellationTokenSource();
         var token = current.Token;
         var service = settings;
@@ -653,7 +671,7 @@ public partial class MainWindow : Window
     private void ShowError(string message)
     {
         Feedback.Visibility = Visibility.Visible;
-        Status.Foreground = Brushes.Firebrick;
+        Status.Foreground = (Brush)FindResource("Warning");
         Status.Text = message;
         RefreshReading();
     }

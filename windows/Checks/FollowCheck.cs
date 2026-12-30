@@ -940,7 +940,7 @@ internal static class FollowCheck
             await Until(() => main.CopyNotes.IsEnabled, "history dictionary");
             Click(card.Back);
             SelectHistory(panel, caption);
-            Require(card.Explanation.Term.Text == "Take the train" && mock.Requests.Count == 3 &&
+            Require(card.Explanation.Heading.Text == "Take the train" && mock.Requests.Count == 3 &&
                 mock.Requests.All(input => input.Previous == snapshot && input.Line == caption.Text),
                 "Changed context, lost selection or resubmitted a historical card");
             Console.WriteLine("PASS structured history, unchanged eight-line snapshot through correction, switch, lookup and return");

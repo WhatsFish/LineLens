@@ -104,7 +104,7 @@ public partial class MainWindow
     {
         FollowToggle.IsEnabled = operation == null;
         FollowToggle.Content = Follow.Live ? "● 跟看中" : "跟看视频";
-        FollowToggle.Foreground = Follow.Live ? (Brush)FindResource("Accent") : Foreground;
+        FollowToggle.SetResourceReference(ForegroundProperty, Follow.Live ? "Accent" : "Ink");
         FollowToggle.ToolTip = Follow.Live ? "显示跟看浮窗，可在浮窗中停止跟看" : "选择视频窗口和 AI 提取偏好。开始新一轮会清空上次历史和小结。";
         History.Visibility = !Follow.Live && Follow.History.Lines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         History.Content = Follow.Learning.Used ? "学习小结" : "历史";

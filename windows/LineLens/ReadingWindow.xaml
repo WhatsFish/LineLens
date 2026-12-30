@@ -9,7 +9,7 @@
     <Window.Resources>
         <ResourceDictionary Source="Overlay.xaml"/>
     </Window.Resources>
-    <Border x:Name="Surface" Style="{StaticResource Surface}">
+    <Border x:Name="Surface" Style="{StaticResource Surface}" MouseLeftButtonDown="MoveCard">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/>
@@ -17,8 +17,20 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
-            <DockPanel x:Name="Header">
-                <Button DockPanel.Dock="Right" x:Name="More" Content="•••" Padding="10,4" Click="OpenMore"
+            <Border x:Name="Header" Background="Transparent" Cursor="SizeAll" Height="10" Margin="0,-10,0,0"
+                    ToolTip="拖动精读浮窗"/>
+            <Grid x:Name="ContentArea" Grid.Row="1" Margin="0,3,0,10" ClipToBounds="True">
+                <TextBlock x:Name="Original" FontSize="17" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center" LineHeight="22" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                <local:StudyView x:Name="Explanation" Visibility="Collapsed" Foreground="{StaticResource Ink}"/>
+            </Grid>
+            <TextBlock Grid.Row="2" x:Name="Activity" FontSize="12" TextTrimming="CharacterEllipsis"
+                       TextWrapping="Wrap" MaxHeight="36" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                       AutomationProperties.LiveSetting="Polite" Margin="0,0,0,7"/>
+            <DockPanel x:Name="Footer" Grid.Row="3" LastChildFill="False" Background="Transparent">
+                <Button DockPanel.Dock="Right" Content="返回视频  Esc" x:Name="Dismiss" Padding="6,5" Background="Transparent"/>
+                <Button DockPanel.Dock="Right" x:Name="More" Content="•••" Padding="8,4" Click="OpenMore"
+                        Foreground="{StaticResource Mint}" Background="Transparent"
                         AutomationProperties.Name="更多操作" ToolTip="指定查词、原句与完整精读">
                     <Button.ContextMenu>
                         <ContextMenu Placement="Bottom">
@@ -29,20 +41,6 @@
                 </Button>
                 <Button DockPanel.Dock="Right" x:Name="Previous" Content="前文  ▾" Padding="8,4" Margin="0,0,6,0"
                         Visibility="Collapsed" ToolTip="选择前文精读"/>
-                <TextBlock x:Name="TitleLabel" Text="台词精读" FontWeight="SemiBold" FontSize="14"
-                           Background="Transparent" Foreground="{StaticResource Mint}" Padding="0,4"
-                           Cursor="SizeAll" MouseLeftButtonDown="MoveCard"/>
-            </DockPanel>
-            <Grid x:Name="ContentArea" Grid.Row="1" Margin="0,7" ClipToBounds="True">
-                <TextBlock x:Name="Original" FontSize="17" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
-                           VerticalAlignment="Center" LineHeight="22" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-                <local:StudyView x:Name="Explanation" Visibility="Collapsed" Foreground="{StaticResource Ink}"/>
-            </Grid>
-            <TextBlock Grid.Row="2" x:Name="Activity" FontSize="12" TextTrimming="CharacterEllipsis"
-                       TextWrapping="Wrap" MaxHeight="36" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
-                       AutomationProperties.LiveSetting="Polite" Margin="0,0,0,7"/>
-            <DockPanel x:Name="Footer" Grid.Row="3" LastChildFill="False">
-                <Button DockPanel.Dock="Right" Content="收起  Esc" x:Name="Dismiss" Padding="8,5" ToolTip="返回视频"/>
                 <Button x:Name="Cancel" Content="取消" Padding="10,5" Margin="0,0,6,0"/>
                 <Button x:Name="Retry" Content="重试" Padding="10,5" Margin="0,0,6,0" Visibility="Collapsed"/>
                 <Button x:Name="Back" Content="返回整句" Padding="9,5" Margin="0,0,6,0" Visibility="Collapsed"

@@ -7,6 +7,7 @@
     <SolidColorBrush x:Key="Cyan" Color="#74DBFF"/>
     <SolidColorBrush x:Key="Amber" Color="#FFBE70"/>
     <SolidColorBrush x:Key="Rule" Color="#26FFFFFF"/>
+    <SolidColorBrush x:Key="Divider" Color="#26FFFFFF"/>
     <Style TargetType="ScrollBar">
         <Setter Property="Width" Value="9"/>
         <Setter Property="Template">
