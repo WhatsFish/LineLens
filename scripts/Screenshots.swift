@@ -76,6 +76,11 @@ import SwiftUI
             try render("connection-editor", 470, 490, ServiceEditor(state: state, editing: model).padding(24), dark: true)
         }
         state.settings = false
+        state.line = ""
+        state.notice = "没识别到英文字幕。请确认字幕可见后重试，或直接粘贴台词。"
+        try render("reading-empty", 376, 108, StudyView(state: state, compact: true).playbackPanelStyle(), dark: true)
+        state.notice = ""
+        state.line = scene.line
         state.submit()
         try await finish()
         try render("study", 520, 680, home)
