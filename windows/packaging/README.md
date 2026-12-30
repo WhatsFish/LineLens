@@ -63,6 +63,53 @@ local sample OCR and follow capture. A clean-machine launcher test without a
 preinstalled .NET runtime remains outstanding. The capture hotkey can send text
 to a configured model.
 
+## Standalone Windows preview installer
+
+Use Windows PowerShell 5.1 and [Inno Setup 7.1.1](https://jrsoftware.org/isdl.php)
+with its official Simplified Chinese translation. Keep the original Windows
+0.7.1 ZIP and its `.sha256` together. The installer builder checks the pinned
+public ZIP digest and invokes `verify.ps1`; it does not rebuild the application.
+For a future version review the new ZIP, version and digest before changing the pin.
+
+```powershell
+.\windows\packaging\build-setup.ps1 -Zip $zip -Iscc $iscc -OutputDirectory $newOutput
+```
+
+The default is `LineLens-0.7.1-preview-win-x64-unsigned-setup.exe` and a
+separate SHA-256 checksum. This is an **unsigned preview**, not a Store
+bootstrapper. Windows or organizational policy may block it. Never advise
+users to disable protections. Preserve the [Inno Setup license](https://jrsoftware.org/isinfo.php)
+notices in the compiler's original wizard and uninstaller.
+The wizard installs under `%LOCALAPPDATA%\Programs\LineLens`, creates a Start
+menu shortcut and optionally a desktop shortcut, and opens `app\LineLens.exe`
+directly. Exit old copies from the tray first. Re-run the installer to update;
+the fixed `AppId` keeps a single uninstall log. Remove via Settings → Apps →
+Installed apps. Neither operation owns the settings or notebook in the separate
+`%LOCALAPPDATA%\LineLens` directory. Existing portable folders are not removed.
+
+The installer checks the machine's x64 runtime registration and four native
+VC++ DLL versions before writing the application. If necessary it asks before
+downloading the pinned Microsoft x64 installer, verifies SHA-256 and waits for
+Microsoft's interactive setup. This step may need elevation. A declined,
+failed or incomplete prerequisite stops installation; silent mode never installs
+prerequisites. For offline machines, install the official prerequisite separately.
+There is no VC++ redistributable inside this EXE.
+
+Only after an approved signing identity and timestamp service are available,
+pass `-Sign -SignTool $sdkSignTool -Thumbprint $approvedSigner -TimestampUrl $httpsRfc3161`.
+This path signs a staged copy of the app, then uses Inno's `SignTool` callback
+for the uninstaller, temporary setup binaries and installer. The thumbprint
+identifies one certificate, not the file digest algorithm. File and RFC 3161
+digests use SHA-256. Failed signing, invalid trust, a missing timestamp, or a
+different signer aborts the build. Do not place private keys, PINs or passwords
+in these scripts or on the command line. A hash is not proof of publisher identity.
+
+For release testing use a disposable Windows 11 x64 account or VM to verify
+installation with and without the runtime, cancellation and retry, both
+shortcut choices, in-place upgrade, a locked application, launch and uninstall.
+Check the actual Installed apps entry, retained test data and the app, Setup
+and installed uninstaller signatures. Do not use a real profile for smoke tests.
+
 ## Optional unsigned MSIX
 
 With Windows SDK `MakeAppx.exe` on PATH or in the default x64 SDK tools directory
