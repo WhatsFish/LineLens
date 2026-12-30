@@ -76,18 +76,22 @@ internal sealed class CaptionHistory
         }
         var update = CaptionStream.Assemble(screen, previousScreen, last?.Text, gap, missedFrame);
         previousScreen = screen;
-        if (last != null && !update.Rolling && update.Sentences.Count == 1)
+        int start = 0;
+        if (last != null && !update.Replace && !update.StartsAfterBoundary && update.Sentences.Count > 0)
         {
             var sentence = update.Sentences[0];
-            var decision = Compare(last.Text, sentence);
+            // A clipped or corrected screen can defeat token overlap. Only reuse its
+            // leading sentence, never a repeat after a speaker or a consumed prefix.
+            bool single = update.Sentences.Count == 1 && screen[^1] is not (">>" or "-");
+            var decision = single || SameWords(last.Text, sentence) ? Compare(last.Text, sentence) : Decision.Append;
             if (decision != Decision.Append)
             {
                 Current = last;
                 if (decision == Decision.Improve) last.Improve(sentence);
-                return;
+                start = 1;
             }
         }
-        for (int i = 0; i < update.Sentences.Count; i++)
+        for (int i = start; i < update.Sentences.Count; i++)
         {
             var sentence = update.Sentences[i];
             if (i == 0 && update.Replace && last != null)
