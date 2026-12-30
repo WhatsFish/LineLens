@@ -203,7 +203,7 @@ internal static class LearningCheck
         }
         Require(mock.Requests.IsEmpty && mock.Batches.IsEmpty && mock.Lookups.IsEmpty, "Text sent without permission");
         var model = ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address, allowText: true);
-        await CheckAdjacentContractionsAsync(mock, model);
+        await CheckAdjacentReadingsAsync(mock, model);
         var learning = new LearningSession();
         var now = DateTimeOffset.UtcNow;
         var history = new CaptionHistory();
@@ -462,17 +462,22 @@ internal static class LearningCheck
         Console.WriteLine("PASS single worker, newest + oldest three drain, no resubmission, no final request when paused");
     }
 
-    private static async Task CheckAdjacentContractionsAsync(MockTutor mock, ModelSettings model)
+    private static async Task CheckAdjacentReadingsAsync(MockTutor mock, ModelSettings model)
     {
         const string split = "I heard you re looking for a spare umbrella.";
         const string clear = "I heard you're looking for a spare umbrella.";
         const string stroke = "I heard youire looking for a spare umbrella.";
-        const string reply = """[{"index":0,"kind":"短语","quote":"looking for","meaning":"寻找"}]""";
-        foreach (var (start, next, end, delayed) in new[]
+        const string line = "and could use someone like you.";
+        foreach (var (start, next, end, expected, quote, delayed) in new[]
         {
-            (clear, stroke, clear, false), (split, clear, stroke, false), (stroke, split, clear, true)
+            (clear, stroke, clear, clear, "looking for", false),
+            (split, clear, stroke, clear, "looking for", false),
+            (stroke, split, clear, clear, "looking for", true),
+            (line, "someone like you.", line + "\n-", line, "could use", false),
+            (line, "and could-use someone like you.", line + "\n>>", line, "could use", true)
         })
         {
+            var reply = $$"""[{"index":0,"kind":"短语","quote":"{{quote}}","meaning":"释义"}]""";
             mock.Batches.Clear();
             var response = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             mock.Extract = (_, _) => delayed ? response.Task : Task.FromResult(reply);
@@ -492,11 +497,11 @@ internal static class LearningCheck
                 await finished.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 response.TrySetResult(reply);
                 await session.Learning.Completion.WaitAsync(TimeSpan.FromSeconds(4));
-                Console.WriteLine($"Contraction replay delayed={delayed}: history={session.History.Lines.Count}, requests={mock.Batches.Count}, submitted={mock.Batches.Sum(b => b.Length)}");
-                Require(session.History.Lines.Count == 1 && session.History.Lines[0] == first && first?.Text == clear &&
-                    first.Display.Points.Single().Quote == "looking for" && session.Learning.Review.Single().Source == clear &&
+                Console.WriteLine($"Adjacent replay {quote} delayed={delayed}: history={session.History.Lines.Count}, requests={mock.Batches.Count}, submitted={mock.Batches.Sum(b => b.Length)}");
+                Require(session.History.Lines.Count == 1 && session.History.Lines[0] == first && first?.Text == expected &&
+                    first.Display.Points.Single().Quote == quote && session.Learning.Review.Single().Source == expected &&
                     session.Learning.PendingCount == 0 && mock.Batches.Single().SequenceEqual([start]),
-                    "Contraction flicker duplicated a row, resent text or lost a grounded point.");
+                    "Adjacent readings duplicated a row, resent text or lost a grounded point.");
             }
             finally
             {

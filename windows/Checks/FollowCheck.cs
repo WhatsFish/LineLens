@@ -249,6 +249,33 @@ internal static class FollowCheck
         Frame("take bus 12,");
         Frame("take bus 13,");
         Expect("take bus 12,", "take bus 13,");
+        const string lead = "HHM is growing again";
+        const string line = "and could use someone like you.";
+        const string next = "But do me a favor.";
+        Frame(lead);
+        Frame(line);
+        var original = history.Current!;
+        Frame("someone like you.");
+        Frame(line + "\n-");
+        Frame(line + "\n>>");
+        Frame("");
+        Frame(line + "\n" + next);
+        Require(history.Lines[1] == original && history.Context(history.Current!) == $"{lead}\n{line}",
+            $"Replayed a retained line: {string.Join(" / ", history.Lines.Select(c => c.Text))}");
+        Expect(lead, line, next);
+        Frame(line);
+        Frame("and could-use someone like you.");
+        Frame(line + "\nBut do me");
+        Frame(next);
+        Expect(line, next);
+        Frame(line);
+        Frame(">> " + line);
+        Frame("Wait, wait, wait!");
+        Frame(line);
+        Expect(line, line, "Wait, wait, wait!", line);
+        Frame(line);
+        Frame("someone like you. " + line);
+        Expect(line, line);
         Console.WriteLine("PASS rolling screens, punctuation, stable identity, speaker changes, abbreviations and real gaps");
     }
 

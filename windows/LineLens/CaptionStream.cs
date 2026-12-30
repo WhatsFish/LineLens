@@ -4,7 +4,7 @@ namespace LineLens;
 
 internal static class CaptionStream
 {
-    internal readonly record struct Update(bool Rolling, bool Replace, List<string> Sentences);
+    internal readonly record struct Update(bool StartsAfterBoundary, bool Replace, List<string> Sentences);
 
     public static string Clean(string text) => string.Join(' ', Regex.Replace(text, ">>+|»", " >> ")
         .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Where(token => token is not ("*" or "•" or "·")));
@@ -86,6 +86,6 @@ internal static class CaptionStream
             sentence = "";
         }
         if (sentence.Length > 0) sentences.Add(sentence);
-        return new(speaker || overlap > 0 || replace, replace, sentences);
+        return new(Speaker(screen[0]) || overlap > 0, replace, sentences);
     }
 }
