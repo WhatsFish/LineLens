@@ -289,6 +289,11 @@ internal static class ViewingCheck
             main.Close();
             Require(bindings.Count == 0, "Leaked shortcut handler");
             await SharedScene();
+            await WebScene(false);
+            if (Windows.Media.Ocr.OcrEngine.IsLanguageSupported(new Windows.Globalization.Language("en-US")) &&
+                Windows.Media.Ocr.OcrEngine.IsLanguageSupported(new Windows.Globalization.Language("zh-Hans-CN")))
+                await WebScene(true);
+            else Console.WriteLine("SKIP system bilingual replay: requires en-US and zh-Hans-CN OCR");
             using var reopened = new VideoBindings(folder.FullName, Register, () => { }, () => { });
             reopened.Start();
             Require(reopened.Study == study && reopened.Follow == follow, "Bindings not persisted");
@@ -300,6 +305,56 @@ internal static class ViewingCheck
             await main.Follow.Completion;
             video.Close();
             folder.Delete(true);
+        }
+
+        async Task WebScene(bool system)
+        {
+            bool blank = true;
+            var session = new FollowSession((_, token) => OcrCheck.StageAsync(system, blank, below: true, token),
+                folder.FullName) { UseSystemOcr = system };
+            var reader = new MainWindow(new SettingsStore(Path.Combine(folder.FullName, "test.dat")), () => target,
+                mock.Address, availableWindows: () => [target], dataFolder: folder.FullName, register: Register, follow: session);
+            mock.StudyReply = (_, _) => Task.FromResult("你应该在搭末班车之前告诉我们。\n词汇｜train｜火车\n本句用法｜这里指末班车。");
+            mock.Extract = (_, _) => Task.FromResult("[]");
+            int studies = mock.Requests.Count, batches = mock.Batches.Count;
+            try
+            {
+                reader.Show();
+                await reader.Book.InitializeAsync();
+                var keys = reader.Bindings!;
+                bindings[keys.Follow]();
+                await Until(() => session.Status == "等待英文字幕…", "empty web page in follow");
+                bindings[keys.Study]();
+                await Until(() => reader.Reading?.Paste.IsVisible == true, "empty web shortcut");
+                Require(session.History.Lines.Count == 0 && mock.Requests.Count == studies &&
+                    mock.Batches.Count == batches, "Web page chrome reached study or extraction");
+                blank = false;
+                bindings[keys.Study]();
+                await Until(() => reader.CopyNotes.IsEnabled && mock.Batches.Count > batches &&
+                    !session.Learning.Busy, "web study and extraction");
+                Require(mock.Requests.Last().Line == OcrCheck.StageLine &&
+                    mock.Batches.Last().SequenceEqual([OcrCheck.StageLine]), "Stage line lost its ending");
+                reader.HandleShortcut(Key.Escape, ModifierKeys.None);
+                blank = true;
+                await Until(() => session.History.Current == null && session.Status == "等待英文字幕…", "web blank gap");
+                var caption = session.History.Lines.Single();
+                Require(caption.Text == OcrCheck.StageLine && mock.Batches.Count == batches + 1 &&
+                    mock.Requests.Count == studies + 1, "Blank gap or repeated frames produced an extra request");
+                var panel = reader.FollowPanel!;
+                if (!panel.HistoryList.IsVisible) Click(panel.Expand);
+                Click(FollowCheck.HistoryButton(panel, caption));
+                await Until(() => reader.Reading?.Copy.IsVisible == true, "web history reading");
+                Require(reader.Result.Text == OcrCheck.StageLine && mock.Requests.Last().Previous == "" &&
+                    mock.Requests.Count == studies + 1 && mock.Batches.Count == batches + 1,
+                    "History used the blank frame or unrelated context");
+                Console.WriteLine($"PASS web system={system}: single history and extraction, blank +0, " +
+                    $"study requests including history={mock.Requests.Count - studies}");
+            }
+            finally
+            {
+                reader.Close();
+                await session.Completion;
+            }
         }
 
         async Task SharedScene()

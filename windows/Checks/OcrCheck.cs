@@ -131,13 +131,14 @@ internal static class OcrCheck
                 dc.DrawRectangle((index & (1 << bit)) != 0 ? Brushes.White : Brushes.Black, null, new Rect(32 * bit, 0, 32, 32));
             int center = scene.Web ? 438 : 640;
             int bottom = scene.Web ? 494 : 647;
+            int spacing = scene.Id == "tight" ? 32 : 46;
             if (scene.Translation.Length > 0)
-                Line(scene.Translation, center, bottom - (scene.Below ? 0 : 46), 36);
+                Line(scene.Translation, center, bottom - (scene.Below ? 0 : spacing), 36);
             var lines = scene.Text.Split('\n');
             for (int i = 0; i < lines.Length; i++)
                 if (lines[i].Length > 0)
                     Line(lines[i], scene.Id == "left" ? 240 : center,
-                        bottom - (lines.Length - 1 - i) * (scene.Size + 8) - (scene.Below ? 46 : 0),
+                        bottom - (lines.Length - 1 - i) * (scene.Size + 8) - (scene.Below ? spacing : 0),
                         scene.Size, scene.Id == "left");
         }
         var bitmap = new RenderTargetBitmap(Width, Height, 96, 96, PixelFormats.Pbgra32);
@@ -234,24 +235,40 @@ internal static class OcrCheck
         Console.WriteLine("PASS bundled OCR: fragments, web captions, distractions, two lines and rolling history");
     }
 
-    internal static async Task CheckStageAsync(bool system)
+    internal const string StageLine = "You should have told us before you took the last train.";
+
+    internal static async Task<string> StageAsync(bool system, bool blank, bool below, CancellationToken token,
+        List<Row>? rows = null, bool small = false, bool tight = false)
     {
-        const string line = "You should have told us before you took the last train.";
-        foreach (bool blank in new[] { false, true })
+        var scene = new Scene(tight ? "tight" : "stage", blank ? "" : StageLine, "stage", 28, blank ? "" : "你应该早点告诉我们。",
+            Web: true, Below: below);
+        BitmapSource bitmap = Draw(scene, false, 0);
+        if (small) bitmap = new TransformedBitmap(bitmap, new ScaleTransform(.5, .5));
+        int width = bitmap.PixelWidth, height = bitmap.PixelHeight;
+        var bytes = new byte[width * height * 4];
+        bitmap.CopyPixels(bytes, width * 4, 0);
+        using var frame = SoftwareBitmap.CreateCopyFromBuffer(bytes.AsBuffer(), BitmapPixelFormat.Bgra8,
+            width, height, BitmapAlphaMode.Ignore);
+        return await Task.Run(() => CaptionOcr.ReadAsync(frame, Title, true, system, token, rows), token);
+    }
+
+    private static async Task CheckStageAsync(bool system)
+    {
+        foreach (var (blank, below, small, tight) in new[] { (false, false, false, false), (false, true, false, false),
+                     (false, false, true, false), (false, true, true, false), (true, false, false, false), (true, false, true, false),
+                     (false, false, true, true), (false, true, true, true) })
         {
-            var scene = new Scene("stage", blank ? "" : line, "stage", 28, blank ? "" : "你应该早点告诉我们。", Web: true);
-            var bitmap = Draw(scene, false, 0);
-            var bytes = new byte[Width * Height * 4];
-            bitmap.CopyPixels(bytes, Width * 4, 0);
-            using var frame = SoftwareBitmap.CreateCopyFromBuffer(bytes.AsBuffer(), BitmapPixelFormat.Bgra8,
-                Width, Height, BitmapAlphaMode.Ignore);
             var rows = new List<Row>();
-            string text = await CaptionOcr.ReadAsync(frame, Title, true, system, frameRows: rows);
-            Console.WriteLine($"Stage system={system}, blank={blank}: <{text}> {string.Join("; ", rows)}");
-            if (blank || !system) StudyCheck.Require(text == scene.Truth, "Stage text mismatch");
-            if (!blank && !system)
-                StudyCheck.Require(rows.Any(r => Math.Abs(r.Y - 448) < 15 && Subtitles.IsChineseRow(r.Text)) &&
-                    rows.Any(r => Math.Abs(r.Y - 494) < 15 && r.Text.Contains("train")), "Incorrect frame coordinates");
+            string text = await StageAsync(system, blank, below, default, rows, small, tight);
+            double scale = small ? .5 : 1;
+            int top = tight ? 462 : 448;
+            bool chinese = rows.Any(r => Math.Abs(r.Y / scale - (below ? 494 : top)) < 15 && Subtitles.IsChineseRow(r.Text));
+            bool english = rows.Any(r => Math.Abs(r.Y / scale - (below ? top : 494)) < 15 && r.Text.Contains("train"));
+            Console.WriteLine($"Stage system={system}, blank={blank}, below={below}, small={small}, tight={tight}: " +
+                $"<{text}> Chinese={chinese}, English={english}");
+            if (blank || !system || chinese)
+                StudyCheck.Require(text == (blank ? "" : StageLine), "Stage text mismatch");
+            if (!blank && !system) StudyCheck.Require(chinese && english, "Incorrect frame coordinates");
         }
     }
 

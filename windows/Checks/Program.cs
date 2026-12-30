@@ -175,6 +175,15 @@ internal static class Program
         Expect("Let's call it a day.", Web(Line("今天收工吧。\nLet's call it a day.", 315)));
         Expect("No!", Web(Line("No!\n不！", 315)));
         Expect("", Web(Line("我的频道 Channel", 315)));
+        var combined = new Row("L3t5 Go", new Rect(150, 280, 360, 50));
+        var translation = Line("现在走吧。", 280, 230);
+        var separate = Line("Let's go.", 306, 230);
+        List<Row> merged = [combined];
+        SystemOcr.SeparateBilingual(merged, [translation, separate], [translation], 1000);
+        if (merged.Single() != separate) throw new InvalidOperationException("English protection still spans both lines");
+        merged = [combined];
+        SystemOcr.SeparateBilingual(merged, [translation, Line("Outside", 340, 230)], [translation], 1000);
+        if (merged.Single() != combined) throw new InvalidOperationException("Unrelated line used as English evidence");
         byte[] strokes = new byte[60 * 20];
         var hyphen = new Rect(12, 8, 10, 4);
         for (int y = 9; y <= 10; y++)
