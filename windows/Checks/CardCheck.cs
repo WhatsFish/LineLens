@@ -227,7 +227,33 @@ internal static class CardCheck
                 "Unresolved word not shared with lookup");
             Console.WriteLine($"PASS loopback {(model.Chat ? "Chat" : "Responses")}: 9 requests, switch, retry, cache, lookup, context, copy, cancellation");
             await CheckRecovery(mock, model);
+            await CheckPositions(mock, model);
         }
+    }
+
+    private static async Task CheckPositions(MockTutor mock, ModelSettings model)
+    {
+        const string line = "It was cold, and she got cold feet.";
+        const string answer = "天气很冷，她临阵退缩了。\n短语｜got cold feet｜临阵退缩\n本句用法｜临阵胆怯。\n关键结构｜get cold feet\n例句｜I got cold feet.";
+        var session = new StudySession(line, "Context.", model);
+        mock.Requests.Clear();
+        mock.StudyReply = (input, _) => Task.FromResult(input.Focus == "" ? answer :
+            input.Occurrence == "1" ? """{"meaning":"冷","usage":"天气寒冷"}""" : """{"meaning":"胆怯","usage":"习语的一部分"}""");
+        Task<bool> Load(StudyRequest request) => session.LoadAsync(request, default, _ => { });
+        await Load(new());
+        var original = session.Card;
+        var second = new StudyRequest("cold", WordIndex: line.LastIndexOf("cold", StringComparison.Ordinal));
+        Require(!await Load(second) && session.Card?.Selected?.Meaning == "胆怯" &&
+            mock.Requests.Last() is { Occurrence: "2", Expression: "got cold feet", Previous: "Context." }, "Wrong idiom occurrence");
+        Require(!await Load(new("cold")) && session.Card?.Selected?.Meaning == "冷" &&
+            mock.Requests.Last() is { Occurrence: "1", Expression: "" }, "Lookup cache mixed identical spellings");
+        Require(await Load(second) && session.Card?.Selected?.Meaning == "胆怯", "Repeated occurrence missed cache");
+        session.Restore();
+        Require(session.Card == original && !session.CanRestore, "Sibling lookup replaced parent");
+        try { await Load(new("cold", WordIndex: 1)); throw new InvalidOperationException("Accepted stale index"); }
+        catch (StudyException) { }
+        Require(session.Card == original && mock.Requests.Count == 3, "Invalid target changed the card or submitted a request");
+        Console.WriteLine("PASS word positions, parent expression, sibling lookup, cache, stale index");
     }
 
     private static async Task CheckRecovery(MockTutor mock, ModelSettings model)

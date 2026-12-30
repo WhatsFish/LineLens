@@ -64,7 +64,9 @@ internal sealed record StudyTopic(string Kind, string Expression, string Meaning
                 var part = matches[i + j];
                 if (part.Index != matches[i + j - 1].Index + matches[i + j - 1].Length + 1 || source[part.Index - 1] != ' ') break;
                 if (tokens[j].Equals(part.Value, StringComparison.OrdinalIgnoreCase)) continue;
-                if (tokens[j] is "someone" or "somebody" or "sb" && Regex.IsMatch(part.Value, "^" + Person + "$", IgnoreCase)) continue;
+                if (tokens[j] is "someone" or "somebody" or "sb" &&
+                    (Regex.IsMatch(part.Value, "^" + Person + "$", IgnoreCase) ||
+                    expression == "take someone for granted" && char.IsUpper(part.Value[0]))) continue;
                 break;
             }
             if (j != tokens.Length) continue;
@@ -97,6 +99,8 @@ internal sealed record StudyTopic(string Kind, string Expression, string Meaning
         if (person.Success) return new("短语", person.Groups[1].Value, meaning);
         if (kind is "短语" or "搭配")
         {
+            if (Regex.IsMatch(expression, @"^(?:take|takes|taking|took|taken) (?:[A-Z][a-z]+|you|me|him|her|us|them) for granted$"))
+                return new(kind, expression, meaning) { Label = "take someone for granted" };
             if (!expression.Any(char.IsWhiteSpace)) kind = "词汇";
             else if (Phrases(expression).FirstOrDefault(p => expression.StartsWith(p.Expression, StringComparison.Ordinal)) is { } phrase)
                 return phrase.Expression == expression ? phrase with { Meaning = meaning } : phrase;
