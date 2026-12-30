@@ -22,7 +22,9 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(state.onboarding ? "连接你的第一个模型" : "模型与连接").font(.title2.bold())
             Picker("服务", selection: Binding(get: { draft.provider }, set: { draft = Service.load($0) })) {
-                ForEach(Provider.allCases, id: \.self) { Text($0.name).tag($0) }
+                ForEach(Provider.allCases, id: \.self) { provider in
+                    Text(provider.editable ? provider.name : provider.name + " · Beta").tag(provider)
+                }
             }.pickerStyle(.menu)
             if let hint = draft.provider.hint {
                 Text(hint).font(.caption).foregroundStyle(.secondary)
@@ -40,14 +42,14 @@ struct SettingsView: View {
                     Spacer()
                     if let url = draft.provider.dashboard { Link("前往服务商创建密钥 ↗", destination: url) }
                 }
-                SecureField(!draft.provider.requiresKey ? "按服务要求填写，可留空" : "粘贴服务商提供的 API Key", text: $key)
+                SecureField(!draft.provider.requiresKey ? "按服务要求填写，可留空" : "粘贴服务商提供的 API Key", text: Binding(get: { key }, set: updateKey))
                     .disabled(!keyReady || loadedAccount != draft.account)
-                Text("密钥保存在这台 Mac 的钥匙串。获取列表和测试时会使用当前输入的密钥。").font(.caption).foregroundStyle(.secondary)
+                Text("密钥保存在这台 Mac 的钥匙串。测试会发送固定英文例句，可能消耗服务商额度。").font(.caption).foregroundStyle(.secondary)
                 if !originalKey.isEmpty {
                     Button("删除已保存的密钥") {
                         do {
                             try Secrets.store("", account: draft.account)
-                            key = ""; originalKey = ""; models = []; message = "密钥已删除"
+                            originalKey = ""; updateKey(""); message = "密钥已删除"
                         } catch { message = error.localizedDescription }
                     }.disabled(loadedAccount != draft.account || loading)
                 }
@@ -140,14 +142,13 @@ struct SettingsView: View {
         .onDisappear { request?.cancel() }
         .onChange(of: draft.model) { _, _ in if manualModel { message = "" } }
         .onChange(of: draft.chat) { _, _ in message = "" }
-        .onChange(of: key) { _, _ in
-            if key != originalKey {
-                request?.cancel()
-                loading = false
-                models = draft.provider.models
-                message = ""
-            }
-        }
+    }
+    private func updateKey(_ value: String) {
+        request?.cancel()
+        loading = false
+        key = value
+        models = draft.provider.models
+        message = ""
     }
     var cleanKey: String { key.trimmingCharacters(in: .whitespacesAndNewlines) }
     var ready: Bool { keyReady && loadedAccount == draft.account && (!draft.provider.requiresKey || !cleanKey.isEmpty) }
