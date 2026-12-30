@@ -367,6 +367,7 @@ import Foundation
         precondition(state.line == "Keep this caption." && state.card == nil)
         let sample = try Controller.sampleLesson()
         sample.explain = { _, _, _, _, _, _, _ in preconditionFailure("Offline example issued a request") }
+        precondition(sample.sampleStage == .loading && sample.line.hasSuffix("Let’s call it a day."))
         let phrase = sample.currentEntry!
         precondition(phrase.expression == "call it a day" && !phrase.sections.isEmpty)
         try sample.notebook.save(phrase)
@@ -378,7 +379,32 @@ import Foundation
         sample.restoreSentence()
         precondition(sample.currentEntry?.key == phrase.key && sample.notebook.entries.count == 2)
         let another = try Controller.sampleLesson()
-        precondition(another.notebook.entries.isEmpty)
+        precondition(another.notebook.entries.isEmpty && sample.sampleStage == .complete)
+        let interrupted = try Controller.sampleLesson()
+        let pending = Task { await interrupted.playSample() }
+        await Task.yield()
+        let last = LookupWords.tokens(in: interrupted.line).last!
+        interrupted.lookup(last)
+        pending.cancel()
+        await pending.value
+        precondition(last.word == "day" && interrupted.selectedWord == last && interrupted.sampleStage == .complete)
+        let playback = Task { await another.playSample() }
+        let deadline = ContinuousClock.now + .seconds(5)
+        var sawTranslation = false
+        var sawDetails = false
+        while another.sampleStage != .complete && ContinuousClock.now < deadline {
+            switch another.sampleStage {
+            case .translation: sawTranslation = true
+            case .detail(let index, let count):
+                if index == 1 && count > 0 { sawDetails = true }
+            default: break
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        await playback.value
+        precondition(sawTranslation && sawDetails && another.sampleStage == .complete)
+        precondition(another.currentEntry?.sections == phrase.sections)
+        print("PASS offline loading, progressive translation and formatted detail playback")
         let found = await Service.discoverLocal { service in
             precondition(service.provider.local && service.address == service.provider.address)
             if service.provider == .magpie { return ["sample"] }
@@ -894,15 +920,16 @@ extension Checks {
         renewed.setAutomatic(true)
         let unlockDeadline = ContinuousClock.now + .seconds(4)
         while modes.isEmpty && ContinuousClock.now < unlockDeadline { try await Task.sleep(for: .milliseconds(20)) }
-        precondition(modes == [false] && renewed.message.contains("立即同步"))
+        precondition(modes == [false] && renewed.needsUnlock && !renewed.busy)
         precondition(!renewed.needsRenewal && renewed.automatic && MemoProtocol.replies.count == 1)
-        renewed.syncNow(checkOnly: true)
+        renewed.syncNow()
+        precondition(!renewed.needsUnlock)
         let expiryDeadline = ContinuousClock.now + .seconds(3)
         while !renewed.needsRenewal && ContinuousClock.now < expiryDeadline {
             try await Task.sleep(for: .milliseconds(20))
         }
         precondition(modes == [false, true])
-        precondition(renewed.needsRenewal && renewed.automatic && book.data.imported == ["audit"])
+        precondition(renewed.needsRenewal && !renewed.needsUnlock && renewed.automatic && book.data.imported == ["audit"])
         MemoProtocol.expectedToken = "replacement"
         MemoProtocol.replies = [(records, 401, "{}"), (records, 200, #"{"count":1}"#)]
         let failed = await renewed.connect("replacement", automatically: true)

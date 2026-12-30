@@ -49,7 +49,11 @@ import SwiftUI
         try render("welcome", 520, 680, home)
         let lesson = try Controller.sampleLesson()
         state.setupPage = .sample(lesson)
-        try render("offline", 520, 680, home)
+        try render("offline-loading", 520, 680, home, dark: true)
+        lesson.sampleStage = .detail(1, 16)
+        try render("offline-stream", 465, 540, home, dark: true)
+        lesson.sampleStage = .complete
+        try render("offline", 520, 680, home, dark: true)
         lesson.lookup(LookupWords.tokens(in: lesson.line).first { $0.word == scene.word }!)
         try render("offline-word", 465, 540, home, dark: true)
         state.setupPage = .services
@@ -81,6 +85,18 @@ import SwiftUI
         try state.notebook.save(entry)
         state.showingNotebook = true
         try render("notebook", 520, 680, home)
+        let domain = UUID().uuidString
+        let lockedDefaults = UserDefaults(suiteName: domain)!
+        defer { lockedDefaults.removePersistentDomain(forName: domain) }
+        lockedDefaults.set(true, forKey: "maimemo.connected")
+        let locked = MaiMemoSync(book: state.notebook, defaults: lockedDefaults,
+                                 session: URLSession(configuration: .ephemeral),
+                                 readToken: { _ in throw Issue("locked") }, storeToken: { _ in })
+        locked.syncNow()
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !locked.needsUnlock && ContinuousClock.now < deadline { await Task.yield() }
+        guard locked.needsUnlock else { throw Issue("Missing Keychain retry") }
+        try render("notebook-retry", 465, 540, NotebookView(book: state.notebook, sync: locked), dark: true)
         state.showingNotebook = false
         let rows = scene.history + [[scene.line, scene.phrase, scene.meaning]]
         let captions = try rows.enumerated().map { index, row -> Caption in

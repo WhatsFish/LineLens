@@ -128,7 +128,7 @@ struct MaiMemoAPI {
     private var observation: AnyCancellable?
     private var launchCheck = false
     private var cachedToken: String?
-    private var needsUnlock = false
+    @Published private(set) var needsUnlock = false
     private var retryDelay = 60
     private var nextRun = Date.distantPast
     private var rerun = false
@@ -206,6 +206,7 @@ struct MaiMemoAPI {
             needsRenewal = false
             defaults.removeObject(forKey: renewalKey)
             connected = false
+            needsUnlock = false
             unmatched.removeAll()
             try book.clearSyncState()
             message = "已断开连接，已移除本机令牌。"
@@ -265,7 +266,7 @@ struct MaiMemoAPI {
                 do { cachedToken = try readToken(interactive) }
                 catch {
                     needsUnlock = true
-                    message = "钥匙串未授权，点「立即同步」重试。"
+                    message = "钥匙串未授权，同步已暂停。"
                     return
                 }
             }
