@@ -170,7 +170,11 @@ internal static class Program
         Expect(sentence.Text, Read(sentence, lead with { Text = "Settings" }));
         Expect(sentence.Text, Read(sentence, lead with { Box = new Rect(100, 100, 90, 20) }));
         Expect(sentence.Text, Read(sentence, lead with { Box = new Rect(170, 119, 90, 20) }));
-        Expect(sentence.Text, Web(sentence, lead));
+        Expect("Wait -- Did we leave the light on?", Web(sentence, lead));
+        Expect("", Web(Line("1.2M views 2 days ago", 520), Line("42K subscribers", 575)));
+        Expect("Let's call it a day.", Web(Line("今天收工吧。\nLet's call it a day.", 315)));
+        Expect("No!", Web(Line("No!\n不！", 315)));
+        Expect("", Web(Line("我的频道 Channel", 315)));
         byte[] strokes = new byte[60 * 20];
         var hyphen = new Rect(12, 8, 10, 4);
         for (int y = 9; y <= 10; y++)

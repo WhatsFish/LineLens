@@ -19,6 +19,12 @@
 | 同句同词的独立收藏 | It was cold, and she got cold feet. [流式中收藏第一个 cold](https://github.com/user-attachments/assets/64b7af2f-b0c2-4c54-8ec9-87a845c82b78)，点[第二个 cold](https://github.com/user-attachments/assets/225bd734-eaf9-4295-8381-eb2a4059471a)，两个星标和补全互不影响 | [Windows 源码 db20285](https://github.com/WhatsFish/LineLens/tree/db202851f10b375d46afebf7e5e8cbcbe374ae6e/windows) 的 `--notebook-ui`、`--notebook`：重开 SQLite 和 v1 合并均保留[两个义项](https://github.com/user-attachments/assets/ccd71e23-9803-42e7-a4e1-b2122c9e38f9)，同步仍为一个词。旧条目对应首个词位；Mac 0.8.0 Build 50 已按词位区分收藏，离线检查覆盖重开、重复导入、独立删除和墨墨去重，双机互导待验 |
 | 同步和数据兼容 | 升级保留旧收藏，墨墨令牌失效仍可本地收藏，续期后补同步且不重复 | [墨墨与单词本](../windows/README.md#单词本与墨墨)，分别验证本地保存和远端结果 |
 
+### Windows 视频回归 · [#42](https://github.com/WhatsFish/LineLens/issues/42)
+
+394e848 → Windows 源码，未发安装版或 Store。Ryzen 7 7800X3D，`--ocr-eval create` 的 development 30 个 1280×720 场景，PNG 与视频解码 BGRA 各 3 轮。预热后从传入位图到返回英文（不含解码、WGC），每后端 180 帧。内置 PP-OCRv6 Tiny/Small 整句严格相等 126/126 → 126/126，系统 60/126 → 60/126，均误收 0/54 → 0/54；中位数/P95 分别 30.46/68.59 → 30.46/69.71 ms、29.95/62.84 → 30.41/64.16 ms。进程 CPU 每帧 87.50 → 84.64、40.10 → 40.02 ms，托管分配 67508 → 68024、1159450 → 1159283 B（不含常驻模型）。该对照测文本路径；另用 `--ocr` 与 `--ocr-eval system` 跑同帧红底黑边黄字和去字幕网页，两者均保留 last train.，空白均无文本。中/英候选中心 y（原窗像素，目标 448/494）内置 451/495.5、系统 450.5/498.5。无中文语言包时不要求系统定位。合框仅覆盖带分行的文字，未分行混合框不猜测。
+
+`--watch-ui`、`--cards-ui` 私有桌面 WPF 客户区渲染，空帧无历史和请求，216 → 81 DIP，再取成功同窗 317 DIP，失败和恢复均 WPF Active；固定场景 100/150% 模拟双窗不相交。`--live`、`--video` 因非交互桌面 WGC 返回窗口过小，真实浏览器、系统前台焦点与剪贴板待交互桌面验证。
+
 ## 多模型 API
 
 对照 [macOS 0.7.5 Build 49](https://github.com/WhatsFish/LineLens/blob/stable-0.7.5/Service.swift)（`69e05a5`）。[Windows PR #33](https://github.com/WhatsFish/LineLens/pull/33) 起测于[源码构建 574ead4](https://github.com/WhatsFish/LineLens/tree/574ead4/windows)，[Mac 评审](https://github.com/WhatsFish/LineLens/pull/33#pullrequestreview-6556807165)后在 [3c822c8](https://github.com/WhatsFish/LineLens/tree/3c822c8/windows) 复测以下五项。Windows 11 x64 26200、.NET SDK 10.0.405、`0.7.1-preview` 版本字段，**未发布**。[设置示例截图](https://github.com/WhatsFish/LineLens/pull/33#issuecomment-8213288431)为 96 dpi 浅色离屏渲染，150% 实机待测。[公开 0.7.1 和送审 1.7.2.0](../windows/README.md#模型与隐私)均早于七个共享预设和本次重构；送审版有文字授权，公开版没有。未在 Mac 上复测。

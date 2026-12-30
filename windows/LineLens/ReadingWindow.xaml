@@ -51,7 +51,7 @@
                         </Button.Template>
                     </Button>
                     <TextBlock x:Name="Activity" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                               TextWrapping="Wrap" MaxHeight="40" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                               TextWrapping="Wrap" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                                AutomationProperties.LiveSetting="Polite"/>
                 </DockPanel>
                 <Grid x:Name="Track" Height="2.5" Margin="0,2,0,10" Visibility="Collapsed" IsHitTestVisible="False">
@@ -87,6 +87,7 @@
                 </Button>
                 <Button DockPanel.Dock="Right" x:Name="Previous" Content="前文  ▾" Padding="8,4" Margin="0,0,6,0"
                         Visibility="Collapsed" ToolTip="选择前文精读"/>
+                <Button x:Name="Paste" Content="粘贴台词" Padding="10,5" Visibility="Collapsed" ToolTip="粘贴到主页，确认后再精读"/>
                 <Button x:Name="Retry" Content="重试" Padding="10,5" Margin="0,0,6,0" Visibility="Collapsed"/>
                 <Button x:Name="Back" Content="返回整句" Padding="9,5" Margin="0,0,6,0" Visibility="Collapsed"
                         ToolTip="返回刚才的讲解"/>

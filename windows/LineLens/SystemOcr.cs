@@ -17,7 +17,8 @@ internal static class SystemOcr
     private static readonly byte[] OutlineMask = Enumerable.Range(0, 256)
         .Select(value => value >= 195 ? (byte)0 : (byte)255).ToArray();
 
-    internal static async Task<string> ReadAsync(SoftwareBitmap image, string title, bool web, CancellationToken cancellation = default)
+    internal static async Task<string> ReadAsync(SoftwareBitmap image, string title, bool web,
+        CancellationToken cancellation = default, List<Row>? frameRows = null)
     {
         var english = OcrEngine.TryCreateFromLanguage(new Language("en-US"))
             ?? throw new InvalidOperationException("无法启动英文 OCR。请检查 Windows 英语（美国）语言包和应用包身份。");
@@ -45,7 +46,9 @@ internal static class SystemOcr
                 if (ink == Ink.Mixed) mixed.Union(row.Box);
             }
         }
-        await RemoveChineseAsync(captions, band, cancellation);
+        int bandTop = image.PixelHeight - height;
+        await RemoveChineseAsync(captions, band, cancellation, frameRows, bandTop);
+        frameRows?.AddRange(captions.Select(row => row.InFrame(bandTop)));
         string? extended = null;
         if (!web && FindLowerLine(pixels.AsSpan(offset), width, height, retry != Ink.None) is { } pair &&
             !captions.Any(row => row.Box.IntersectsWith(pair.Upper) && Subtitles.EnglishRow(row.Text).Length > 0))
@@ -307,14 +310,16 @@ internal static class SystemOcr
             BitmapAlphaMode.Ignore);
     }
 
-    private static async Task RemoveChineseAsync(List<Row> captions, SoftwareBitmap band, CancellationToken cancellation)
+    private static async Task RemoveChineseAsync(List<Row> captions, SoftwareBitmap band, CancellationToken cancellation,
+        List<Row>? frameRows = null, int bandTop = 0)
     {
         // English-only OCR can turn a separate Chinese subtitle into plausible Latin words.
-        if (captions.Count > 0 && OcrEngine.TryCreateFromLanguage(new Language("zh-Hans-CN")) is { } chinese)
+        if ((captions.Count > 0 || frameRows != null) && OcrEngine.TryCreateFromLanguage(new Language("zh-Hans-CN")) is { } chinese)
         {
             // A stray Han glyph in an otherwise Latin line is not evidence of a Chinese subtitle.
             var han = (await RecognizeAsync(chinese, band, cancellation))
                 .Where(r => Subtitles.IsChineseRow(r.Text)).ToArray();
+            frameRows?.AddRange(han.Select(row => row.InFrame(bandTop)));
             captions.RemoveAll(r => han.Any(h => Math.Abs(h.Y - r.Y) < r.Box.Height * 0.55 &&
                 h.Box.IntersectsWith(r.Box)));
         }

@@ -96,6 +96,13 @@ public partial class MainWindow
             BindCard(card.Explanation);
             card.PreviewKeyDown += HandleKey;
             card.Full.Click += (_, _) => RestoreWindow();
+            card.Paste.Click += (_, _) =>
+            {
+                RestoreWindow();
+                Result.Focus();
+                Result.Paste();
+                if (string.IsNullOrWhiteSpace(Result.Text)) ShowError("未能粘贴文字，请在输入框中粘贴英文台词。");
+            };
             card.Dismiss.Click += Dismiss;
             card.Cancel.Click += Cancel;
             card.Copy.Click += Copy;

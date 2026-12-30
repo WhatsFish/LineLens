@@ -110,10 +110,15 @@ internal static class OcrCheck
                     size, Brushes.White, 1);
                 var glyphs = text.BuildGeometry(new Point(left ? x : x - text.Width / 2, y - text.Height / 2));
                 dc.DrawGeometry(null, new Pen(Brushes.Black, Math.Max(2, size * 0.13)), glyphs);
-                dc.DrawGeometry(Brushes.White, null, glyphs);
+                dc.DrawGeometry(scene.Background == "stage" && y < 540 && x < 880 ? Brushes.Yellow : Brushes.White, null, glyphs);
             }
             if (scene.Web)
             {
+                if (scene.Background == "stage")
+                {
+                    dc.DrawRectangle(Brushes.Firebrick, null, new Rect(0, 0, 880, 542));
+                    Line("1.2M views 2 days ago", 438, 650, 20);
+                }
                 dc.DrawRectangle(Brushes.Black, null, new Rect(0, 542, Width, 178));
                 Line("A walk over the river", 65, 589, 26, true);
                 Line("River Films", 65, 651, 20, true);
@@ -182,6 +187,7 @@ internal static class OcrCheck
     public static async Task CheckBundledAsync()
     {
         await OutlinedCheck.RunAsync();
+        await CheckStageAsync(false);
         var buffer = new byte[Width * Height * 4];
         async Task<string> ReadAsync(Scene scene, CancellationToken token)
         {
@@ -228,6 +234,27 @@ internal static class OcrCheck
         Console.WriteLine("PASS bundled OCR: fragments, web captions, distractions, two lines and rolling history");
     }
 
+    internal static async Task CheckStageAsync(bool system)
+    {
+        const string line = "You should have told us before you took the last train.";
+        foreach (bool blank in new[] { false, true })
+        {
+            var scene = new Scene("stage", blank ? "" : line, "stage", 28, blank ? "" : "你应该早点告诉我们。", Web: true);
+            var bitmap = Draw(scene, false, 0);
+            var bytes = new byte[Width * Height * 4];
+            bitmap.CopyPixels(bytes, Width * 4, 0);
+            using var frame = SoftwareBitmap.CreateCopyFromBuffer(bytes.AsBuffer(), BitmapPixelFormat.Bgra8,
+                Width, Height, BitmapAlphaMode.Ignore);
+            var rows = new List<Row>();
+            string text = await CaptionOcr.ReadAsync(frame, Title, true, system, frameRows: rows);
+            Console.WriteLine($"Stage system={system}, blank={blank}: <{text}> {string.Join("; ", rows)}");
+            if (blank || !system) StudyCheck.Require(text == scene.Truth, "Stage text mismatch");
+            if (!blank && !system)
+                StudyCheck.Require(rows.Any(r => Math.Abs(r.Y - 448) < 15 && Subtitles.IsChineseRow(r.Text)) &&
+                    rows.Any(r => Math.Abs(r.Y - 494) < 15 && r.Text.Contains("train")), "Incorrect frame coordinates");
+        }
+    }
+
     private static async Task<SoftwareBitmap> LoadAsync(string path, string encoding)
     {
         if (encoding == "bgra")
@@ -254,6 +281,7 @@ internal static class OcrCheck
             : Task.FromResult(model.Read(image, Title, web, default));
         await ReadAsync(warm, false);
         Console.WriteLine($"First frame incl. load: {Stopwatch.GetElapsedTime(init).TotalMilliseconds:F2} ms");
+        if (mode is "system" or "small") await CheckStageAsync(mode == "system");
         using var process = Process.GetCurrentProcess();
         TimeSpan cpu = TimeSpan.Zero;
         long allocated = 0;

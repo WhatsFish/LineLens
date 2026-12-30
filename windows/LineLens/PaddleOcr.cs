@@ -85,7 +85,7 @@ internal sealed class PaddleOcr : IDisposable
         return tokens.ToArray();
     }
 
-    public string Read(SoftwareBitmap image, string title, bool web, CancellationToken cancellation)
+    public string Read(SoftwareBitmap image, string title, bool web, CancellationToken cancellation, List<Row>? frameRows = null)
     {
         cancellation.ThrowIfCancellationRequested();
         int width = image.PixelWidth, height = (int)Math.Ceiling(image.PixelHeight * (web ? 0.80 : 0.39));
@@ -102,7 +102,8 @@ internal sealed class PaddleOcr : IDisposable
             gray.CopyToBuffer(buffer.AsBuffer(0, length));
             var pixels = buffer.AsSpan(length - width * height, width * height);
             var boxes = Detect(pixels, width, height, w, h, tensor.Memory[..(3 * w * h)]);
-            return ReadLines(pixels, width, height, title, web, boxes, tensor.Memory, cancellation);
+            return ReadLines(pixels, width, height, title, web, boxes, tensor.Memory, cancellation,
+                frameRows, image.PixelHeight - height);
         }
         finally
         {
@@ -112,7 +113,7 @@ internal sealed class PaddleOcr : IDisposable
     }
 
     private string ReadLines(ReadOnlySpan<byte> pixels, int width, int height, string title, bool web,
-        List<Rect> boxes, Memory<float> tensor, CancellationToken cancellation)
+        List<Rect> boxes, Memory<float> tensor, CancellationToken cancellation, List<Row>? frameRows, int bandTop)
     {
         var rows = new List<Row>();
         foreach (var box in boxes.Where(box => box.Height >= height * (web ? 0.016 : 0.033) &&
@@ -128,6 +129,7 @@ internal sealed class PaddleOcr : IDisposable
             if (score >= 0.70) rows.Add(new Row(text, box, Outlined: !web));
         }
         cancellation.ThrowIfCancellationRequested();
+        frameRows?.AddRange(rows.Select(row => row.InFrame(bandTop)));
         return Subtitles.Select(rows, width, height, title, web, landmarks: rows);
     }
 

@@ -7,6 +7,7 @@ internal readonly record struct Row(string Text, Rect Box, bool Outlined = false
 {
     public double X => Box.X + Box.Width / 2;
     public double Y => Box.Y + Box.Height / 2;
+    public Row InFrame(int bandTop) => this with { Box = Rect.Offset(Box, 0, bandTop) };
 }
 
 internal static class Subtitles
@@ -17,7 +18,13 @@ internal static class Subtitles
 
     public static string EnglishRow(string raw)
     {
-        if (raw.Any(IsHan)) return "";
+        if (raw.Any(IsHan))
+        {
+            // Low-resolution bilingual rows can share a box. Keep only a distinct English line.
+            var lines = raw.Split(['\r', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            if (lines.Length != 2 || lines.Count(line => line.Any(IsHan)) != 1) return "";
+            raw = lines.Single(line => !line.Any(IsHan));
+        }
         var words = raw.Replace("¿", "").Replace("¡", "")
             .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         var text = string.Join(" ", words.Where(word =>
@@ -39,6 +46,8 @@ internal static class Subtitles
     private static bool IsPageText(string text, string title)
     {
         if (text.Contains(" | ") || text.Contains('｜')) return true;
+        if (Regex.IsMatch(text, @"^(?:[\d.,]+\s*[KMB]?\s+(?:views|subscribers|likes)\b|up next$|recommended for you$)",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return true;
         if (Regex.IsMatch(text,
             @"^(subscribe|share|download|comments|autoplay|settings|watch later|like|save|sign in|full screen|subtitles/cc|skip ad|youtube|bilibili)$|\d+:\d+\s*/",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return true;
@@ -80,7 +89,7 @@ internal static class Subtitles
             .Where(row => row.Box.Height >= minHeight && (!web || row.Y < bottom))
             .Select(row => row with { Text = EnglishRow(row.Text) })
             .Where(row => row.Text.Length > 0 && !IsPageText(row.Text, title));
-        var valid = web ? clean.ToList() : JoinFragments(clean);
+        var valid = JoinFragments(clean);
         var candidates = valid
             .Where(row => Offset(row) < (web ? 0.105 : 0.16) && !IsPageText(row.Text, title))
             .OrderByDescending(row => Math.Min(row.Box.Height / height, 0.16)

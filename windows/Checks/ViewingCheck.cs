@@ -215,8 +215,26 @@ internal static class ViewingCheck
                     main.Reading == null && !main.Follow.Live, "Missing foreground restored home or reused a video");
             }
             foreground = target;
+            string sample = video.Captions.Text;
+            int requests = mock.Requests.Count;
+            video.Captions.Text = "";
+            video.UpdateLayout();
             Click(bar.Study);
+            await Until(() => main.Reading is { } empty && empty.Activity.Text.Contains("未找到英文字幕") &&
+                !empty.Cancel.IsVisible, "blank frame");
+            await Shot(main.Reading!, "reading-empty");
+            var failed = main.Reading!;
+            Console.WriteLine($"Empty: {failed.Height} DIP, active={failed.IsActive}");
+            Require(mock.Requests.Count == requests && main.Follow.History.Lines.Count == 0 &&
+                failed.Height < 160 && failed.Paste.IsVisible && failed.Dismiss.IsVisible &&
+                !failed.Original.IsVisible, "Blank frame changed history, sent to model or left a full card");
+            video.Captions.Text = sample;
+            video.UpdateLayout();
+            bindings[study]();
             await Until(() => main.Reading != null && main.CopyNotes.IsEnabled, "study from standby");
+            await Shot(main.Reading!, "reading-recovered");
+            Console.WriteLine($"Recovered: {failed.Height} DIP, active={failed.IsActive}");
+            Require(main.Reading == failed && !failed.Paste.IsVisible && failed.Height >= 260, "Card did not recover");
             Require(!bar.IsVisible && Math.Abs(bar.Left - main.Reading!.Left) <= 1 &&
                 Math.Abs(bar.Top - main.Reading.Top) <= 1, "Standby lost its position");
             main.HandleShortcut(Key.Escape, ModifierKeys.None);

@@ -11,11 +11,11 @@ internal static class CaptionOcr
     private static readonly Lazy<PaddleOcr> Bundled = new(() => new PaddleOcr());
 
     public static Task<string> ReadAsync(SoftwareBitmap image, string title, bool web, bool useSystem,
-        CancellationToken cancellation = default)
+        CancellationToken cancellation = default, List<Row>? frameRows = null)
     {
         cancellation.ThrowIfCancellationRequested();
-        if (useSystem) return SystemOcr.ReadAsync(image, title, web, cancellation);
-        try { return Task.FromResult(ReadBundled(image, title, web, cancellation)); }
+        if (useSystem) return SystemOcr.ReadAsync(image, title, web, cancellation, frameRows);
+        try { return Task.FromResult(ReadBundled(image, title, web, cancellation, frameRows)); }
         catch (Exception ex) when (ex is DllNotFoundException or BadImageFormatException or TypeInitializationException
             or EntryPointNotFoundException)
         {
@@ -27,9 +27,9 @@ internal static class CaptionOcr
         }
     }
 
-    private static string ReadBundled(SoftwareBitmap image, string title, bool web, CancellationToken cancellation)
+    private static string ReadBundled(SoftwareBitmap image, string title, bool web, CancellationToken cancellation, List<Row>? frameRows)
     {
-        try { return Bundled.Value.Read(image, title, web, cancellation); }
+        try { return Bundled.Value.Read(image, title, web, cancellation, frameRows); }
         catch (OnnxRuntimeException ex) { throw new InvalidDataException("OCR inference failed.", ex); }
     }
 }
