@@ -55,6 +55,7 @@ struct Service: Equatable {
     var address: String
     var model: String
     var chat: Bool
+    var streaming = true
 
     static func load(_ provider: Provider) -> Service {
         let defaults = UserDefaults.standard
@@ -68,7 +69,7 @@ struct Service: Equatable {
         if provider.editable { address = saved?["address"] as? String ?? address }
         let chat = provider.editable ? saved?["chat"] as? Bool : nil
         return Service(provider: provider, address: address, model: saved?["model"] as? String ?? model,
-                       chat: chat ?? (provider.protocol == .chat))
+                       chat: chat ?? (provider.protocol == .chat), streaming: saved?["streaming"] as? Bool ?? true)
     }
     static var active: Service {
         let name = UserDefaults.standard.string(forKey: "provider") ?? ""
@@ -77,7 +78,7 @@ struct Service: Equatable {
     var account: String { provider.storageID + "|" + address }
     func save() {
         let defaults = UserDefaults.standard
-        defaults.set(["model": model, "address": address, "chat": chat], forKey: "service." + provider.storageID)
+        defaults.set(["model": model, "address": address, "chat": chat, "streaming": streaming], forKey: "service." + provider.storageID)
         defaults.set(provider.storageID, forKey: "provider")
     }
     func url() throws -> URL {
@@ -142,15 +143,12 @@ struct Service: Equatable {
     }
     private static let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
 
-    // Custom gateways may reject streaming, so keep their existing request format.
     func studyBody(_ input: String, lowReasoning: Bool) -> [String: Any] {
-        var body: [String: Any] = ["model": model]
+        var body: [String: Any] = ["model": model, "stream": streaming]
         if chat {
-            body["stream"] = !provider.editable
             body["messages"] = [["role": "user", "content": input]]
             if lowReasoning && supportsFastStudy { body["reasoning_effort"] = "low" }
         } else {
-            body["stream"] = provider == .magpie
             body["input"] = input
             if lowReasoning && supportsFastStudy { body["reasoning"] = ["effort": "low"] }
         }
@@ -172,10 +170,11 @@ struct Service: Equatable {
         guard let packet = try JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any] else {
             throw Issue("流式响应格式异常。")
         }
-        if packet["error"] is [String: Any] { throw Issue("模型未完成回答，请重试。") }
+        if let error = packet["error"], !(error is NSNull) { throw Issue("模型未完成回答，请重试。") }
         switch packet["type"] as? String {
         case "response.output_text.delta":
             return .text(packet["delta"] as? String ?? "")
+        case "response.reasoning_text.delta", "response.reasoning_summary_text.delta": return .reasoning
         case "response.completed":
             if let result = packet["response"] as? [String: Any] { return .finished((try? outputText(result)) ?? accumulated) }
             return .finished(accumulated)
@@ -193,7 +192,8 @@ struct Service: Equatable {
         let content = delta?["content"] as? String ?? ""
         if reason == "stop" { return .finished(accumulated + content) }
         if !content.isEmpty { return .text(content) }
-        if let reasoning = delta?["reasoning_content"] as? String, !reasoning.isEmpty { return .reasoning }
+        let reasoning = delta?["reasoning_content"] as? String ?? delta?["reasoning"] as? String
+        if reasoning?.isEmpty == false { return .reasoning }
         return .ignored
     }
 

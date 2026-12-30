@@ -713,11 +713,24 @@ extension Checks {
         for packet in [#"{"choices":[{"finish_reason":"length"}]}"#, #"{"error":{"message":"failed"}}"#] {
             precondition((try? service.streamEvent(packet, accumulated: "partial")) == nil)
         }
+        for provider in Provider.allCases {
+            var route = Service(provider: provider, address: provider.address, model: "fixture", chat: provider.protocol == .chat)
+            for chat in provider.editable ? [true, false] : [route.chat] {
+                route.chat = chat
+                let request = route.studyBody("test", lowReasoning: true)
+                precondition(request["stream"] as? Bool == true)
+                precondition(request[chat ? "messages" : "input"] != nil)
+                precondition(request["reasoning_effort"] == nil && request["reasoning"] == nil)
+            }
+        }
         service.provider = .custom
+        service.streaming = false
         precondition(service.studyBody("test", lowReasoning: false)["stream"] as? Bool == false)
         service = Service.load(.magpie)
         service.chat = false
         try check(#"{"type":"response.output_text.delta","delta":"正文"}"#, .text("正文"))
+        try check(#"{"type":"response.reasoning_summary_text.delta","delta":"hidden"}"#, .reasoning)
+        try check(#"{"type":"response.completed","response":{"output":[{"type":"message","content":[{"text":"完整"}]}]}}"#, .finished("完整"))
         try check(#"{"type":"response.completed"}"#, .finished("译文"))
         precondition((try? service.streamEvent("[DONE]", accumulated: "partial")) == nil)
         print("PASS Kimi streaming, reasoning isolation, completion and Responses compatibility")
