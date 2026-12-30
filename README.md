@@ -2,12 +2,12 @@
 <h1 align="center">LineLens · 台词精读</h1>
 <p align="center">看英文视频时，暂停一下，弄懂刚才那句话。</p>
 <p align="center">LineLens 在本机识别视频窗口里的英文字幕，结合台词讲解生词和习语。错过一句？从跟看历史里点回来。</p>
-<p align="center"><a href="https://github.com/WhatsFish/LineLens/releases/download/stable-0.7.5/LineLens-0.7.5-arm64.dmg">下载 macOS 版</a> · <a href="https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.1/LineLens-0.7.1-preview-win-x64-unsigned-setup.exe">下载 Windows 独立安装预览版</a> · <a href="https://whatsfish.github.io/LineLens/">官网</a> · <a href="https://github.com/WhatsFish/LineLens/issues/new/choose">反馈问题</a></p>
+<p align="center"><a href="https://github.com/WhatsFish/LineLens/releases/download/stable-0.8.0/LineLens-0.8.0-arm64.dmg">下载 macOS 版</a> · <a href="https://github.com/WhatsFish/LineLens/releases/download/stable-0.8.0/LineLens-0.8.0-preview-win-x64.zip">下载 Windows 预览版 ZIP</a> · <a href="https://whatsfish.github.io/LineLens/">官网</a> · <a href="https://github.com/WhatsFish/LineLens/issues/new/choose">反馈问题</a></p>
 
 | 平台 | 当前进展 | 运行环境 |
 | --- | --- | --- |
-| **macOS** | [0.7.5 正式版](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.7.5)，应用和 DMG 均已通过 Apple 公证 | Apple 芯片 · macOS 14+ |
-| **Windows** | [0.7.1 独立安装包、备用 ZIP 与使用教程](https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.7.1)，支持精读、跟看和[本地单词本](windows/README.md#单词本与墨墨) | Windows 11 22H2+ · x64 · 自带 .NET 10 和离线 OCR |
+| **macOS** | [0.8.0 正式版](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.8.0)，应用和 DMG 均已通过 Apple 公证 | Apple 芯片 · macOS 14+ |
+| **Windows** | [0.8.0 预览版 ZIP 与发布说明](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.8.0)，支持精读、跟看和[本地单词本](windows/README.md#单词本与墨墨) | Windows 11 22H2+ · x64 · 自带 .NET 10 和离线 OCR |
 
 ## 每个词都认识，整句却没看懂？
 
@@ -32,27 +32,27 @@
 
 ### macOS 正式版
 
-1. [下载 0.7.5 DMG](https://github.com/WhatsFish/LineLens/releases/download/stable-0.7.5/LineLens-0.7.5-arm64.dmg)，打开后把 LineLens 拖到「应用程序」。也可以[从源码构建](#从源码构建)。
+1. [下载 0.8.0 DMG](https://github.com/WhatsFish/LineLens/releases/download/stable-0.8.0/LineLens-0.8.0-arm64.dmg)，打开后把 LineLens 拖到「应用程序」。也可以[从源码构建](#从源码构建)。
 2. 按 `⌘,` 打开设置，连好模型后点「试一句」，再点精读按钮体验讲解。
 3. 要从视频取句，请在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」中允许 LineLens 访问屏幕，按系统提示重新打开应用。
 
 ### Windows 预览版
 
-1. [下载 Windows 独立安装包](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.1/LineLens-0.7.1-preview-win-x64-unsigned-setup.exe)，双击 EXE 按向导安装，从开始菜单打开。无需商店账户。预览版未签名，可能被系统或组织策略阻止。另有[备用 ZIP](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.7.1/LineLens-0.7.1-preview-win-x64.zip)。
-2. 已有 VC++ x64 14.44 或更高版本即可离线安装。若缺少，向导会在你同意后从微软下载并校验，也可[提前安装运行库](https://aka.ms/vs/17/release/vc_redist.x64.exe)。详见 [Windows 指南](windows/README.md)。
+1. [下载 Windows x64 ZIP](https://github.com/WhatsFish/LineLens/releases/download/stable-0.8.0/LineLens-0.8.0-preview-win-x64.zip)，先从托盘退出旧版。选择「全部解压」，双击 app 目录中的 LineLens.exe，保留整个文件夹。预览版未签名，可能被系统或组织策略阻止。
+2. 内置识别需要 VC++ x64 14.44 或更高版本。缺少时请[安装运行库](https://aka.ms/vs/17/release/vc_redist.x64.exe)。详见 [Windows 指南](windows/README.md)。
 3. 从「本地取句」打开示例，再从同一菜单点「识别字幕」，可在本地试读 *We decided to call it a day.*。这一步无需 API Key。想看讲解时，再打开「设置」配置服务。
 
 ### 连接模型
 
-macOS 0.7.5 和 Windows 主分支提供模型预设（Beta），包括 DeepSeek、通义千问（百炼北京）、Kimi（国内）、小米 MiMo 和 OpenAI。Windows 0.7.1 预览包仅内置其中的 DeepSeek 和 OpenAI。选择服务并粘贴自己的 API Key，使用预填模型或手动选择账号可用的模型。Mac 首次配置时点「验证并开始」，Windows 0.7.1 公开预览版点「保存并启用」。Windows 主分支需在设置中核对接收方、允许发送文字并保存；可随时取消勾选并保存以撤回。测试和使用可能消耗服务商额度。具体模型的可用性以账号权限和实际测试为准。
+macOS 和 Windows 0.8.0 均提供模型预设（Beta），包括 DeepSeek、通义千问（百炼北京）、Kimi（国内）、小米 MiMo 和 OpenAI。选择服务并粘贴自己的 API Key，使用预填模型或手动选择账号可用的模型。Mac 首次配置时点「验证并开始」。Windows 需在设置中核对接收方、允许发送文字并保存；可随时取消勾选并保存以撤回。测试和使用可能消耗服务商额度。具体模型的可用性以账号权限和实际测试为准。
 
-Mac 本机服务可选 Magpie、Ollama 或 LM Studio。先启动对应服务，后两者需要加载模型。自建网关、不同端口或套餐专属接口请选择「自定义」，填写 API 基础地址和协议。
+本机服务可选 Magpie、Ollama 或 LM Studio。先启动对应服务，后两者需要加载模型。自建网关、不同端口或套餐专属接口请选择「自定义」，填写 API 基础地址和协议。
 
 Mac 默认请求流式输出，服务支持时会先显示译文或词义。若 Magpie 或自定义网关拒绝流式请求，在设置里关闭「流式输出」再试。Kimi K3.2 Flash 默认使用低推理强度，关闭「快速精读与查词」可恢复模型默认值。可在「性能诊断」查看实际响应方式和首段正文耗时。
 
 ## 看视频时怎么用
 
-在播放器或浏览器里打开英文字幕，让视频窗口位于前台。以下是主分支的默认操作，已发布的预览包可能略有不同。
+在播放器或浏览器里打开英文字幕，让视频窗口位于前台。以下是 0.8.0 的默认操作。
 
 | 想做什么 | macOS | Windows |
 | --- | --- | --- |
@@ -94,7 +94,7 @@ Windows 默认键有冲突时，整组改用 `Ctrl+1` 和 `Ctrl+2`，以主页�
 
 **密钥放在哪里？** macOS 使用钥匙串，可在「设置 → 性能诊断」查看最近十次精读或查词的耗时。Windows 使用当前用户的 DPAPI 加密保存含密钥的配置，详见 [Windows 模型与隐私](windows/README.md#模型与隐私)。
 
-**如何更新？** macOS 可在应用菜单中点「检查更新…」，也可从 [Releases](https://github.com/WhatsFish/LineLens/releases) 下载。从 0.5.2 起，Mac 版支持通过 [Sparkle](https://sparkle-project.org/) 检查正式更新，安装前会请求确认。0.5.1 需手动升级。Windows 请从托盘退出旧版，再运行新版安装包；使用 ZIP 时请完整解压到新文件夹。
+**如何更新？** macOS 可在应用菜单中点「检查更新…」，也可从 [Releases](https://github.com/WhatsFish/LineLens/releases) 下载。从 0.5.2 起，Mac 版支持通过 [Sparkle](https://sparkle-project.org/) 检查正式更新，安装前会请求确认。0.5.1 需手动升级。Windows 请从托盘退出旧版，将新版 ZIP 完整解压到新文件夹，再启动其中的应用。
 
 ## 从源码构建
 

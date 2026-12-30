@@ -2,7 +2,9 @@
 
 功能、API、异常恢复与渠道差异请先看[跨端验收表](FEATURE_PARITY.md)。
 
-**当前基线 · macOS 0.7.5 / Build 49 / [69e05a5](https://github.com/WhatsFish/LineLens/tree/stable-0.7.5)**。下表各图均来自该版视图，使用 [固定场景](scene.json) 和截图专用状态离屏渲染。Windows 对照从[功能验收表](FEATURE_PARITY.md)选场景，先看[交互原则](DESIGN_PRINCIPLES.md)，再打开原图。
+0.8.0（macOS Build 50）沿用下列布局。重复单词的收藏和词位交互见[功能验收表](FEATURE_PARITY.md)。
+
+**截图基线 · macOS 0.7.5 / Build 49 / [69e05a5](https://github.com/WhatsFish/LineLens/tree/stable-0.7.5)**。下表各图均来自该版视图，使用 [固定场景](scene.json) 和截图专用状态离屏渲染。Windows 对照从[功能验收表](FEATURE_PARITY.md)选场景，先看[交互原则](DESIGN_PRINCIPLES.md)，再打开原图。
 
 ![跟看历史和精读并排，原句与短语同时可见](macos/0.7.5/follow-study.png)
 
