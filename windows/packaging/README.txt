@@ -1,5 +1,5 @@
-LineLens 0.8.5 for Windows x64 - unsigned offline OCR preview
-https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.8.5
+LineLens 0.9.0 for Windows x64 - unsigned offline OCR preview
+https://github.com/WhatsFish/LineLens/releases/tag/stable-0.9.0
 
 On Windows 11 22H2 or newer, use Extract All, then double-click LineLens.cmd.
 Keep the entire folder together. You can also open app\LineLens.exe directly.
