@@ -83,59 +83,82 @@
         <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
             <StackPanel Margin="20,12,20,16">
                 <StackPanel x:Name="Configuration">
-                    <DockPanel Margin="0,0,0,6">
+                    <DockPanel Margin="0,4,0,8">
                         <Button x:Name="AddService" DockPanel.Dock="Right" Content="＋ 添加服务" Click="AddConnection"
-                                Background="Transparent" Foreground="{DynamicResource Accent}"/>
+                                Padding="6,5,0,5" Background="Transparent" Foreground="{DynamicResource Accent}"/>
                         <Button x:Name="BackToList" DockPanel.Dock="Right" Content="返回列表" Click="ReturnToConnections"
                                 Background="Transparent" Foreground="{DynamicResource Accent}"/>
-                        <Button x:Name="Detect" DockPanel.Dock="Right" Content="重新检测" Click="RefreshConnections"
-                                ToolTip="刷新已保存的预设并检测本机服务" Background="Transparent"/>
-                        <TextBlock x:Name="SectionTitle" Style="{StaticResource Heading}" FontSize="19" Text="模型与连接"/>
+                        <Button x:Name="Detect" DockPanel.Dock="Right" Click="RefreshConnections" Padding="8,5"
+                                ToolTip="重新检测本机服务" AutomationProperties.Name="重新检测本机服务" Background="Transparent">
+                            <Path Data="M12,5 A6,6 0 1 0 14,10 M9,5 H13 V1" Stroke="{DynamicResource Ink}"
+                                  StrokeThickness="1.4" StrokeLineJoin="Round" Width="16" Height="16"/>
+                        </Button>
+                        <TextBlock x:Name="SectionTitle" Style="{StaticResource Heading}" FontSize="17" FontWeight="Bold" Text="模型与连接"/>
                     </DockPanel>
                     <StackPanel x:Name="ConnectionList">
                         <ItemsControl x:Name="Rows">
+                            <ItemsControl.Template>
+                                <ControlTemplate TargetType="ItemsControl">
+                                    <Border CornerRadius="14" Background="{DynamicResource ConnectionSurface}">
+                                        <ItemsPresenter/>
+                                    </Border>
+                                </ControlTemplate>
+                            </ItemsControl.Template>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border CornerRadius="8" Margin="0,2">
-                                        <Border.Style>
-                                            <Style TargetType="Border">
-                                                <Setter Property="Background" Value="{DynamicResource ButtonSurface}"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Active}" Value="True">
-                                                        <Setter Property="Background" Value="{DynamicResource LineSurface}"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Border.Style>
-                                        <DockPanel>
-                                            <Button DockPanel.Dock="Right" Content="编辑" Click="EditConnection" Background="Transparent"
-                                                    AutomationProperties.Name="{Binding EditLabel}"/>
-                                            <Button Click="SelectConnection" HorizontalContentAlignment="Stretch" Background="Transparent"
-                                                    AutomationProperties.Name="{Binding Label}" ToolTip="{Binding Label}" Padding="8,6">
-                                                <DockPanel>
-                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Status}" VerticalAlignment="Center"
-                                                               Foreground="{DynamicResource Secondary}" FontSize="12"/>
-                                                    <Ellipse DockPanel.Dock="Right" Visibility="{Binding Hit}" Width="8" Height="8" Margin="5,0" Fill="#35BC65"/>
-                                                    <TextBlock Width="20" Text="{Binding Check}" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
-                                                    <Border Width="32" Height="32" Background="White" CornerRadius="7" Padding="4" Margin="0,0,10,0">
-                                                        <Image Source="{Binding Icon}"/>
-                                                    </Border>
-                                                    <StackPanel>
-                                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                                        <TextBlock Text="{Binding Model}" Foreground="{DynamicResource Secondary}" TextTrimming="CharacterEllipsis"/>
-                                                    </StackPanel>
-                                                </DockPanel>
-                                            </Button>
-                                        </DockPanel>
-                                    </Border>
+                                    <Grid>
+                                        <Border Margin="55,0,0,0" Height="1" VerticalAlignment="Top" Background="{DynamicResource Divider}"
+                                                Visibility="{Binding Divider}" Opacity=".55"/>
+                                        <Border CornerRadius="14">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Active}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource ConnectionSelected}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Right" Click="EditConnection" Background="Transparent"
+                                                        ToolTip="{Binding EditLabel}" AutomationProperties.Name="{Binding EditLabel}" Padding="12,8">
+                                                    <Path Data="M1,3 H5 M9,3 H17 M1,9 H10 M14,9 H17 M1,15 H5 M9,15 H17
+                                                                M5,3 A2,2 0 1 1 9,3 A2,2 0 1 1 5,3 M10,9 A2,2 0 1 1 14,9 A2,2 0 1 1 10,9
+                                                                M5,15 A2,2 0 1 1 9,15 A2,2 0 1 1 5,15"
+                                                          Width="18" Height="18" Stroke="{DynamicResource Secondary}" StrokeThickness="1.2"/>
+                                                </Button>
+                                                <Button Click="SelectConnection" HorizontalContentAlignment="Stretch" Background="Transparent"
+                                                        AutomationProperties.Name="{Binding Label}" ToolTip="{Binding Label}" Padding="12,8,0,8">
+                                                    <DockPanel>
+                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Status}" VerticalAlignment="Center"
+                                                                   Foreground="{DynamicResource Secondary}" FontSize="12" Margin="8,0,0,0"/>
+                                                        <Grid Width="34" Height="34" Margin="0,0,10,0">
+                                                            <Border Background="White" CornerRadius="8" Padding="5">
+                                                                <Image Source="{Binding Icon}"/>
+                                                            </Border>
+                                                            <Border Visibility="{Binding Selected}" Width="17" Height="17" CornerRadius="9"
+                                                                    Margin="0,0,-3,-3" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                                                    Background="#00B9C6" BorderThickness="1.4" BorderBrush="{DynamicResource Paper}">
+                                                                <Path Data="M0,4 L3,7 L8,0" Stroke="White" StrokeThickness="1.8"
+                                                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                            </Border>
+                                                        </Grid>
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Text="{Binding Profile.Model}" FontSize="13" Margin="0,2,0,0" Foreground="{DynamicResource Secondary}" TextTrimming="CharacterEllipsis"/>
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                </Button>
+                                            </DockPanel>
+                                        </Border>
+                                    </Grid>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <TextBlock Style="{StaticResource Note}" Text="✓ 当前使用　绿点表示目录包含该模型。自定义接口请在编辑中手动测试。"/>
+                        <TextBlock x:Name="EmptyList" Style="{StaticResource Note}" Text="未检测到本机模型，可启动服务或添加连接。"/>
                         <TextBlock x:Name="ListError" Style="{StaticResource Status}" Foreground="{DynamicResource Warning}"/>
                     </StackPanel>
                     <StackPanel x:Name="Editor">
-                        <TextBlock x:Name="DiscoveryStatus" Style="{StaticResource Note}"/>
                         <DockPanel Margin="0,8,0,0">
                             <TextBlock Style="{StaticResource Field}" Text="服务"/>
                             <Border DockPanel.Dock="Left" Width="28" Height="28" CornerRadius="6" Padding="4" Background="White" Margin="0,0,8,0">
@@ -149,14 +172,16 @@
                             </ComboBox>
                         </DockPanel>
                         <TextBlock x:Name="ProviderHint" Style="{StaticResource Status}" FontSize="12" Foreground="{DynamicResource Secondary}"/>
-                        <DockPanel Margin="0,8,0,0">
-                            <TextBlock Style="{StaticResource Field}" Text="API Key"/>
-                            <PasswordBox x:Name="Secret" AutomationProperties.Name="API Key" ToolTip="本机服务和自定义兼容服务可留空"/>
-                        </DockPanel>
-                        <TextBlock Style="{StaticResource Note}" Margin="0,4,0,0">
-                            密钥由 Windows 当前用户加密保护。本机和自定义服务可留空。
-                            <Hyperlink x:Name="Dashboard" RequestNavigate="OpenLink"><Run x:Name="KeyLink"/></Hyperlink>
-                        </TextBlock>
+                        <StackPanel x:Name="KeyPanel">
+                            <DockPanel Margin="0,8,0,0">
+                                <TextBlock Style="{StaticResource Field}" Text="API Key"/>
+                                <PasswordBox x:Name="Secret" AutomationProperties.Name="API Key" ToolTip="本机服务和自定义兼容服务可留空"/>
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Note}" Margin="0,4,0,0">
+                                密钥由 Windows 当前用户加密保护。本机和自定义服务可留空。
+                                <Hyperlink x:Name="Dashboard" RequestNavigate="OpenLink"><Run x:Name="KeyLink"/></Hyperlink>
+                            </TextBlock>
+                        </StackPanel>
                         <Expander x:Name="Advanced" Header="高级设置" Margin="0,4,0,0">
                             <StackPanel>
                                 <DockPanel Margin="0,8,0,0">
@@ -185,7 +210,8 @@
                                 <Button x:Name="Refresh" Grid.Column="1" Content="刷新列表" Click="RefreshModels" Margin="8,0,0,0"/>
                             </Grid>
                         </DockPanel>
-                        <TextBlock Style="{StaticResource Note}" Margin="0,4,0,0" Text="可选择或手填模型。刷新列表会向所选服务发送已填密钥，不发送台词。"/>
+                        <TextBlock Style="{StaticResource Note}" Margin="0,4,0,0" Visibility="{Binding Visibility, ElementName=KeyPanel}"
+                                   Text="可选择或手填模型。刷新列表会向所选服务发送已填密钥，不发送台词。"/>
                         <WrapPanel>
                             <CheckBox x:Name="FastStudy" Content="快速精读与查词（低推理强度）" IsChecked="True" Margin="0,6,0,0"/>
                         </WrapPanel>

@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Navigation;
 
 namespace LineLens;
@@ -29,7 +30,7 @@ public partial class SettingsPage : UserControl, IDisposable
     private CancellationTokenSource? pending;
 
     internal SettingsPage(SettingsStore store, ModelSettings? current, string[]? models = null, StudyTimings? timings = null,
-        HttpClient? transport = null)
+        HttpClient? transport = null, LocalModels[]? nearby = null)
     {
         InitializeComponent();
         var assembly = typeof(SettingsPage).Assembly;
@@ -39,6 +40,10 @@ public partial class SettingsPage : UserControl, IDisposable
         Entries.Text = timings?.Entries.Count > 0 ? string.Join("\n\n", timings.Entries) : "还没有精读或查词记录。";
         this.store = store;
         this.transport = transport;
+        local = nearby ?? [];
+        refreshTimer.Tick += Recheck;
+        Advanced.Expanded += (_, _) => KeyPanel.Visibility = Visibility.Visible;
+        Advanced.Collapsed += (_, _) => UpdateKeyPanel();
         try { connections = store.Read(); }
         catch (StudyException ex)
         {
@@ -50,9 +55,14 @@ public partial class SettingsPage : UserControl, IDisposable
         {
             if (disposed) return;
             if (Shortcuts.IsExpanded) LoadShortcuts(Shortcuts, new RoutedEventArgs());
-            else if (ConnectionList.IsVisible) AddService.Focus();
+            else if (ConnectionList.IsVisible) Detect.Focus();
             else Service.Focus();
             RefreshConnections(this, new());
+        };
+        Unloaded += (_, _) =>
+        {
+            refreshTimer.Stop();
+            detection?.Cancel();
         };
         Address.TextChanged += (_, _) =>
         {
@@ -77,7 +87,7 @@ public partial class SettingsPage : UserControl, IDisposable
             ShowProvider();
         };
         BeginEdit(current, models);
-        if (connections.Profiles.Length > 0) ShowConnections();
+        if (!unreadable && (connections.Profiles.Length > 0 || current == null)) ShowConnections();
         Address.TextChanged += (_, _) => Changed(recipient: true);
         Service.SelectionChanged += (_, _) => Changed(recipient: true);
         Protocol.SelectionChanged += (_, _) => Changed(recipient: true);
@@ -97,6 +107,8 @@ public partial class SettingsPage : UserControl, IDisposable
     internal void ApplyTheme(bool dark)
     {
         var theme = dark ? "Dark" : "Light";
+        Resources["ConnectionSurface"] = new SolidColorBrush(dark ? Color.FromRgb(49, 55, 65) : Color.FromRgb(245, 245, 245));
+        Resources["ConnectionSelected"] = new SolidColorBrush(dark ? Color.FromRgb(49, 76, 86) : Color.FromRgb(224, 240, 241));
         Resources.MergedDictionaries.Clear();
         Resources.MergedDictionaries.Add(new ResourceDictionary
         {
@@ -112,6 +124,7 @@ public partial class SettingsPage : UserControl, IDisposable
         if (updates != null) updates.Changed -= ShowRelease;
         pending?.Cancel();
         detection?.Cancel();
+        refreshTimer.Stop();
         download?.Cancel();
     }
 

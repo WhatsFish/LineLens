@@ -9,7 +9,7 @@
 | 能力 | 两端共同验收 | 当前差异或证据入口 |
 |---|---|---|
 | 首次启动与离线体验 | 无密钥时体验 [固定例句](scene.json)，点 call、返回短语、试听和分别收藏。退出示例后单词本干净。跳过模型连接后不发送字幕 | Mac 0.8.6 对照 welcome、offline、offline-word、services、connect 和 connect-local。Windows [新版引导](https://github.com/WhatsFish/LineLens/pull/46#issuecomment-8244613276) 只突出体验和连接；「暂不连接，直接跟看字幕」说明不调用 AI，重启有效。已有模型重入时隐藏跳过链接，配置文件不变。[示例](https://github.com/WhatsFish/LineLens/pull/46#issuecomment-8233711096) · `--tour-ui` 隔离桌面验证深浅窄窗、所有词位、减少动画、零模型请求、真实收藏及待同步词形零增量。`--models-ui` 首验复用，`--controls-ui` 检查授权，`--notebook-ui` 英语美音内存合成。独立版、商店未发布，真实缩放与扬声器待测 |
-| 已保存的模型连接 | Kimi 和 Magpie 分行显示当前模型与目录检测状态。点行切换，编辑另开，添加不同地址的自定义接口后仍可切回。切换时停止旧服务的提取 | Mac 0.8.6 对照 connections-dark、connections-narrow、connection-editor。Windows [源码 1bd491b](https://github.com/WhatsFish/LineLens/commit/1bd491b22239a7e8ae03706073fbab03a1adccc9) 已用 `--models-ui` 验证四项同存、独立授权、首验复用，详见[本批证据](#windows-多连接复测)。独立版和商店未发布 |
+| 已保存的模型连接 | Kimi 和 Magpie 分行显示当前模型。点行切换，编辑另开，添加不同地址的自定义接口后仍可切回。切换时停止旧服务的提取 | Mac 0.8.6 对照 connections-dark、connections-narrow、connection-editor。Windows 按用户反馈仅保留选中勾，不再显示目录绿点和图例；匿名本机服务自动入列。`--models-ui` 验证四项同存、独立授权、首验复用，详见[本批证据](#windows-多连接复测)。独立版和商店未发布 |
 | 多模型 API | 配置后完成精读、查词、跟看；取消和恢复行为可验证 | [Windows PR #33](https://github.com/WhatsFish/LineLens/pull/33) 随 [0.8.0](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.8.0) 发布；[分项检查](#多模型-api)九类服务模拟通过，真实服务待测。DeepSeek 首译优化已在两端源码对齐 |
 | 中文字幕遮罩（实验） | 单独按 ⌥3 开关，检查与同窗跟看共用、停止跟看后继续遮挡、再次按键清除。在跟看中点「遮中文」，检查中英上下两种排列、长短句、纯英文、手动框选、窗口移动、停止后清除 | macOS 0.8.6 自动追踪，最后确认后保留至多 300 ms，窗口移动或仅有英文时清除。用 bash scripts/tool.sh mask 检查生成帧和测试窗口。播放器及浏览器实机待测，Windows 待评估 |
 | 网页双语与取句失败 | 对照深底白字、红底黄字、长句拆段、双语合框和去字幕的网页。检查标题、播放量误收及失败后恢复 | Mac 0.8.6 [空状态](macos/0.8.6/reading-empty.png) · [双语样例](macos/0.8.6/web-before.png)。Windows 内置与系统 OCR 分别复核 |
@@ -62,9 +62,11 @@
 
 ### Windows 多连接复测
 
+**用户反馈修订** · [1a427d6 → 36e62ce，深浅窄窗前后图与匿名服务选择](https://github.com/WhatsFish/LineLens/pull/44#issuecomment-8244673396)。`--models-ui` 在独立桌面渲染真实 WPF 控件（492×610 DIP，96/144 DPI）。[入门联调](https://github.com/WhatsFish/LineLens/pull/46#issuecomment-8244757476)：首次欢迎及跳过后重启不查目录，已有配置启动和打开列表各查三条预设回环路径；测试核对原始 URL 后转到临时 HTTP 服务，模拟认证拒绝 → 开放匿名目录，不点添加或刷新，列表下一轮自动显示三项。点 Magpie 无需输入密钥，返回入门不保存。勾选并验证前生成请求 0，之后固定例句 1 次。重开无重复，停服仅移除临时项；已有云端、非默认地址和自定义连接不自动查询。另测未启动、空列表、超时与手动密钥入口。未运行真实供应商软件或修改用户安装。
+
 [任务 #42](https://github.com/WhatsFish/LineLens/issues/42) · [Windows PR #44](https://github.com/WhatsFish/LineLens/pull/44) · [同输入前后图、连接列表、编辑和首验卡](https://github.com/WhatsFish/LineLens/pull/44#issuecomment-8233339377)。Windows 11 x64 26200，Ryzen 7 7800X3D，.NET SDK 10.0.405，Release，`394e848` → `1bd491b`。源码使用独立桌面、临时 DPAPI 文件和模拟服务；非安装包或 Store。`--models-ui` 按 492×610、580×750 DIP 在 96/144 DPI 离屏渲染列表，首连另测 120 DPI。未改变系统缩放，未复测 Mac、物理输入、真实账号或服务商耗时。
 
-- `--models-ui`：已授权和未授权旧单配置各锁定目标文件阻止替换，重开旧字节、密钥、协议与授权不变，解锁后再写成功。Kimi、Magpie 加两个同名不同地址的自定义服务共存，勾选 1 项、目录命中 2 项。模拟本机未启动、空列表、慢响应及重检；仅匿名 GET 三个预设回环目录，自定义不自动访问。空主页复用首验，非空输入原样保留。A 正在精读并排队 2 条提取时切 B，旧队列发送 0、迟到结果未覆盖，切回 A 用原密钥再次成功。`--controls-ui` 撤回、重启、跳过 Mac 单发包及商店隔离通过。
+- `--models-ui`：已授权和未授权旧单配置各锁定目标文件阻止替换，重开旧字节、密钥、协议与授权不变，解锁后再写成功。Kimi、Magpie 加两个同名不同地址的自定义服务共存，勾选 1 项。空主页复用首验，非空输入原样保留。A 正在精读并排队 2 条提取时切 B，旧队列发送 0、迟到结果未覆盖，切回 A 用原密钥再次成功。`--controls-ui` 撤回、重启、跳过 Mac 单发包及商店隔离通过。
 - 上表九类三入口重新通过。`--models` 两协议 SSE/整包、推理隔离、Kimi 串行与预留、取消通过；53 秒限流回环实等 53016 ms。`--learning` 重试与撤销、`--magpie` 例句复用及流式回退、`--cards-ui` 和 `--watch-ui` 设置返回与历史上下文通过。
 
 `--models-ui` 同一 `I like lukewarm coffee.` 回环 SSE，每种模型每版独立进程各 5 次。表内为中位数 / 最近秩 P95（ms，5 次下即最大值），从发送到各事件，首译为 WPF 控件有可见译文，完成为首轮结束，不计绘屏、取帧、OCR 或 Pro 补问。自定义同名模型模拟 300 ms 思考，官方前台关闭思考；首译均早于尾段，不据此推断线上提速。

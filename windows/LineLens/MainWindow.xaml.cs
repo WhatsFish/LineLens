@@ -27,12 +27,14 @@ public partial class MainWindow : Window
     private CancellationTokenSource? operation;
     private bool settingCaption;
     private CancellationTokenSource? discovery;
+    private LocalModels[] nearby = [];
     private string[] models = [];
     internal SettingsPage? Preferences => SettingsHost.Content as SettingsPage;
     internal System.Net.Http.HttpClient? SettingsTransport { get; init; }
     internal FirstRun? Tour => TourHost.Content as FirstRun;
     private bool Configuring => Preferences != null || Tour != null;
     private UIElement? settingsOrigin;
+    private bool? tourReturnMode;
     private double readingOffset;
     private bool quitting;
     private AppUpdates? updates;
@@ -155,13 +157,16 @@ public partial class MainWindow : Window
         StudyKey.Visibility = FollowKey.Visibility = Visibility.Collapsed;
         try
         {
-            settings = store.Load();
-            if (!store.Exists && magpieAddress != null)
+            var saved = store.Read();
+            settings = saved.Active;
+            if (!saved.LocalOnly && (magpieAddress == null || !store.Exists))
             {
                 async void DiscoverOnce(object sender, RoutedEventArgs e)
                 {
                     Loaded -= DiscoverOnce;
-                    await DiscoverAsync(magpieAddress);
+                    if (Tour != null) return;
+                    if (magpieAddress != null) await DiscoverAsync(magpieAddress);
+                    else await DiscoverLocalAsync();
                 }
                 Loaded += DiscoverOnce;
             }
@@ -253,6 +258,25 @@ public partial class MainWindow : Window
         notebookWindow.Show();
         notebookWindow.WindowState = WindowState.Normal;
         notebookWindow.Activate();
+    }
+
+    private async Task DiscoverLocalAsync()
+    {
+        using var current = new CancellationTokenSource();
+        discovery = current;
+        try
+        {
+            UpdateNearby(await LocalModels.DiscoverAsync(SettingsTransport, current.Token));
+        }
+        catch (OperationCanceledException) when (current.IsCancellationRequested) { }
+        finally { discovery = null; }
+    }
+
+    private void UpdateNearby(LocalModels[] found)
+    {
+        nearby = found;
+        if (settings == null)
+            ModelButton.ToolTip = nearby.Length > 0 ? $"已检测到 {nearby.Length} 个本机服务" : "打开模型设置";
     }
 
     private async Task DiscoverAsync(string address)
@@ -407,17 +431,20 @@ public partial class MainWindow : Window
 
     internal void StartOnboarding()
     {
-        if (!store.Exists) OpenTour(this, new());
+        if (!store.Exists) ShowTour(returning: false);
     }
 
-    private void OpenTour(object sender, RoutedEventArgs e)
+    private void OpenTour(object sender, RoutedEventArgs e) => ShowTour(returning: true);
+
+    private void ShowTour(bool returning)
     {
-        var tour = new FirstRun(returning: sender == TourButton, hasModel: settings != null);
+        var tour = new FirstRun(returning, hasModel: settings != null);
         tour.Card.DarkTheme = Answer.DarkTheme;
         tour.Exit += CloseTour;
         tour.Connect += () =>
         {
             CloseTour();
+            tourReturnMode = returning;
             Configure(TourButton, new());
         };
         tour.Local += () =>
@@ -452,8 +479,11 @@ public partial class MainWindow : Window
     {
         if (Configuring) return;
         settingsOrigin = sender as UIElement;
+        SettingsBackLabel.Text = tourReturnMode.HasValue ? "返回入门" : "返回精读";
         readingOffset = Page.VerticalOffset;
-        var page = new SettingsPage(store, settings, models, Timings, SettingsTransport);
+        discovery?.Cancel();
+        var page = new SettingsPage(store, settings, models, Timings, SettingsTransport, nearby);
+        page.Discovered += UpdateNearby;
         page.ApplyTheme(Answer.DarkTheme);
         page.Resources[typeof(Button)] = Resources[typeof(Button)];
         page.Saved += () => LeaveSettings(true);
@@ -503,9 +533,9 @@ public partial class MainWindow : Window
         if (settingsOrigin?.IsVisible == true) settingsOrigin.Focus();
         else Settings.Focus();
         if (!saved) Page.ScrollToVerticalOffset(readingOffset);
-        bool senderWasTour = settingsOrigin == TourButton;
         settingsOrigin = null;
-        if (!saved && senderWasTour) OpenTour(TourButton, new());
+        if (!saved && tourReturnMode is bool returning) ShowTour(returning);
+        tourReturnMode = null;
     }
 
     private void UpdateModel()

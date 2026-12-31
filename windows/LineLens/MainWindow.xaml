@@ -91,7 +91,7 @@
                             <StackPanel Orientation="Horizontal">
                                 <Path Data="M6,0 L1,5 L6,10" Stroke="{DynamicResource Ink}" StrokeThickness="1.5"
                                       VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                <TextBlock Text="返回精读"/>
+                                <TextBlock x:Name="SettingsBackLabel" Text="返回精读"/>
                             </StackPanel>
                         </Button>
                     </StackPanel>

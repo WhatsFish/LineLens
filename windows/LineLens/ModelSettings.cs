@@ -55,7 +55,12 @@ internal sealed class ModelSettings
     internal bool IsKimi => Provider == Provider.Catalog && PresetId == "moonshotai-cn";
     internal string ServiceId => ModelPreset.Resolve(Provider, PresetId)?.Id ??
         (Provider == Provider.Magpie ? "magpie" : "custom");
-    internal string ConnectionId => Provider == Provider.Custom ? ModelsEndpoint().AbsoluteUri : ServiceId;
+    internal string ConnectionId => Provider switch
+    {
+        Provider.Custom => ModelsEndpoint().AbsoluteUri,
+        Provider.Magpie when Address != MagpieAddress => "magpie:" + ModelsEndpoint().AbsoluteUri,
+        _ => ServiceId
+    };
     public static bool SupportsFastStudy(Provider provider, string? presetId, string model, bool chat) =>
         chat ? provider == Provider.Catalog && presetId == "moonshotai-cn" && model == "kimi-k3.2-flash"
             : provider == Provider.Magpie && model == "copilot/gpt-6.1-terra";
@@ -157,6 +162,9 @@ internal sealed class SettingsStore(string path)
                     profile.Endpoint();
                     if (!ids.Add(profile.ConnectionId)) throw new JsonException();
                 }
+                if (saved.Selected == "magpie" && !ids.Contains("magpie") &&
+                    saved.Profiles.FirstOrDefault(p => p.Provider == Provider.Magpie) is { } previous)
+                    saved = saved with { Selected = previous.ConnectionId };
                 if (saved.Selected != null && !ids.Contains(saved.Selected)) throw new JsonException();
                 return saved;
             }
