@@ -91,6 +91,8 @@ import AppKit
             sequence.append((frame, box, web))
             if name == "short" {
                 _ = NSApplication.shared
+                NSApp.setActivationPolicy(.accessory)
+                NSApp.activate(ignoringOtherApps: true)
                 let window = NSWindow(contentRect: CGRect(x: 80, y: 100, width: 640, height: 360),
                                       styleMask: .borderless, backing: .buffered, defer: false)
                 window.animationBehavior = .none
@@ -103,7 +105,7 @@ import AppKit
                 for x in [80, 150] {
                     window.setFrameOrigin(CGPoint(x: x, y: 100))
                     RunLoop.current.run(until: Date().addingTimeInterval(0.06))
-                    overlay.display(tile, box: box, window: expected, target: target, automatic: true)
+                    overlay.display(tile, box: box, window: expected, target: target)
                     guard let panel = overlay.panel, panel.isVisible, panel.ignoresMouseEvents,
                           abs(panel.frame.midX - window.frame.midX) < 3,
                           abs(panel.frame.midY - (100 + 360 * box.midY)) < 2 else {
@@ -114,7 +116,7 @@ import AppKit
                     RunLoop.current.run(until: Date().addingTimeInterval(seconds))
                 }
                 func confirm() {
-                    overlay.display(tile, box: box, window: expected, target: target, automatic: true)
+                    overlay.display(tile, box: box, window: expected, target: target)
                 }
                 confirm()
                 wait(0.18)
@@ -129,13 +131,78 @@ import AppKit
                 wait(0.15)
                 guard overlay.panel?.isVisible == false else { throw Issue("Stale mask after moving window") }
                 confirm()
-                overlay.display(tile, box: box, window: expected, target: target, automatic: false)
+                var selected: CGRect?
+                let selection = MaskSelection(target: target, frame: SubtitleOverlay.visibleFrame(SubtitleOverlay.windowInfo(target))!) {
+                    selected = $0
+                }
+                selection.makeKeyAndOrderFront(nil)
+                func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) {
+                    selection.sendEvent(NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: y), modifierFlags: [],
+                                                         timestamp: 0, windowNumber: selection.windowNumber, context: nil,
+                                                         eventNumber: 1, clickCount: 1, pressure: 1)!)
+                }
+                mouse(.leftMouseDown, 480, 90)
+                mouse(.leftMouseDragged, 160, 45)
+                mouse(.leftMouseUp, 160, 45)
+                guard !selection.isVisible, selected == CGRect(x: 0.25, y: 0.125, width: 0.5, height: 0.125) else {
+                    throw Issue("Window selection did not match the drag")
+                }
+                print("PASS drag directly over video and apply on release")
+                var cancelled = false
+                let retry = MaskSelection(target: target, frame: SubtitleOverlay.visibleFrame(SubtitleOverlay.windowInfo(target))!) {
+                    cancelled = $0 == nil
+                }
+                retry.makeKeyAndOrderFront(nil)
+                retry.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                                windowNumber: retry.windowNumber, context: nil, characters: "\u{1b}",
+                                                charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!)
+                guard cancelled, !retry.isVisible else { throw Issue("Escape did not cancel selection") }
+                print("PASS Escape cancels the selection")
+                var snapshots = 0
+                var invalidated = false
+                overlay.pin(box: box, target: target, pid: getpid(), title: nil, snapshot: {
+                    snapshots += 1
+                    return frame
+                }, invalidated: { invalidated = true })
                 wait(0.35)
                 guard overlay.panel?.isVisible == true else { throw Issue("Manual mask expired") }
+                window.setFrame(CGRect(x: 150, y: 80, width: 800, height: 450), display: true)
+                wait(0.18)
+                guard let pinned = overlay.panel, abs(pinned.frame.midX - window.frame.midX) < 3,
+                      abs(pinned.frame.width - box.width * 800) < 3, snapshots == 1, !invalidated else {
+                    throw Issue("Fixed region did not scale with the window")
+                }
+                // Raising a normal player used to put it above the mask for one poll.
+                guard pinned.level == .floating else { throw Issue("Foreground mask is not pinned") }
+                for _ in 0..<12 {
+                    window.makeKeyAndOrderFront(nil)
+                    wait(0.01)
+                    let above = CGWindowListCopyWindowInfo(.optionOnScreenAboveWindow, target) as? [[String: Any]]
+                    guard above?.contains(where: { $0[kCGWindowNumber as String] as? Int == pinned.windowNumber }) == true else {
+                        throw Issue("Player covered the fixed mask")
+                    }
+                }
+                let dialog = NSWindow(contentRect: window.frame, styleMask: [.titled], backing: .buffered, defer: false)
+                dialog.makeKeyAndOrderFront(nil)
+                wait(0.2)
+                guard pinned.level == .normal else { throw Issue("Mask covered the dialog") }
+                dialog.orderOut(nil)
+                window.makeKeyAndOrderFront(nil)
+                wait(0.2)
+                guard pinned.level == .floating else { throw Issue("Mask did not return to foreground") }
+                print("PASS 12 player raises, dialog and foreground restoration")
+                window.orderOut(nil)
+                wait(0.18)
+                guard !pinned.isVisible else { throw Issue("Fixed region survived hidden window") }
+                window.orderFrontRegardless()
+                wait(0.35)
+                guard pinned.isVisible, snapshots == 1 else { throw Issue("Fixed region failed to restore") }
+                overlay.hide()
+                print("PASS single snapshot, fixed region scaling, hide and restore")
                 print("PASS short gap, renewal, expiry, movement and manual mask lifetime")
                 window.orderOut(nil)
                 RunLoop.current.run(until: Date().addingTimeInterval(0.06))
-                overlay.display(tile, box: box, window: expected, target: target, automatic: true)
+                overlay.display(tile, box: box, window: expected, target: target)
                 guard overlay.panel?.isVisible == false else { throw Issue("Mask survived hidden window") }
                 print("PASS live AppKit test window, move, click-through flag and hide")
             }

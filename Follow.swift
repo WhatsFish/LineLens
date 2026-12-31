@@ -192,6 +192,10 @@ struct VideoSource: Identifiable {
     let pid: pid_t
     let name: String
     let title: String
+    var isBrowser: Bool {
+        let bundle = window.owningApplication?.bundleIdentifier.lowercased() ?? ""
+        return ["safari", "chrome", "edgemac", "firefox", "brave", "opera", "vivaldi", "thebrowser", "chromium", "browser", "orion", "zen"].contains { bundle.contains($0) }
+    }
     var label: String { title.isEmpty ? name : "\(name) · \(title)" }
     init?(_ window: SCWindow) {
         guard let app = window.owningApplication, app.processID != getpid(), window.windowLayer == 0,
@@ -224,51 +228,94 @@ enum FollowError: Error { case closed, changed, hidden }
     private var overlay: NSPanel?
     private let subtitleOverlay = SubtitleOverlay()
     @Published private(set) var mask: SubtitleMask = .off
-    @Published var choosingMask = false {
-        didSet { if !choosingMask { maskPreview = nil } }
-    }
-    @Published private(set) var maskPreview: CGImage?
+    private var selectionPanel: MaskSelection?
+    private var rememberedTarget: VideoSource?
+    var maskTarget: VideoSource? { source ?? standaloneTarget }
     var maskLabel: String {
         switch mask {
         case .off: return "遮中文"
         case .automatic: return "自动遮挡"
-        case .fixed: return "区域遮挡"
+        case .fixed: return "固定遮挡"
         }
     }
     private var lastMask: SubtitleMask = .automatic
     private var maskHint: (box: CGRect, expires: ContinuousClock.Instant)?
 
-    // A shortcut-owned mask can keep the same capture loop alive after follow stops.
+    // Independent masks survive stopping follow. Only automatic mode needs the capture loop.
     private var standaloneTarget: VideoSource?
 
-    func startMask(_ target: VideoSource, controller: Controller) {
-        guard source == nil || source?.id == target.id else { return }
+    func startMask(_ target: VideoSource, controller: Controller, automatic: Bool = false) {
         self.controller = controller
         standaloneTarget = source ?? target
-        setMask(.automatic)
-        if source == nil { observe(target) }
+        let same = rememberedTarget?.id == target.id && rememberedTarget?.pid == target.pid
+            && rememberedTarget?.title == target.title
+        setMask(!automatic && same ? lastMask : .automatic)
+    }
+
+    func cancelSelection() -> Bool {
+        guard let selectionPanel else { return false }
+        selectionPanel.finish(nil)
+        return true
+    }
+
+    func selectRegion(_ target: VideoSource, controller: Controller, standalone: Bool = true) {
+        guard let frame = SubtitleOverlay.visibleFrame(SubtitleOverlay.windowInfo(target.id)) else {
+            controller.notice = "请先恢复视频窗口，再框选字幕。"
+            controller.show()
+            return
+        }
+        self.controller = controller
+        selectionPanel?.finish(nil)
+        let panel = MaskSelection(target: target.id, frame: frame) { [weak self] box in
+            guard let self else { return }
+            self.selectionPanel = nil
+            guard let box else { return }
+            if standalone { self.standaloneTarget = target }
+            self.setMask(.fixed(box))
+        }
+        selectionPanel = panel
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    func chooseRegion() {
+        if let controller, let source { selectRegion(source, controller: controller, standalone: false) }
     }
 
     func setMask(_ mode: SubtitleMask) {
+        selectionPanel?.finish(nil)
         subtitleOverlay.hide()
         maskHint = nil
         mask = mode
+        if source == nil {
+            monitor?.cancel()
+            monitor = nil
+        }
         if mode == .off {
-            choosingMask = false
-            if standaloneTarget != nil && source == nil {
-                monitor?.cancel()
-                monitor = nil
-                lastMask = .automatic
-            }
             standaloneTarget = nil
-        } else { lastMask = mode }
+        } else {
+            lastMask = mode
+            rememberedTarget = maskTarget
+            if let target = maskTarget {
+                switch mode {
+                case .fixed(let box):
+                    subtitleOverlay.pin(box: box, target: target.id, pid: target.pid,
+                                        title: target.isBrowser && !target.title.isEmpty ? target.title : nil,
+                                        snapshot: { try? await Reader.snapshot(target.window, maxWidth: 1280) },
+                                        invalidated: { [weak self] in self?.resetMask() })
+                case .automatic where source == nil: observe(target)
+                default: break
+                }
+            }
+        }
         controller?.updateIcon()
     }
 
-    func toggleMask() { setMask(mask == .off ? lastMask : .off) }
+    func toggleMask() {
+        setMask(mask == .off ? lastMask : .off)
+    }
 
     private func resetMask() {
-        choosingMask = false
+        rememberedTarget = nil
         lastMask = .automatic
         setMask(.off)
     }
@@ -340,6 +387,7 @@ enum FollowError: Error { case closed, changed, hidden }
         controller?.updateStandby(on: screen ?? NSScreen.main)
     }
     func start(_ target: VideoSource, controller: Controller) {
+        selectionPanel?.finish(nil)
         if standaloneTarget?.id != target.id || standaloneTarget?.pid != target.pid || standaloneTarget?.title != target.title {
             resetMask()
         }
@@ -362,33 +410,32 @@ enum FollowError: Error { case closed, changed, hidden }
                     let mode = mask
                     if let hint = maskHint, hint.expires <= started { maskHint = nil }
                     let capture = try await Reader.capture(
-                        pid: target.pid, source: target, mask: mode, maskHint: maskHint?.box,
-                        readText: source != nil, preview: choosingMask && maskPreview == nil,
+                        pid: target.pid, source: target, automaticMask: mode == .automatic, maskHint: maskHint?.box,
+                        readText: source != nil,
                         showMask: { [self] tile, box, frame in
                             guard !Task.isCancelled, mask == mode else { return }
                             if let box, let tile {
                                 if mode == .automatic { maskHint = (box, .now + .seconds(2)) }
-                                subtitleOverlay.display(tile, box: box, window: frame, target: target.id,
-                                                        automatic: mode == .automatic)
+                                subtitleOverlay.display(tile, box: box, window: frame, target: target.id)
                             } else { subtitleOverlay.hide() }
                         })
                     try Task.checkCancellation()
-                    if choosingMask, let preview = capture.preview { maskPreview = preview }
                     if source != nil { record(capture.text) }
                     if mask == .automatic {
                         // Include capture and OCR in the frame budget instead of adding a fixed pause.
                         let remaining = Duration.milliseconds(120) - started.duration(to: .now)
                         try await Task.sleep(for: max(.milliseconds(20), remaining))
                     } else {
-                        try await Task.sleep(for: .milliseconds(mask == .off ? 430 : 180))
+                        try await Task.sleep(for: .milliseconds(430))
                     }
                 } catch {
                     guard !Task.isCancelled else { return }
-                    subtitleOverlay.hide()
+                    if mask == .automatic { subtitleOverlay.hide() }
                     maskHint = nil
-                    choosingMask = false
+                    selectionPanel?.finish(nil)
                     let code = error as NSError
                     let denied = code.domain == SCStreamErrorDomain && code.code == SCStreamError.Code.userDeclined.rawValue
+                    if case FollowError.changed = error, mask.isFixed { resetMask() }
                     if case FollowError.closed = error {
                         resetMask()
                         if source != nil { stop("视频窗口已关闭") }
@@ -418,10 +465,13 @@ enum FollowError: Error { case closed, changed, hidden }
         }
     }
     func stop(_ reason: String = "已停止跟看") {
-        choosingMask = false
+        selectionPanel?.finish(nil)
         if standaloneTarget == nil {
             monitor?.cancel(); monitor = nil
             resetMask()
+        } else if mask.isFixed {
+            monitor?.cancel()
+            monitor = nil
         }
         current = nil; source = nil; status = reason
         if worker == nil { extracting = false }
@@ -655,7 +705,7 @@ struct FollowView: View {
                         }.help("切换中文字幕遮罩")
                         Menu {
                             Button("自动识别中文行") { session.setMask(.automatic) }
-                            Button("手动框选区域…") { session.choosingMask = true }
+                            Button(session.mask.isFixed ? "重新框选…" : "框选固定区域…", action: session.chooseRegion)
                             Button("关闭遮罩") { session.setMask(.off) }.disabled(session.mask == .off)
                         } label: { Image(systemName: "chevron.down") }
                             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -736,7 +786,6 @@ struct FollowView: View {
             }
         }.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .buttonStyle(.plain)
-        .sheet(isPresented: $session.choosingMask) { MaskSelection(session: session) }
         .onChange(of: session.extractionError) { session.resize() }
         .onChange(of: session.extracting) { session.resize() }
     }

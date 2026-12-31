@@ -75,10 +75,22 @@ struct StandbyView: View {
             Button(action: state.toggleTracking) {
                 Text("跟看 \(state.shortcut(.follow).label)")
             }.disabled(state.finding)
-            Button(action: state.toggleSubtitleMask) {
-                Text("遮中文 \(state.shortcut(.mask).label)")
-                    .foregroundStyle(state.masking ? Color.mint : .primary)
-            }.help(state.masking ? "关闭中文字幕遮挡" : "自动遮挡中文字幕")
+            HStack(spacing: 2) {
+                Button(action: state.toggleSubtitleMask) {
+                    Text("遮中文 \(state.shortcut(.mask).label)")
+                        .foregroundStyle(state.masking ? Color.mint : .primary)
+                }.help(state.masking ? "关闭中文字幕遮挡" : "开启中文字幕遮挡")
+                Menu {
+                    Button(action: state.useAutomaticMask) {
+                        Label("自动识别中文行", systemImage: state.follow.mask == .automatic ? "checkmark" : "text.viewfinder")
+                    }
+                    Button(action: state.selectMaskRegion) {
+                        Label(state.follow.mask.isFixed ? "重新框选固定区域…" : "框选固定区域…", systemImage: "viewfinder")
+                    }
+                } label: { Image(systemName: "chevron.down").frame(width: 16, height: 24) }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("字幕遮挡方式").help("自动识别或框选固定区域")
+            }
             Button(action: state.openStudy) {
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
                     .frame(width: 20, height: 26).contentShape(Rectangle())

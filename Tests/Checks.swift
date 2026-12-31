@@ -382,7 +382,7 @@ import Foundation
         session.toggleMask()
         precondition(session.mask == .fixed(box))
         session.stop()
-        precondition(session.mask == .off && session.maskPreview == nil)
+        precondition(session.mask == .off && session.maskTarget == nil)
         print("PASS Chinese subtitle mask alignment, manual scaling, toggle and cleanup")
     }
 
