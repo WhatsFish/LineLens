@@ -363,7 +363,8 @@ internal static class StudyCheck
     {
         page.UpdateLayout();
         var row = page.Rows.ItemContainerGenerator.ContainerFromIndex(index);
-        return LearningUiCheck.Descendants(row).OfType<Button>().Single(b => AutomationProperties.GetName(b).StartsWith("编辑 ") == edit);
+        return LearningUiCheck.Descendants(row).OfType<Button>().Single(b =>
+            AutomationProperties.GetAutomationId(b) != "TextPermission" && AutomationProperties.GetName(b).StartsWith("编辑 ") == edit);
     }
 
     internal static Task Configure(MainWindow main, MockTutor mock) => SaveModel(main, dialog =>

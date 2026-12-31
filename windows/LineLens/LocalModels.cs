@@ -30,7 +30,7 @@ internal sealed record LocalModels(ModelSettings Profile, string[] Ids)
                 {
                     Provider = probe.Provider, PresetId = probe.PresetId, Address = probe.Address, Chat = probe.Chat,
                     Key = "", Model = probe.Provider == Provider.Magpie ? Tutor.PreferredModel(ids) : ids[0],
-                    NeedsValidation = true
+                    NeedsValidation = true, Transport = transport
                 }, ids);
             }
             catch (StudyException) { return null; } // Offline, gated or empty: still available through manual setup.

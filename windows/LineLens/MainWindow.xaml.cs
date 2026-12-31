@@ -130,6 +130,7 @@ public partial class MainWindow : Window
         this.availableWindows = availableWindows ?? VideoWindow.Available;
         this.writeNotes = writeNotes ?? Clipboard.SetText;
         InitializeComponent();
+        BindPermission(Permission);
         KeyDown += (_, e) =>
         {
             // Let an open ComboBox consume Escape before navigating back.
@@ -284,6 +285,7 @@ public partial class MainWindow : Window
             if (current.IsCancellationRequested) return;
             models = ids;
             settings = ModelSettings.Magpie(Tutor.PreferredModel(ids), address);
+            discoveredSelection = true;
             UpdateModel();
         }
         catch (OperationCanceledException) when (current.IsCancellationRequested) { }
@@ -420,6 +422,11 @@ public partial class MainWindow : Window
     private void Configure(object sender, RoutedEventArgs e)
     {
         if (Configuring) return;
+        if (awaitingPermission != null)
+        {
+            ClearPermission();
+            Notice("未发送文字。");
+        }
         settingsOrigin = sender as UIElement;
         readingOffset = Page.VerticalOffset;
         discovery?.Cancel();
@@ -458,6 +465,7 @@ public partial class MainWindow : Window
             discovery?.Cancel();
             models = page.Models;
             settings = page.Value;
+            discoveredSelection = false;
             ClearContext();
             UpdateModel();
             if (settings is { AllowText: true } && page.FirstLesson is { } lesson && Result.Text.Length == 0)
@@ -612,7 +620,7 @@ public partial class MainWindow : Window
         bool hasSentence = studySession?.HasSentence == true;
         Study.IsEnabled = idle && hasLine && !hasSentence;
         Study.Content = studySession is { Retry: true, Request.IsSentence: true } ? "重试精读" : "精读整句";
-        Study.Visibility = hasSentence ? Visibility.Collapsed : Visibility.Visible;
+        Study.Visibility = hasSentence || awaitingPermission != null ? Visibility.Collapsed : Visibility.Visible;
         Lookup.IsEnabled = idle && hasLine && WordLookup.Candidates(Result.Text).Any();
         Lookup.Visibility = Lookup.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
         TryLine.Visibility = hasLine ? Visibility.Collapsed : Visibility.Visible;
@@ -622,7 +630,7 @@ public partial class MainWindow : Window
             ? Visibility.Visible : Visibility.Collapsed;
         CopyNotes.IsEnabled = idle && notes.Length > 0;
         CopyNotes.Visibility = CopyNotes.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
-        Guide.Visibility = idle && studySession?.Card == null ? Visibility.Visible : Visibility.Collapsed;
+        Guide.Visibility = idle && awaitingPermission == null && studySession?.Card == null ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async void RetryStudy(object sender, RoutedEventArgs e)
@@ -678,6 +686,7 @@ public partial class MainWindow : Window
 
     private void ClearAnswer()
     {
+        ClearPermission();
         if (Lookup.ContextMenu is { IsOpen: true } menu) menu.IsOpen = false;
         studySession = null;
         selectedPage = "";
@@ -698,6 +707,7 @@ public partial class MainWindow : Window
 
     private void CancelOperation(bool forLookup = false)
     {
+        ClearPermission();
         if (operation == null) return;
         var previous = operation;
         operation = null;
@@ -731,7 +741,7 @@ public partial class MainWindow : Window
         var token = current.Token;
         var service = settings;
         request ??= new();
-        if (study && service != null) Timings.Begin(request, target != null, service.Chat);
+        if (study && service?.AllowText == true) Timings.Begin(request, target != null, service.Chat);
         if (target != null && !study)
         {
             ClearContext();
@@ -759,8 +769,13 @@ public partial class MainWindow : Window
                 Notice("已在本机识别。");
             }
             if (!study) return;
-            if (service == null)
-                throw new StudyException("请先连接模型，再重试。");
+            service ??= PermissionCandidate();
+            if (service == null) throw new StudyException("请先连接模型，再重试。");
+            if (!service.AllowText)
+            {
+                AskPermission(service, request);
+                return;
+            }
 
             service.RequireTextPermission();
             stage = request.Action;

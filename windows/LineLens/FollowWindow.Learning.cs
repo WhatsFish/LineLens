@@ -8,6 +8,29 @@ public partial class FollowWindow
 {
     private int reviewCount;
     private IReadOnlyList<ReviewItem> shownReview = [];
+    internal event Action<ModelSettings>? GrantText;
+    private ModelSettings? requestedService;
+
+    private void ClearExtractionPermission()
+    {
+        requestedService = null;
+        ExtractionPermission.Visibility = Visibility.Collapsed;
+    }
+
+    private void AllowExtraction(object sender, RoutedEventArgs e)
+    {
+        if (!ExtractionPermission.IsVisible || requestedService is not { } service || settings() != service ||
+            !session.Live || session.Learning.Paused) return;
+        try
+        {
+            GrantText?.Invoke(service);
+            if (settings() is not { AllowText: true } granted || !service.SameRecipient(granted)) return;
+            ClearExtractionPermission();
+            session.Extraction.Choose(true);
+            session.Learning.Enable(granted, session.History.Current);
+        }
+        catch (StudyException ex) { LearningHint.Text = ex.Message; }
+    }
 
     private void ToggleExtraction(object sender, RoutedEventArgs e)
     {
@@ -32,7 +55,9 @@ public partial class FollowWindow
         if (!model.AllowText)
         {
             OptIn.IsChecked = false;
-            LearningHint.Text = "请在主窗口「设置」中允许发送文字。";
+            requestedService = model;
+            ExtractionPermission.Present(model, "");
+            LearningHint.Text = "尚未开启提取";
             return;
         }
         session.Extraction.Choose(true);
@@ -45,6 +70,7 @@ public partial class FollowWindow
     internal void RefreshLearning()
     {
         var learning = session.Learning;
+        if (!session.Live || learning.Paused || settings() != requestedService) ClearExtractionPermission();
         if (!learning.Used) reviewing = false;
         var review = learning.Review;
         reviewCount = review.Count;
@@ -60,7 +86,7 @@ public partial class FollowWindow
         LearningHint.Text = session.Extraction.Error ?? (learning.Paused ? "等待视频恢复" : learning.Error != null ? "提取已暂停"
             : learning.Busy ? learning.WaitStatus ?? "正在提取…" : learning.Enabled && learning.LastBatchSkipped ? "未匹配的重点已跳过"
             : learning.Enabled ? "" : settings() is not { } model ? "未连接模型，仅本地识别"
-            : !model.AllowText ? "仅本地识别 · 可在设置中授权"
+            : !model.AllowText ? "仅本地识别 · 点击 AI 提取可授权"
             : session.Extraction.Enabled ? "本轮仅本地识别" : "");
         OptIn.ToolTip = learning.Enabled ? "下划线为预标，彩色粗体为已确认的重点。" : null;
         ExtractionNotice.Visibility = finalBatch || partial || learning.Error != null ? Visibility.Visible : Visibility.Collapsed;
