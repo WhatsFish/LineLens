@@ -30,9 +30,11 @@ internal static class SubtitleMask
         if (text.Length == 0) return null;
         var english = rows.Where(r => Subtitles.EnglishRow(r.Text).Length > 0).ToArray();
         var anchors = english.Where(r => text.Contains(Subtitles.EnglishRow(r.Text), StringComparison.OrdinalIgnoreCase)).ToArray();
-        var chinese = rows.Where(r => r.Box.Height / height is >= .012 and <= .105 &&
+        var chinese = rows.Where(r => r.Box.Height / height >= .012 &&
             r.Text.Count(c => c is >= '\u3400' and <= '\u9fff') * 2 >= Math.Max(1, r.Text.Count(char.IsLetter)) &&
-            !Regex.IsMatch(r.Text, @"[A-Za-z]{3,}")).ToArray();
+            !Regex.IsMatch(r.Text, @"[A-Za-z]{3,}"))
+            .Select(r => SeparateCredit(r, anchors, height))
+            .Where(r => r.Box.Height / height <= .105).ToArray();
         double Offset(Row a, Row b) => Math.Min(Math.Abs(a.X - b.X), Math.Abs(a.Box.Left - b.Box.Left)) / width;
         // Paddle's padded Chinese detection can overlap the adjacent English box at 360p.
         // Compare baselines against the mean height, then clip to every English edge below.
@@ -46,10 +48,18 @@ internal static class SubtitleMask
         foreach (var line in chinese)
         {
             if (Nearby(best, line) && Distance(best, line) < 1.7 &&
+                Math.Min(best.Box.Right, line.Box.Right) - Math.Max(best.Box.Left, line.Box.Left) >=
+                    .5 * Math.Min(best.Box.Width, line.Box.Width) &&
                 !english.Any(e => e.Box.IntersectsWith(Rect.Union(best.Box, line.Box))))
                 region.Union(line.Box);
         }
         var padded = Rect.Inflate(region, width * .009, best.Box.Height * .15);
+        if (region == best.Box && best.Box.Height > height * .075)
+        {
+            // On large outlined rows the detector's own margin already spans
+            // nearby credits. Do not add a second margin above the glyphs.
+            padded = new Rect(padded.X, region.Top, padded.Width, padded.Bottom - region.Top);
+        }
         padded.Intersect(new Rect(0, 0, width, height));
         foreach (var line in english.Where(e => padded.IntersectsWith(e.Box)))
         {
@@ -59,6 +69,27 @@ internal static class SubtitleMask
             padded = new Rect(padded.X, top, padded.Width, bottom - top);
         }
         return new Rect(padded.X / width, padded.Y / height, padded.Width / width, padded.Height / height);
+    }
+
+    // When detection fuses a short credit above a wide Han line, the box can
+    // be twice the glyph height. Only recover the lower baseline if its glyph
+    // pitch and the independently recognized English line agree.
+    private static Row SeparateCredit(Row row, Row[] anchors, int height)
+    {
+        int count = row.Text.Count(c => c is >= '\u3400' and <= '\u9fff');
+        if (count < 5) return row;
+        double pitch = row.Box.Width / count;
+        if (row.Box.Height <= height * .105 || row.Box.Height / pitch is < 1.35 or > 2.8) return row;
+        foreach (var anchor in anchors)
+        {
+            if (anchor.Y <= row.Y || Math.Abs(anchor.X - row.X) > pitch * 2 ||
+                anchor.Box.Height / pitch is < .6 or > 1.4 || Math.Abs(anchor.Box.Top - row.Box.Bottom) > pitch * .5)
+                continue;
+            double bottom = Math.Min(row.Box.Bottom, anchor.Box.Top);
+            double top = row.Box.Height >= 1.75 * pitch ? bottom - pitch : row.Box.Top;
+            return row with { Box = new Rect(row.Box.X, top, row.Box.Width, bottom - top) };
+        }
+        return row;
     }
 
     internal static async Task<CaptionFrame> ReadAsync(SoftwareBitmap image, string title, bool web, bool system,

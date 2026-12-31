@@ -153,6 +153,15 @@ internal static class Program
         Expect("", Read(Line("Subscribe", 165), Line("A walk in the park", 130), Line("App | Video", 90)));
         Expect("Turn around!", Read(Line("Turn around!", 130), Line("Other words", 10)));
         Expect("Save me!", Read(Line("Save me!", 130)));
+        var spoken = new Row("We should take the bridge.", new Rect(225, 430, 550, 32));
+        var translationRow = new Row("我们应该走桥上。", new Rect(290, 380, 420, 42));
+        var leftCredit = new Row("校对", new Rect(219, 320, 62, 38));
+        var mask = SubtitleMask.Locate([spoken, translationRow, leftCredit], spoken.Text, 1000, 560);
+        if (mask == null || mask.Value.Y * 560 < leftCredit.Box.Bottom)
+            throw new InvalidOperationException("Unrelated side credit extended the wrapped subtitle");
+        List<Row> splitDialogue = [new("Maybe", new Rect(455, 398, 90, 32)), spoken];
+        if (Subtitles.RemoveCredits(splitDialogue, [translationRow with { Box = new Rect(290, 470, 420, 42) }], 1000, 600, 0))
+            throw new InvalidOperationException("Short English lead-in was removed as a credit");
         Row[] page = [Line("A walk in the park", 540, 230), Line("Subscribe", 600, 230), Line("Up next", 310, 720)];
         static string Web(params Row[] rows) => Subtitles.Select(rows, 1000, 800, "A walk in the park - Browser", web: true);
         Expect("", Web(page));

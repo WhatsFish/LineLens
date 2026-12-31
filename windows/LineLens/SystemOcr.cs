@@ -48,8 +48,10 @@ internal static class SystemOcr
         }
         int bandTop = image.PixelHeight - height;
         var chinese = await RemoveChineseAsync(captions, band, cancellation, frameRows != null, web);
+        bool removedCredit = Subtitles.RemoveCredits(captions, chinese, width, image.PixelHeight, bandTop);
         frameRows?.AddRange(chinese.Select(row => row.InFrame(bandTop)));
         frameRows?.AddRange(captions.Select(row => row.InFrame(bandTop)));
+        if (removedCredit) return Subtitles.Select(captions, width, height, title, web, landmarks: rows);
         string? extended = null;
         if (!web && FindLowerLine(pixels.AsSpan(offset), width, height, retry != Ink.None) is { } pair &&
             !captions.Any(row => row.Box.IntersectsWith(pair.Upper) && Subtitles.EnglishRow(row.Text).Length > 0))
@@ -115,7 +117,8 @@ internal static class SystemOcr
                     (ink == Ink.DarkBackground && row.X / width is > 0.25 and < 0.68 && row.Text.Contains(' ')))
                     result.Add(row with { Outlined = true });
             }
-            await RemoveChineseAsync(result, bitmap, cancellation);
+            var translations = await RemoveChineseAsync(result, bitmap, cancellation);
+            Subtitles.RemoveCredits(result, translations, width, image.PixelHeight, bandTop + top);
             return result;
         }
 

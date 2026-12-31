@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
@@ -88,6 +89,11 @@ internal static class MaskCheck
             }
             await CaptionOcr.ReadAsync(first, Title, false, system);
             await CheckStage(system);
+            if (!system || Windows.Media.Ocr.OcrEngine.IsLanguageSupported(new Windows.Globalization.Language("zh-Hans-CN")))
+            {
+                await CheckCredits(system, false, directory);
+                await CheckCredits(system, true, null);
+            }
             Rect? hint = null;
             int exact = 0, masks = 0;
             for (int i = 0; i < Scenes.Length; i++)
@@ -148,6 +154,77 @@ internal static class MaskCheck
                 if (!system) Require(hits == 24 && (mode != "hint" || tracked > 0), "Tracking regression");
             }
         }
+    }
+
+    private static async Task CheckCredits(bool system, bool web, string? directory)
+    {
+        const int width = 1280, height = 540;
+        const string dialogue = "We can still catch the last train if we hurry.";
+        var pixels = new byte[width * height * 4];
+        var timings = new List<double>();
+        int hits = 0, falseMasks = 0, falseText = 0, tracked = 0;
+        foreach (bool below in new[] { false, true })
+        {
+            Rect? hint = null;
+            foreach (var (id, name, side, captions) in new[]
+            {
+                ("plain", false, false, true), ("side", false, true, true), ("both", true, true, true),
+                ("cast", true, false, true), ("return", false, false, true), ("end", true, true, false),
+                ("name", true, false, false), ("team", false, true, false), ("empty", false, false, false)
+            })
+            {
+                int han = below ? 426 : 383, english = below ? 383 : 426;
+                var visual = new DrawingVisual();
+                using (var dc = visual.RenderOpen())
+                {
+                    dc.DrawRectangle(Brushes.Black, null, new Rect(0, 0, width, height));
+                    dc.DrawRectangle(new LinearGradientBrush(Colors.SlateGray, Colors.MidnightBlue, 55),
+                        null, new Rect(0, 20, 1240, 407));
+                    void Line(string value, int x, int y, int size, Brush brush)
+                    {
+                        var text = new FormattedText(value, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                            new Typeface("Segoe UI, Microsoft YaHei UI"), size, brush, 1);
+                        var shape = text.BuildGeometry(new Point(x - text.Width / 2, y - text.Height / 2));
+                        dc.DrawGeometry(null, new Pen(Brushes.Black, 4), shape);
+                        dc.DrawGeometry(brush, null, shape);
+                    }
+                    if (side) Line("字幕校对  晨星", 162, 304, 35, Brushes.LightSkyBlue);
+                    if (name) Line("Morgan Rivers", 615, 351, 42, below ? Brushes.PaleGreen : Brushes.Khaki);
+                    if (captions)
+                    {
+                        Line("要是现在出发我们还能赶上末班车", 615, han, 39, Brushes.White);
+                        Line(dialogue, 615, english, 32, Brushes.White);
+                    }
+                }
+                var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+                bitmap.Render(visual);
+                bitmap.CopyPixels(pixels, width * 4, 0);
+                using var image = SoftwareBitmap.CreateCopyFromBuffer(pixels.AsBuffer(), BitmapPixelFormat.Bgra8,
+                    width, height, BitmapAlphaMode.Ignore);
+                foreach (var near in new Rect?[] { null, hint })
+                {
+                    long start = Stopwatch.GetTimestamp();
+                    var result = await SubtitleMask.ReadAsync(image, "", web, system, false, null, near, default);
+                    timings.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                    var box = result.Tile == null ? Rect.Empty : SubtitleMask.Map(result.Tile.Box, new(0, 0, width, height));
+                    bool covered = box.Contains(new Rect(330, han - 14, 570, 28)) &&
+                        (below ? box.Top >= english + 11 : box.Bottom <= english - 11) && box.Top > 351;
+                    if (captions && covered && result.Text == dialogue) hits++;
+                    if (result.Tracked) tracked++;
+                    if (!captions && result.Tile != null) falseMasks++;
+                    if (!captions && result.Text.Length > 0) falseText++;
+                    if (!system && directory != null && id == "both" && near == null && result.Tile != null)
+                        SavePair(directory, below ? "credits-lower" : "credits", bitmap, result.Tile, box);
+                    if (result.Tile != null) hint = result.Tile.Box;
+                    if (captions && (!covered || result.Text != dialogue) || !captions && result.Text.Length > 0)
+                        Console.WriteLine($"Credits system={system} below={below} {id} near={near != null}: {result.Text} box={box}");
+                }
+            }
+        }
+        timings.Sort();
+        Console.WriteLine($"Credits system={system} web={web} hits={hits}/20 falseMasks={falseMasks}/16 falseText={falseText}/16 " +
+            $"tracked={tracked} median={(timings[17]+timings[18])/2:F1} p95={timings[34]:F1}");
+        Require(hits == 20 && falseMasks == 0 && falseText == 0 && (system || tracked > 0), "Credit interference");
     }
 
     private static async Task CheckStage(bool system)
@@ -264,10 +341,10 @@ internal static class MaskCheck
         RenderOptions.SetBitmapScalingMode(drawing, BitmapScalingMode.NearestNeighbor);
         using (var dc = drawing.RenderOpen())
         {
-            dc.DrawImage(image, new Rect(0, 0, 1280, 720));
+            dc.DrawImage(image, new Rect(0, 0, image.PixelWidth, image.PixelHeight));
             dc.DrawImage(tile.Pixels, area);
         }
-        var after = new RenderTargetBitmap(1280, 720, 96, 96, PixelFormats.Pbgra32);
+        var after = new RenderTargetBitmap(image.PixelWidth, image.PixelHeight, 96, 96, PixelFormats.Pbgra32);
         after.Render(drawing);
         UiCapture.Save(image, Path.Combine(directory, $"{name}-before.png"));
         UiCapture.Save(after, Path.Combine(directory, $"{name}-after.png"));

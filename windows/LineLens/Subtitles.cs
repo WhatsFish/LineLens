@@ -16,6 +16,47 @@ internal static class Subtitles
 
     public static bool IsChineseRow(string text) => text.Count(IsHan) * 4 > text.Count(char.IsLetter);
 
+    // A cast credit can touch the translation or the English baseline. Resolve the
+    // pair before scoring English, so the credit cannot win or clip the mask.
+    internal static bool RemoveCredits(List<Row> rows, IEnumerable<Row> translations, int width,
+        int frameHeight, int bandTop)
+    {
+        var latin = rows.Where(r => r.Text.Any(char.IsAsciiLetter) && !r.Text.Any(IsHan)).ToArray();
+        if (latin.Length == 0) return false;
+        var han = translations.Where(r => IsChineseRow(r.Text)).ToArray();
+        bool Aligned(Row a, Row b) => Math.Abs(a.X - b.X) < width * .075;
+        bool IsCredit(Row row)
+        {
+            if (row.Box.Width > width * .36 || Math.Abs(row.X / width - .5) > .18 ||
+                row.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length > 3 ||
+                row.Text.Any(c => c is '.' or '?' or '!' or ',' or ':' || char.IsDigit(c))) return false;
+            foreach (var translation in han)
+            {
+                if (row.Box.Width > translation.Box.Width * .72 ||
+                    !Aligned(row, translation) && !(translation.Box.Left <= row.X && row.X <= translation.Box.Right &&
+                        row.Box.IntersectsWith(translation.Box))) continue;
+                foreach (var line in latin)
+                {
+                    if (line.Box.Width < row.Box.Width * 1.65 || !Aligned(line, translation) ||
+                        line.Y <= row.Y || line.Text.Count(char.IsAsciiLetter) < 6) continue;
+                    double scale = Math.Max(line.Box.Height, translation.Box.Height);
+                    if (Math.Abs(line.Y - translation.Y) / scale is < .65 or > 2.1) continue;
+                    var upper = line.Y < translation.Y ? line : translation;
+                    if (row.Y < upper.Y && row.Box.Bottom >= upper.Box.Top - .1 * row.Box.Height &&
+                        (upper == translation || row.Text.Count(char.IsUpper) >= 2))
+                        return true;
+                }
+            }
+            // Do not turn a lone, elevated name into history. Keep short utterances,
+            // sentence case, punctuation and names accompanied by a translation.
+            return latin.Length == 1 && (row.Y + bandTop) / frameHeight < .75 && row.Box.Height > frameHeight * .045 &&
+                Regex.IsMatch(row.Text, @"^[A-Z][a-z]{2,}(?: [A-Z][a-z]{2,}){1,2}$") &&
+                !han.Any(h => Aligned(row, h) && Math.Abs(h.Y - row.Y) < 2.5 * Math.Max(h.Box.Height, row.Box.Height));
+        }
+        var credits = latin.Where(IsCredit).ToArray();
+        return credits.Length > 0 && rows.RemoveAll(credits.Contains) > 0;
+    }
+
     public static string EnglishRow(string raw)
     {
         if (raw.Any(IsHan))

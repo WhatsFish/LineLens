@@ -111,7 +111,7 @@ internal sealed class PaddleOcr : IDisposable
             var pixels = buffer.AsMemory(top * width, width * height);
             var boxes = Detect(pixels.Span, width, height, w, h, tensor.Memory[..(3 * w * h)]);
             return ReadLines(pixels, width, height, title, web, boxes, tensor.Memory, cancellation,
-                frameRows, top);
+                frameRows, top, image.PixelHeight);
         }
         finally
         {
@@ -121,7 +121,7 @@ internal sealed class PaddleOcr : IDisposable
     }
 
     private string ReadLines(ReadOnlyMemory<byte> pixels, int width, int height, string title, bool web,
-        List<Rect> boxes, Memory<float> tensor, CancellationToken cancellation, List<Row>? frameRows, int bandTop)
+        List<Rect> boxes, Memory<float> tensor, CancellationToken cancellation, List<Row>? frameRows, int bandTop, int frameHeight)
     {
         var candidates = boxes.Where(box => box.Height >= height * (web ? 0.016 : 0.033) &&
                      box.Left + box.Width / 2 < width * (web ? 0.70 : 0.68) &&
@@ -158,6 +158,7 @@ internal sealed class PaddleOcr : IDisposable
         else for (int i = 0; i < candidates.Length; i++) ReadLine(i, tensor);
         var rows = results.Where(row => row.Text != null).ToList();
         cancellation.ThrowIfCancellationRequested();
+        Subtitles.RemoveCredits(rows, rows, width, frameHeight, bandTop);
         frameRows?.AddRange(rows.Select(row => row.InFrame(bandTop)));
         return Subtitles.Select(rows, width, height, title, web, landmarks: rows);
     }
