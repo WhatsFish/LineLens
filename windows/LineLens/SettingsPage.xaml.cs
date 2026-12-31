@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Navigation;
 
 namespace LineLens;
@@ -21,13 +22,15 @@ public partial class SettingsPage : UserControl, IDisposable
     private readonly SettingsStore store;
     internal ModelSettings? Value { get; private set; }
     internal string[] Models { get; private set; } = [];
-    private readonly bool firstConnection;
+    private bool FirstConnection => editing == null || editing.NeedsValidation || !editing.AllowText ||
+        editing.Provider != SelectedProvider || editing.PresetId != SelectedId || editing.Address != Address.Text.Trim();
     private readonly HttpClient? transport;
-    private bool validated;
+    private StudyCard? SampleCard { get; set; }
+    internal StudyCard? FirstLesson => FirstConnection ? SampleCard : null;
     private CancellationTokenSource? pending;
 
     internal SettingsPage(SettingsStore store, ModelSettings? current, string[]? models = null, StudyTimings? timings = null,
-        HttpClient? transport = null)
+        HttpClient? transport = null, LocalModels[]? nearby = null)
     {
         InitializeComponent();
         var assembly = typeof(SettingsPage).Assembly;
@@ -37,13 +40,30 @@ public partial class SettingsPage : UserControl, IDisposable
         Entries.Text = timings?.Entries.Count > 0 ? string.Join("\n\n", timings.Entries) : "还没有精读或查词记录。";
         this.store = store;
         this.transport = transport;
-        firstConnection = current == null || current.NeedsValidation || !store.Exists;
-        if (firstConnection) SectionTitle.Text = "连接你的第一个模型";
+        if (!store.Exists && current is { Model.Length: > 0 }) temporary = current;
+        local = nearby ?? [];
+        refreshTimer.Tick += Recheck;
+        Advanced.Expanded += (_, _) => KeyPanel.Visibility = Visibility.Visible;
+        Advanced.Collapsed += (_, _) => UpdateKeyPanel();
+        try { connections = store.Read(); }
+        catch (StudyException ex)
+        {
+            connections = new([], null);
+            ShowError(ex.Message + " 保存新配置将替换无法读取的连接。");
+            unreadable = true;
+        }
         Loaded += (_, _) =>
         {
             if (disposed) return;
             if (Shortcuts.IsExpanded) LoadShortcuts(Shortcuts, new RoutedEventArgs());
+            else if (ConnectionList.IsVisible) Detect.Focus();
             else Service.Focus();
+            RefreshConnections(this, new());
+        };
+        Unloaded += (_, _) =>
+        {
+            refreshTimer.Stop();
+            detection?.Cancel();
         };
         Address.TextChanged += (_, _) =>
         {
@@ -65,22 +85,10 @@ public partial class SettingsPage : UserControl, IDisposable
             Model.Text = preset?.Models.FirstOrDefault() ?? "";
             Secret.Clear();
             ResetModels();
+            ShowProvider();
         };
-        if (current?.Provider == Provider.Catalog)
-            Service.SelectedItem = Service.Items.OfType<ComboBoxItem>().Single(i => i.Tag as string == current.PresetId);
-        else
-            Service.SelectedIndex = (int)(current?.Provider ?? Provider.Magpie);
-        if (current != null)
-        {
-            Address.Text = current.Address;
-            Protocol.SelectedIndex = current.Chat ? 0 : 1;
-            Secret.Password = current.Key;
-            Model.ItemsSource = Models = models is { Length: > 0 } ? models : ModelPreset.Resolve(current.Provider, current.PresetId)?.Models ?? [];
-            Model.Text = current.Model;
-            Streaming.IsChecked = current.Streaming;
-            FastStudy.IsChecked = current.FastStudy;
-        }
-        ShareText.IsChecked = current?.AllowText == true;
+        BeginEdit(current, models);
+        if (!unreadable && (connections.Profiles.Length > 0 || current == null || temporary != null)) ShowConnections();
         Address.TextChanged += (_, _) => Changed(recipient: true);
         Service.SelectionChanged += (_, _) => Changed(recipient: true);
         Protocol.SelectionChanged += (_, _) => Changed(recipient: true);
@@ -100,6 +108,8 @@ public partial class SettingsPage : UserControl, IDisposable
     internal void ApplyTheme(bool dark)
     {
         var theme = dark ? "Dark" : "Light";
+        Resources["ConnectionSurface"] = new SolidColorBrush(dark ? Color.FromRgb(49, 55, 65) : Color.FromRgb(245, 245, 245));
+        Resources["ConnectionSelected"] = new SolidColorBrush(dark ? Color.FromRgb(49, 76, 86) : Color.FromRgb(224, 240, 241));
         Resources.MergedDictionaries.Clear();
         Resources.MergedDictionaries.Add(new ResourceDictionary
         {
@@ -114,6 +124,8 @@ public partial class SettingsPage : UserControl, IDisposable
         modelText.RemoveValueChanged(Model, resetPermission);
         if (updates != null) updates.Changed -= ShowRelease;
         pending?.Cancel();
+        detection?.Cancel();
+        refreshTimer.Stop();
         download?.Cancel();
     }
 
@@ -228,12 +240,13 @@ public partial class SettingsPage : UserControl, IDisposable
 
     private void Changed(bool recipient = false)
     {
+        if (loading) return;
         edited = true;
         DiscardPrompt.Visibility = Visibility.Collapsed;
         Enable.IsDefault = true;
         pending?.Cancel();
         pending = null;
-        validated = false;
+        SampleCard = null;
         if (recipient) ShareText.IsChecked = false;
         Error.Text = "";
         UpdateOptions();
@@ -245,7 +258,8 @@ public partial class SettingsPage : UserControl, IDisposable
         Streaming.Visibility = Address.IsReadOnly ? Visibility.Collapsed : Visibility.Visible;
         FastStudy.Visibility = ModelSettings.SupportsFastStudy(SelectedProvider, SelectedId, Model.Text.Trim(), Protocol.SelectedIndex == 0)
             ? Visibility.Visible : Visibility.Collapsed;
-        Enable.Content = firstConnection && allowed && !validated ? "验证并保存" : "保存模型设置";
+        Enable.Content = FirstConnection && allowed && SampleCard == null ? "验证并保存" :
+            editing != connections.Active ? "保存并使用" : "保存模型设置";
         Refresh.IsEnabled = Enable.IsEnabled = pending == null;
         Test.IsEnabled = allowed && pending == null;
         UpdateActivity();
@@ -266,6 +280,11 @@ public partial class SettingsPage : UserControl, IDisposable
     {
         if (disposed || pending != null) return;
         var draft = Draft();
+        if (save)
+        {
+            try { Updated(draft); }
+            catch (StudyException ex) { ShowError(ex.Message); return; }
+        }
         using var current = new CancellationTokenSource();
         pending = current;
         modelActivity = list ? "获取模型中…" : "验证精读中…";
@@ -276,14 +295,14 @@ public partial class SettingsPage : UserControl, IDisposable
         {
             if (!list)
             {
-                validated = false;
+                SampleCard = null;
                 var card = await Tutor.ValidateAsync(draft, current.Token, progress =>
                 {
                     if (pending == current && !current.IsCancellationRequested)
                         Error.Text = progress.WaitStatus ?? "正在验证例句…";
                 });
                 if (current.IsCancellationRequested) return;
-                validated = true;
+                SampleCard = card;
                 Error.Text = "精读通过 · " + card.Translation;
                 if (save) Apply(draft);
                 return;
@@ -324,7 +343,7 @@ public partial class SettingsPage : UserControl, IDisposable
         Model = Model.Text.Trim(),
         Key = Secret.Password.Trim(),
         AllowText = ShareText.IsChecked == true,
-        NeedsValidation = firstConnection && ShareText.IsChecked != true,
+        NeedsValidation = FirstConnection && ShareText.IsChecked != true,
         FastStudy = FastStudy.IsChecked == true,
         Streaming = Streaming.IsChecked == true,
         Transport = transport
@@ -333,20 +352,36 @@ public partial class SettingsPage : UserControl, IDisposable
     private void Save(object sender, RoutedEventArgs e)
     {
         if (pending != null) return;
-        if (firstConnection && ShareText.IsChecked == true && !validated) CheckConnection(list: false, save: true);
+        if (unreadable && MessageBox.Show(Window.GetWindow(this), "无法读取原有连接。确认用新配置替换所有连接和密钥？",
+            "替换模型设置", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+            return;
+        if (FirstConnection && ShareText.IsChecked == true && SampleCard == null) CheckConnection(list: false, save: true);
         else Apply(Draft());
     }
 
-    private void Forget(object sender, RoutedEventArgs e) => Apply(null);
+    private void Forget(object sender, RoutedEventArgs e)
+    {
+        if (editing == null) return;
+        if (MessageBox.Show(Window.GetWindow(this), $"移除 {editing.Model} 的连接、密钥和文字授权？", "移除连接",
+            MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
+            Apply(null);
+    }
+
+    private Connections Updated(ModelSettings? settings) =>
+        connections.Replace(settings == null || settings.ServiceId == editing?.ServiceId ? editing : null, settings);
 
     private void Apply(ModelSettings? settings)
     {
         if (disposed) return;
         try
         {
-            store.Save(settings);
-            Value = settings;
-            Saved?.Invoke();
+            var updated = Updated(settings);
+            if (settings == null)
+            {
+                Models = [];
+                SampleCard = null;
+            }
+            Commit(updated);
         }
         catch (StudyException ex) { ShowError(ex.Message); }
     }

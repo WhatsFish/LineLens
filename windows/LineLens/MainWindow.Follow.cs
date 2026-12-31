@@ -40,9 +40,10 @@ public partial class MainWindow
         var model = settings;
         var extraction = new MenuItem
         {
-            Header = model == null ? "AI 提取（未连接模型，本次仅本地）"
-                : !model.AllowText ? "AI 提取（未授权发送，本次仅本地）" : "AI 提取",
-            IsCheckable = true, IsChecked = Follow.Extraction.Enabled, StaysOpenOnClick = true
+            Header = model == null ? "AI 提取（未连接模型，只识别字幕）"
+                : !model.AllowText ? "AI 提取（未授权发送，只识别字幕）" : "AI 提取",
+            IsCheckable = true, IsEnabled = model?.AllowText == true,
+            IsChecked = model?.AllowText == true && Follow.Extraction.Enabled, StaysOpenOnClick = true
         };
         extraction.Click += (_, _) =>
         {
@@ -91,7 +92,8 @@ public partial class MainWindow
     {
         if (FollowPanel == null)
         {
-            FollowPanel = new FollowWindow(Follow, StudyCaption, () => settings, writeNotes, Book);
+            FollowPanel = new FollowWindow(Follow, StudyCaption, PermissionCandidate, writeNotes, Book);
+            FollowPanel.GrantText += service => GrantPermission(service, discoveredSelection || settings == null);
             FollowPanel.Closed += (_, _) => { FollowPanel = null; UpdateStandby(); };
         }
         Standby?.Hide();

@@ -27,10 +27,14 @@ public partial class MainWindow : Window
     private CancellationTokenSource? operation;
     private bool settingCaption;
     private CancellationTokenSource? discovery;
+    private LocalModels[] nearby = [];
     private string[] models = [];
     internal SettingsPage? Preferences => SettingsHost.Content as SettingsPage;
-    private bool Configuring => Preferences != null;
+    internal System.Net.Http.HttpClient? SettingsTransport { get; init; }
+    internal FirstRun? Tour => TourHost.Content as FirstRun;
+    private bool Configuring => Preferences != null || Tour != null;
     private UIElement? settingsOrigin;
+    private bool? tourReturnMode;
     private double readingOffset;
     private bool quitting;
     private AppUpdates? updates;
@@ -46,9 +50,10 @@ public partial class MainWindow : Window
     private NotebookWindow? notebookWindow;
     private bool returnToNotebook;
 
-    public MainWindow() : this(SettingsStore.ForUser(), VideoWindow.Foreground, ModelSettings.MagpieAddress,
+    public MainWindow() : this(SettingsStore.ForUser(), VideoWindow.Foreground,
         dataFolder: UserFolder)
     {
+        StartOnboarding();
         EnableTray();
         EnableUpdates(AppUpdates.Create(UserFolder));
     }
@@ -128,6 +133,7 @@ public partial class MainWindow : Window
         this.availableWindows = availableWindows ?? VideoWindow.Available;
         this.writeNotes = writeNotes ?? Clipboard.SetText;
         InitializeComponent();
+        BindPermission(Permission);
         KeyDown += (_, e) =>
         {
             // Let an open ComboBox consume Escape before navigating back.
@@ -152,13 +158,16 @@ public partial class MainWindow : Window
         StudyKey.Visibility = FollowKey.Visibility = Visibility.Collapsed;
         try
         {
-            settings = store.Load();
-            if (settings == null && magpieAddress != null)
+            var saved = store.Read();
+            settings = saved.Active;
+            if (!saved.LocalOnly && (magpieAddress == null || !store.Exists))
             {
                 async void DiscoverOnce(object sender, RoutedEventArgs e)
                 {
                     Loaded -= DiscoverOnce;
-                    await DiscoverAsync(magpieAddress);
+                    if (Tour != null) return;
+                    if (magpieAddress != null) await DiscoverAsync(magpieAddress);
+                    else await DiscoverLocalAsync();
                 }
                 Loaded += DiscoverOnce;
             }
@@ -212,6 +221,7 @@ public partial class MainWindow : Window
         Resources["ButtonSurface"] = dark ? new SolidColorBrush(Color.FromRgb(59, 65, 75)) : new SolidColorBrush(Color.FromRgb(239, 239, 239));
         Resources["Warning"] = dark ? Brushes.LightSalmon : Brushes.Firebrick;
         Answer.DarkTheme = dark;
+        if (Tour != null) Tour.Card.DarkTheme = dark;
         Preferences?.ApplyTheme(dark);
         ApplyCaption();
     }
@@ -261,6 +271,26 @@ public partial class MainWindow : Window
         notebookWindow.Activate();
     }
 
+    private async Task DiscoverLocalAsync()
+    {
+        using var current = new CancellationTokenSource();
+        discovery = current;
+        try
+        {
+            UpdateNearby(await LocalModels.DiscoverAsync(SettingsTransport, current.Token));
+        }
+        catch (OperationCanceledException) when (current.IsCancellationRequested) { }
+        finally { discovery = null; }
+    }
+
+    private void UpdateNearby(LocalModels[] found)
+    {
+        nearby = found;
+        FollowPanel?.RefreshLearning();
+        if (settings == null)
+            ModelButton.ToolTip = nearby.Length > 0 ? $"已检测到 {nearby.Length} 个本机服务" : "打开模型设置";
+    }
+
     private async Task DiscoverAsync(string address)
     {
         using var current = new CancellationTokenSource();
@@ -268,10 +298,11 @@ public partial class MainWindow : Window
         ModelName.Text = "正在连接 Magpie…";
         try
         {
-            var ids = await Tutor.ModelsAsync(ModelSettings.Magpie(address: address), current.Token);
+            var ids = await Tutor.ModelsAsync(ModelSettings.Magpie(address: address), current.Token, 2);
             if (current.IsCancellationRequested) return;
             models = ids;
             settings = ModelSettings.Magpie(Tutor.PreferredModel(ids), address);
+            discoveredSelection = true;
             UpdateModel();
         }
         catch (OperationCanceledException) when (current.IsCancellationRequested) { }
@@ -319,6 +350,7 @@ public partial class MainWindow : Window
             LeaveSettings(false);
         }
         standbyHidden = true;
+        if (Tour != null) CloseTour();
         Standby?.Hide();
         CloseReading();
         notebookWindow?.Close();
@@ -375,6 +407,11 @@ public partial class MainWindow : Window
 
     internal bool HandleShortcut(Key key, ModifierKeys modifiers)
     {
+        if (Tour is { } tour && key == Key.Escape)
+        {
+            tour.Back();
+            return true;
+        }
         if (Configuring) return false;
         if (key == Key.Escape)
         {
@@ -409,12 +446,68 @@ public partial class MainWindow : Window
         selected?.Activate();
     }
 
+    internal void StartOnboarding()
+    {
+        if (!store.Exists) ShowTour(returning: false);
+    }
+
+    private void OpenTour(object sender, RoutedEventArgs e) => ShowTour(returning: true);
+
+    private void ShowTour(bool returning)
+    {
+        ClearPermission();
+        var tour = new FirstRun(returning, hasModel: settings != null);
+        tour.Card.DarkTheme = Answer.DarkTheme;
+        tour.Exit += CloseTour;
+        tour.Connect += () =>
+        {
+            CloseTour();
+            tourReturnMode = returning;
+            Configure(TourButton, new());
+        };
+        tour.Local += () =>
+        {
+            try
+            {
+                var saved = store.Read();
+                if (settings != null || saved.Active != null)
+                    throw new StudyException("已有模型连接。请返回主页，在跟看选窗时关闭「AI 提取」。");
+                if (!saved.LocalOnly) store.Write(saved with { LocalOnly = true });
+            }
+            catch (StudyException ex) { tour.Error.Text = ex.Message; return; }
+            UpdateNearby([]);
+            CloseTour();
+            Notice("只在电脑上识别字幕，不调用 AI。");
+            if (!Follow.Live) ShowFollowPicker();
+        };
+        Home.Visibility = Visibility.Collapsed;
+        TourHost.Content = tour;
+        TourHost.Visibility = Visibility.Visible;
+    }
+
+    private void CloseTour()
+    {
+        Tour?.Stop();
+        TourHost.Content = null;
+        TourHost.Visibility = Visibility.Collapsed;
+        Home.Visibility = Visibility.Visible;
+        TourButton.Focus();
+    }
+
     private void Configure(object sender, RoutedEventArgs e)
     {
         if (Configuring) return;
+        if (awaitingPermission != null)
+        {
+            ClearPermission();
+            Notice("未发送文字。");
+        }
         settingsOrigin = sender as UIElement;
+        SettingsBackLabel.Text = tourReturnMode.HasValue ? "返回入门" : "返回精读";
         readingOffset = Page.VerticalOffset;
-        var page = new SettingsPage(store, settings, models, Timings);
+        discovery?.Cancel();
+        var page = new SettingsPage(store, settings, models, Timings, SettingsTransport, nearby);
+        page.Discovered += UpdateNearby;
         page.ApplyTheme(Answer.DarkTheme);
         page.Resources[typeof(Button)] = Resources[typeof(Button)];
         page.Saved += () => LeaveSettings(true);
@@ -448,9 +541,17 @@ public partial class MainWindow : Window
             discovery?.Cancel();
             models = page.Models;
             settings = page.Value;
+            discoveredSelection = false;
             ClearContext();
             UpdateModel();
-            Notice(settings == null ? "已清除设置，仅本地识别。" : !settings.AllowText ? "已保存，仅本地识别。"
+            if (settings is { AllowText: true } && page.FirstLesson is { } lesson && Result.Text.Length == 0)
+            {
+                SetLine(Tutor.Sample);
+                studySession = StudySession.FromValidation(settings, lesson);
+                DisplayCard();
+                Notice("已启用模型。", showOnHome: false);
+            }
+            else Notice(settings == null ? "未选择模型，仅本地识别。" : !settings.AllowText ? "已保存，仅本地识别。"
                 : Follow.Live ? "已保存。在跟看浮窗打开「AI 提取」即可从当前句开始。" : "已启用模型。");
         }
         UpdateLayout();
@@ -458,6 +559,8 @@ public partial class MainWindow : Window
         else Settings.Focus();
         if (!saved) Page.ScrollToVerticalOffset(readingOffset);
         settingsOrigin = null;
+        if (!saved && tourReturnMode is bool returning) ShowTour(returning);
+        tourReturnMode = null;
     }
 
     private void UpdateModel()
@@ -596,7 +699,7 @@ public partial class MainWindow : Window
         bool hasSentence = studySession?.HasSentence == true;
         Study.IsEnabled = idle && hasLine && !hasSentence;
         Study.Content = studySession is { Retry: true, Request.IsSentence: true } ? "重试精读" : "精读整句";
-        Study.Visibility = hasSentence ? Visibility.Collapsed : Visibility.Visible;
+        Study.Visibility = hasSentence || awaitingPermission != null ? Visibility.Collapsed : Visibility.Visible;
         Lookup.IsEnabled = idle && hasLine && WordLookup.Candidates(Result.Text).Any();
         Lookup.Visibility = Lookup.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
         TryLine.Visibility = hasLine ? Visibility.Collapsed : Visibility.Visible;
@@ -606,7 +709,7 @@ public partial class MainWindow : Window
             ? Visibility.Visible : Visibility.Collapsed;
         CopyNotes.IsEnabled = idle && notes.Length > 0;
         CopyNotes.Visibility = CopyNotes.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
-        Guide.Visibility = idle && studySession?.Card == null ? Visibility.Visible : Visibility.Collapsed;
+        Guide.Visibility = idle && awaitingPermission == null && studySession?.Card == null ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async void RetryStudy(object sender, RoutedEventArgs e)
@@ -662,6 +765,7 @@ public partial class MainWindow : Window
 
     private void ClearAnswer()
     {
+        ClearPermission();
         if (Lookup.ContextMenu is { IsOpen: true } menu) menu.IsOpen = false;
         studySession = null;
         selectedPage = "";
@@ -682,6 +786,7 @@ public partial class MainWindow : Window
 
     private void CancelOperation(bool forLookup = false)
     {
+        ClearPermission();
         if (operation == null) return;
         var previous = operation;
         operation = null;
@@ -695,7 +800,7 @@ public partial class MainWindow : Window
 
     private void SetBusy(bool busy)
     {
-        SourceButton.IsEnabled = Sample.IsEnabled = Settings.IsEnabled = ModelButton.IsEnabled = !busy;
+        SourceButton.IsEnabled = Sample.IsEnabled = !busy;
         Capture.IsEnabled = !busy && selected != null;
         Result.IsReadOnly = busy;
         ContextActions.IsEnabled = !busy;
@@ -715,7 +820,7 @@ public partial class MainWindow : Window
         var token = current.Token;
         var service = settings;
         request ??= new();
-        if (study && service != null) Timings.Begin(request, target != null, service.Chat);
+        if (study && service?.AllowText == true) Timings.Begin(request, target != null, service.Chat);
         if (target != null && !study)
         {
             ClearContext();
@@ -743,8 +848,13 @@ public partial class MainWindow : Window
                 Notice("已在本机识别。");
             }
             if (!study) return;
-            if (service == null)
-                throw new StudyException("请先连接模型，再重试。");
+            service ??= PermissionCandidate();
+            if (service == null) throw new StudyException("请先连接模型，再重试。");
+            if (!service.AllowText)
+            {
+                AskPermission(service, request);
+                return;
+            }
 
             service.RequireTextPermission();
             stage = request.Action;

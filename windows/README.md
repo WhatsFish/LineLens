@@ -8,8 +8,10 @@
 
 ZIP 自带 .NET 10 和 OCR 模型。内置识别需要 Microsoft Visual C++ x64 14.44 或更高版本。缺少时请[从微软下载并安装运行库](https://aka.ms/vs/17/release/vc_redist.x64.exe)。停止跟看后，也可在「本地取句」勾选「使用系统 OCR（本次运行）」，精读和跟看一起切换。取消勾选或重启恢复内置识别。
 
+**源码版入门（0.8.5 之后）**：首次启动可「先体验一句台词」或「连接 AI 模型」。离线例句无需配置，点 *call* 可跳过等待，按 Esc 返回；示例收藏只在当前体验中保留。不想配置模型时，点下方「暂不连接，直接跟看字幕」选择视频窗口，只在电脑上识别字幕，不调用 AI。重启后仍记住这一选择。从主页底部「入门体验」重看不会更改已有连接；已选择模型时不显示跳过链接。
+
 1. **只试本机识别**：点「本地取句」→「打开示例」，再点「本地取句」→「识别字幕」，应读出 **We decided to call it a day.**。也可用「本地取句」→「选择视频窗口」选定播放器或浏览器。即使已配置模型，「识别字幕」也不会发送文字。
-2. **启用精读**：首次启动会在后台查找本机 Magpie。点模型名、「连接模型」或页头「设置」即可配置服务。选择或手填模型后，核对接收方并[授权发送文字](#模型与隐私)。首次点「验证并保存」会发送固定英文例句。粘贴或修正英文台词，也可点「试一句」填入示例；点「精读整句」才会提交。
+2. **启用精读**：点模型名、「连接模型」或页头「设置」即可配置服务。选择或手填模型后，核对接收方并[授权发送文字](#模型与隐私)。首次点「验证并保存」会发送固定英文例句。粘贴或修正英文台词，也可点「试一句」填入示例；点「精读整句」才会提交。
 3. **从视频取句**：让视频窗口位于前台，暂停在英文字幕处，按主页「看视频时」显示的精读键（默认 **Alt+1**）。模型就绪后，热键会自动发送本次识别出的原句；**正在跟看同一窗口时，会使用拼合后的当前句和最多 8 句前文**。没有可用设置时只识别。热键不会捕获 LineLens 自己的窗口，内置示例请用第 1 步。
 4. **切换重点**：先看译文，再选词汇、短语、搭配或句式。最多四项，只有一项时直接显示讲解。首次只详解第一项，其他重点点开再加载。例如「试一句」里的 *lukewarm* 是温度，*a few ounces of* 是数量，*I am asking you to* 是请求。实际重点随模型和上下文而变化。
 5. **点词与指定查词**：精读后，在原句或短语、搭配、句式标题中点单词，或用 Tab 聚焦该行、左右键选词、Enter 确认。按原句位置区分重复的词，也能查 *of* 等虚词。拖选文字只用于复制。主页「指定查词」和浮窗「…」→「指定查词」仍按首次出现去重、略过常见虚词。打开菜单不发送。首次查词会发送原句、词位、相关表达和已有前文。点「返回短语」等恢复原卡和分页，不重复发送；点原句右侧的笔可重新编辑。
@@ -40,6 +42,8 @@ Windows 的 JSON 备份会保留重复单词的位置。Mac 0.7.5 及未区分�
 
 个人令牌用 Windows DPAPI 加密，存放在 `%LOCALAPPDATA%\LineLens\maimemo.dat`，不写入备份。过期后需重新连接；本地功能继续可用。断开会清除本机令牌与同步标记，不删除收藏。
 
+**源码版恢复**：Windows 无法读取凭据时，点单词本底部「立即同步」重新读取并补同步。授权失效后暂停自动请求，点「更新令牌」验证同一账号的新令牌，保留自动同步偏好和已确认记录。更换账号请先断开。右侧「墨墨背单词」仍可进入设置。
+
 ## 就绪条与系统托盘
 
 **Alt+1** 精读、**Alt+2** 开始或停止跟看。这两个默认键任一被占用时，整组尝试 **Ctrl+1**、**Ctrl+2**。源码版另有 **Alt+3** 遮中文，冲突时单独尝试 **Ctrl+3**，不改变原有双键。以主页和就绪条实际显示为准。无法注册时点「不可用 · 改键」，也可手动选窗。已有自定义键继续沿用。在「设置 → 视频快捷键」选修饰键和字母或数字，点「应用」立即保存；改键冲突时保留旧键。
@@ -66,7 +70,7 @@ Windows 的 JSON 备份会保留重复单词的位置。Mac 0.7.5 及未区分�
 
 ## AI 学习提取与学习小结
 
-**未保存过选择时，AI 提取默认开启。** 选窗菜单和跟看页头共用一个偏好，手动开关后，下一轮、重启、快捷键和就绪条都会沿用。只想本地识别时，在选窗菜单中取消勾选，再选择视频窗口。
+**未保存过选择时，AI 提取偏好默认开启。** 源码版在授权前禁用选窗菜单的提取开关。跟看页头在没有模型或候选时不可用；有未授权的接收方时点击只显示授权提示，明确允许后才从当前句开始提取。两处共用一个偏好，手动开关后，下一轮、重启、快捷键和就绪条都会沿用。只想本地识别时，在选窗菜单中取消勾选，再选择视频窗口。
 
 主动开始跟看时模型已就绪（含发送文字授权），才会按偏好把本轮的当前句、新句和修正交给所选服务。中途开启从当前句开始，不补发历史。关闭开关立即停止提取，本地跟看继续。没有模型时本轮只做本地识别。后台发现模型或保存设置不会中途开始或恢复提取，需要手动开启或重新开始跟看。
 
@@ -92,9 +96,11 @@ Windows 的 JSON 备份会保留重复单词的位置。Mac 0.7.5 及未区分�
 
 **GitHub 0.7.1 安装包和 ZIP** 不含上述授权开关。只想本地跟看时，请在选窗前关闭「AI 提取」。0.8.0 新增的共享模型预设也不在这两个包或已送审的 1.7.2.0 中。
 
-**此次源码改动，不在上述分发包中**：首次勾选后点「验证并保存」，只用固定例句 `I like lukewarm coffee.` 检查译文、对应原句的重点和讲解。点「测试精读」只测试不保存，通过后同一草稿直接保存。未授权时可保存配置但不发例句，下次首次启用仍须验证。已有配置可直接保存，后台发现和保存都不会发送你的台词。测试、精读、补问、切换、查词、学习提取及重试可能按服务商规则计费。取消操作不能撤回已经发出的请求。
+**源码版原地授权**：不用提前进入设置。已选择模型或未配置且只发现一个本机服务时，在精读浮窗或主页核对模型、地址及发送范围，点「允许并继续」记住授权，直接精读已取到的原句或继续刚才的查词。不重新截图，不另发验证句。点「暂不允许」或 Esc 不发送。设置中当前连接置顶，可直接「允许发送文字」或「撤回授权」，不提交台词。精读和设置授权都不会中途开启跟看提取；在跟看中点「AI 提取」并明确「允许并开启提取」，才从确认时的当前句开始。
 
-**Magpie**：没有保存配置时，启动仅匿名请求 `http://127.0.0.1:3425/v1/models`，不使用代理、其他工具的凭据或重定向。优先选 `copilot/gpt-4.1`，若未列出则从返回列表中排除常见非文本模型，优先其他 `copilot/gpt-` 模型。自动选择只在本次运行有效，不覆盖已保存的选择。离线时仍可识别。需要鉴权时，在「模型设置」选择 Magpie、输入 API Key 并刷新；也可以手填模型。Magpie 只允许回环地址，默认使用流式 Responses，兼容 JSON 回答，也可选 Chat Completions。
+**连接编辑器**：勾选后点「验证并保存」，只用固定例句 `I like lukewarm coffee.` 检查译文、对应原句的重点和讲解。点「测试精读」只测试不保存，通过后同一草稿直接保存。未授权时可保存配置但不发例句。测试、精读、补问、切换、查词、学习提取及重试可能按服务商规则计费。取消操作不能撤回已经发出的请求。
+
+**Magpie**：0.8.5 未保存配置时，启动仅匿名请求 `http://127.0.0.1:3425/v1/models`。优先推荐 `copilot/gpt-4.1`，若未列出则从返回列表中排除常见非文本模型，优先其他 `copilot/gpt-` 模型。离线时仍可识别。Magpie 只允许回环地址，默认使用流式 Responses，兼容 JSON 回答，也可选 Chat Completions。
 
 [共享预设](../shared/models.json)（Beta）：OpenAI 用 Responses；DeepSeek、通义千问（百炼北京）、Kimi（国内）、小米 MiMo、Ollama 和 LM Studio 用 Chat Completions。Magpie 和自定义服务可切换协议；填基础地址（例如 `http://127.0.0.1:8080/v1`），不要附带 `/responses` 或 `/chat/completions`。仅本机地址允许 HTTP；远程地址须用 HTTPS。兼容服务若不需要鉴权，密钥可留空。手动刷新列表使用当前地址和输入的密钥，不发送台词。服务没有列表接口时直接手填模型 ID。请求不跟随重定向。
 
@@ -102,7 +108,11 @@ Windows 的 JSON 备份会保留重复单词的位置。Mac 0.7.5 及未区分�
 
 **DeepSeek（0.8.5 起）**：官方预设的 `deepseek-flash`、`deepseek-v4-pro` 和两个 Flash 旧名在精读、切换重点、查词和首项补问时关闭默认思考，继续流式接收正文。跟看后台提取、自定义网关和明确的推理模型不变。诊断中「首段推理」不是译文；判断等待时间请看「首段正文」和「首译」。
 
-一次只保存一组配置，含密钥的配置由 Windows DPAPI 按当前用户加密，写入 `%LOCALAPPDATA%\LineLens\model.dat`，在「模型设置」中可清除。清除后本次运行仅本地识别，下次启动会重新发现 Magpie。更换服务或编辑地址会清空密钥输入框。模型就绪后，主动精读或查词会把原句、选词、提示和模型 ID 发给所选服务；从跟看点读或在同一跟看窗口按精读热键时还会附带前文。不会发送窗口标题、时间或截图。若想先确认 OCR 文字，请先用「识别字幕」。
+**源码版（0.8.5 之后）**：「模型与连接」可分别保存预设和多个不同基础地址的自定义接口。点行切换，当前项的图标带勾。点右侧调节图标可测试、撤回或移除该连接；要保留原地址，请用「添加服务」。更换服务或编辑地址会清空密钥输入框。编辑器首次验证后，空主页复用验证例句，已有输入不会被替换或自动提交。切换会取消旧精读、清空待提取队列和前文快照；需要时手动重新开启提取。移除当前连接不会改用另一项。
+
+**本机自动发现**：首次欢迎和跳过连接后的启动不探测，点「连接 AI 模型」直接打开服务列表。已有配置启动和打开列表时，只匿名并行查询 Magpie、Ollama、LM Studio 的 `127.0.0.1` 预设端口 3425、11434、1234 的 `/v1/models`，每项限时 2 秒，不使用代理、重定向、密钥、台词或磁盘缓存。停在列表时每轮结束 5 秒后重检，也可点刷新。能匿名列出文本模型的服务直接出现，点行核对模型、授权并验证，无需手动添加。检测不会切换当前服务、代你授权或发起推理。服务需要认证时用「添加服务」输入密钥；已出现在列表的可展开「高级设置」。云端及自定义地址只在主动操作时访问。可通过「创建密钥」进入服务商网站，Kimi 使用 `api.moonshot.cn`。
+
+配置和密钥由 Windows DPAPI 按当前用户加密，写入 `%LOCALAPPDATA%\LineLens\model.dat`。0.8.5 仍只保存一组；新版读取旧配置时不改写，首次保存或切换时整体替换，旧版不能读取新格式。模型就绪后，主动精读或查词会把原句、选词、提示和模型 ID 发给所选服务；从跟看点读或在同一跟看窗口按精读热键时还会附带前文。不会发送窗口标题、时间或截图。若想先确认 OCR 文字，请先用「识别字幕」。
 
 ## 工作范围
 
@@ -157,6 +167,7 @@ dotnet build .\windows\Checks -c Release
 dotnet run --project .\windows\Checks -c Release --no-build
 dotnet run --project .\windows\Checks -c Release --no-build -- --models
 dotnet run --project .\windows\Checks -c Release --no-build -- --models-ui
+dotnet run --project .\windows\Checks -c Release --no-build -- --tour-ui
 dotnet run --project .\windows\Checks -c Release --no-build -- --ocr
 dotnet run --project .\windows\Checks -c Release --no-build -- --live
 dotnet run --project .\windows\Checks -c Release --no-build -- --video
@@ -188,9 +199,11 @@ dotnet run --project .\windows\Checks -c Release --no-build -- --browser edge
 
 `--cards` sends nine synthetic requests per loopback protocol (Chat and streaming Responses) for the basic workflow, then checks bounded repair, cancellation and complete first answers separately. `StudyCard` parses complete lines; `StudyTopic` keeps original spans even when displaying a reusable label. `StudySession` holds one sentence snapshot, independent of live `LearningSession` extraction.
 
+`--tour-ui` checks the embedded lesson, interrupted and reduced-motion playback, all words, isolated bookmarks, local-only restart and the notebook footer with locked DPAPI storage and a mock 401. Pass an existing empty directory to save WPF client renders (including simulated 150% DPI).
+
 `--notebook` uses temporary Windows SQLite databases and a v1 interchange fixture. `--notebook-ui` checks streamed stars, local editing, Markdown and cached card layout. `--maimemo` injects an HTTP handler; no account, real token or plan is used. `--watch-ui` injects a shortcut registrar and an owned video window to check conflicts, restart, standby, follow and Escape without global registration. Both UI modes accept an empty screenshot directory. `--home-ready` times a fresh test process through its first sample action after rendering, without model discovery or global shortcuts.
 
-**模型接口离线验收**：`python .\scripts\model_catalog.py` 只检查随包目录。`--models` 使用回环 HTTP 服务，含一次完整 53 秒等待，检查双协议、取消、重试次数和 Kimi 调度。`--models-ui [已有空目录]` 使用临时 DPAPI 配置和模拟 HTTP，不注册热键；提供目录时在最小主窗按 96、120、144 DPI 渲染首次设置。详见[多模型验收表](../design/FEATURE_PARITY.md#多模型-api)。
+**模型接口离线验收**：`python .\scripts\model_catalog.py` 只检查随包目录。`--models` 使用回环 HTTP 服务，含一次完整 53 秒等待，检查双协议、取消、重试次数和 Kimi 调度。`--models-ui [已有空目录]` 使用临时 DPAPI 配置和模拟 HTTP，不注册热键；覆盖迁移写入失败、三路本机探测、同名自定义模型在途切换、首验复用及九类三入口。提供目录时按 96、120、144 DPI 渲染首次设置，并保存连接列表、编辑器和首验卡。「--magpie」也支持 `LINELENS_WPF_CAPTURE=1` 的自制样例离屏识别。详见[多模型验收表](../design/FEATURE_PARITY.md#多模型-api)。
 
 用同一组[15 句固定输入](Checks/StudyEvaluation.cs)与人工编写的分段回答做回环测量，记录放在仓库外：
 

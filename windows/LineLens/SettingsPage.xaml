@@ -83,72 +83,166 @@
         <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
             <StackPanel Margin="20,12,20,16">
                 <StackPanel x:Name="Configuration">
-                    <DockPanel>
-                        <Button DockPanel.Dock="Right" Content="清除配置" Click="Forget" Background="Transparent" Foreground="{DynamicResource Secondary}"/>
-                        <TextBlock x:Name="SectionTitle" Style="{StaticResource Heading}" FontSize="19" Text="模型与连接"/>
+                    <DockPanel Margin="0,4,0,8">
+                        <Button x:Name="AddService" DockPanel.Dock="Right" Content="＋ 添加服务" Click="AddConnection"
+                                Padding="6,5,0,5" Background="Transparent" Foreground="{DynamicResource Accent}"/>
+                        <Button x:Name="BackToList" DockPanel.Dock="Right" Content="返回列表" Click="ReturnToConnections"
+                                Background="Transparent" Foreground="{DynamicResource Accent}"/>
+                        <Button x:Name="Detect" DockPanel.Dock="Right" Click="RefreshConnections" Padding="8,5"
+                                ToolTip="重新检测本机服务" AutomationProperties.Name="重新检测本机服务" Background="Transparent">
+                            <Path Data="M12,5 A6,6 0 1 0 14,10 M9,5 H13 V1" Stroke="{DynamicResource Ink}"
+                                  StrokeThickness="1.4" StrokeLineJoin="Round" Width="16" Height="16"/>
+                        </Button>
+                        <TextBlock x:Name="SectionTitle" Style="{StaticResource Heading}" FontSize="17" FontWeight="Bold" Text="模型与连接"/>
                     </DockPanel>
-                    <DockPanel Margin="0,8,0,0">
-                        <TextBlock Style="{StaticResource Field}" Text="服务"/>
-                        <ComboBox x:Name="Service" AutomationProperties.Name="服务商">
-                            <ComboBoxItem Content="OpenAI · Beta"/>
-                            <ComboBoxItem Content="DeepSeek · Beta"/>
-                            <ComboBoxItem Content="自定义 · OpenAI 兼容服务"/>
-                            <ComboBoxItem Content="Magpie · 本机服务"/>
-                        </ComboBox>
-                    </DockPanel>
-                    <DockPanel Margin="0,8,0,0">
-                        <TextBlock Style="{StaticResource Field}" Text="基础地址"/>
-                        <TextBox x:Name="Address" AutomationProperties.Name="API 基础地址" ToolTip="API 基础地址，不含请求路径"/>
-                    </DockPanel>
-                    <DockPanel Margin="0,8,0,0">
-                        <TextBlock Style="{StaticResource Field}" Text="接口协议"/>
-                        <ComboBox x:Name="Protocol" AutomationProperties.Name="协议">
-                            <ComboBoxItem Content="Chat Completions"/>
-                            <ComboBoxItem Content="Responses"/>
-                        </ComboBox>
-                    </DockPanel>
-                    <DockPanel Margin="0,8,0,0">
-                        <TextBlock Style="{StaticResource Field}" Text="API Key"/>
-                        <PasswordBox x:Name="Secret" AutomationProperties.Name="API Key" ToolTip="本机服务和自定义兼容服务可留空"/>
-                    </DockPanel>
-                    <TextBlock Style="{StaticResource Note}" Margin="0,4,0,0"
-                               Text="密钥由 Windows 当前用户加密保护。本机和自定义服务可留空。"/>
-                    <DockPanel Margin="0,8,0,0">
-                        <TextBlock Style="{StaticResource Field}" Text="模型 ID"/>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <ComboBox x:Name="Model" IsEditable="True" IsTextSearchEnabled="False" AutomationProperties.Name="模型 ID" ToolTip="选择或手填模型 ID"/>
-                            <Button x:Name="Refresh" Grid.Column="1" Content="刷新列表" Click="RefreshModels" Margin="8,0,0,0"/>
-                        </Grid>
-                    </DockPanel>
-                    <TextBlock Style="{StaticResource Note}" Margin="0,4,0,0" Text="可选择或手填模型。刷新列表会向所选服务发送已填密钥，不发送台词。"/>
-                    <WrapPanel>
-                        <CheckBox x:Name="Streaming" Content="流式输出" IsChecked="True" Margin="0,6,16,0"
-                                  ToolTip="兼容服务不接受流式请求时，可关闭后再试。"/>
-                        <CheckBox x:Name="FastStudy" Content="快速精读与查词（低推理强度）" IsChecked="True" Margin="0,6,0,0"/>
-                    </WrapPanel>
-                    <Border Background="{DynamicResource LineSurface}" CornerRadius="8" Padding="12,8" Margin="0,6,0,0">
-                        <StackPanel>
-                            <CheckBox x:Name="ShareText" FontWeight="SemiBold" Content="允许向上方服务和所选模型发送文字"/>
-                            <TextBlock Style="{StaticResource Note}">
-                                精读和查词发送原句、选词或重点及最多 8 句前文，用于翻译和讲解。跟看时 AI 提取默认开启，分批发送当前和后续字幕生成学习重点。截图留在本机。<LineBreak/>
-                                <Hyperlink x:Name="Disclosure" Click="ToggleDisclosure"><Run x:Name="DisclosureLabel" Text="发送详情与撤回"/></Hyperlink>&#x2003;
-                                <Hyperlink x:Name="Privacy" NavigateUri="https://whatsfish.github.io/LineLens/privacy/" RequestNavigate="OpenLink">隐私政策</Hyperlink>
+                    <StackPanel x:Name="ConnectionList">
+                        <TextBlock x:Name="ListError" Style="{StaticResource Status}" Foreground="{DynamicResource Warning}"/>
+                        <ItemsControl x:Name="Rows">
+                            <ItemsControl.Template>
+                                <ControlTemplate TargetType="ItemsControl">
+                                    <Border CornerRadius="14" Background="{DynamicResource ConnectionSurface}">
+                                        <ItemsPresenter/>
+                                    </Border>
+                                </ControlTemplate>
+                            </ItemsControl.Template>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <Border Margin="55,0,0,0" Height="1" VerticalAlignment="Top" Background="{DynamicResource Divider}"
+                                                Visibility="{Binding Divider}" Opacity=".55"/>
+                                        <Border CornerRadius="14">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Active}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource ConnectionSelected}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Bottom" Margin="14,0,14,10" Visibility="{Binding Explain}"
+                                                           Style="{StaticResource Note}" Text="{Binding Disclosure}"/>
+                                                <Button DockPanel.Dock="Right" Click="EditConnection" Background="Transparent"
+                                                        ToolTip="{Binding EditLabel}" AutomationProperties.Name="{Binding EditLabel}" Padding="12,8">
+                                                    <Path Data="M1,3 H5 M9,3 H17 M1,9 H10 M14,9 H17 M1,15 H5 M9,15 H17
+                                                                M5,3 A2,2 0 1 1 9,3 A2,2 0 1 1 5,3 M10,9 A2,2 0 1 1 14,9 A2,2 0 1 1 10,9
+                                                                M5,15 A2,2 0 1 1 9,15 A2,2 0 1 1 5,15"
+                                                          Width="18" Height="18" Stroke="{DynamicResource Secondary}" StrokeThickness="1.2"/>
+                                                </Button>
+                                                <Button DockPanel.Dock="Right" Click="ChangeTextAccess" Visibility="{Binding Selected}"
+                                                        Content="{Binding Action}" VerticalAlignment="Center" Padding="9,5" Margin="6,0,0,0"
+                                                        FontSize="13" AutomationProperties.AutomationId="TextPermission"
+                                                        Background="{DynamicResource Paper}" Foreground="{DynamicResource Accent}"
+                                                        ToolTip="{Binding PermissionHint}"/>
+                                                <Button Click="SelectConnection" HorizontalContentAlignment="Stretch" Background="Transparent"
+                                                        AutomationProperties.Name="{Binding Label}" ToolTip="{Binding Label}" Padding="12,8,0,8">
+                                                    <DockPanel>
+                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Status}" VerticalAlignment="Center"
+                                                                   Foreground="{DynamicResource Secondary}" FontSize="12" Margin="8,0,0,0"/>
+                                                        <Grid Width="34" Height="34" Margin="0,0,10,0">
+                                                            <Border Background="White" CornerRadius="8" Padding="5">
+                                                                <Image Source="{Binding Icon}"/>
+                                                            </Border>
+                                                            <Border Visibility="{Binding Selected}" Width="17" Height="17" CornerRadius="9"
+                                                                    Margin="0,0,-3,-3" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                                                    Background="#00B9C6" BorderThickness="1.4" BorderBrush="{DynamicResource Paper}">
+                                                                <Path Data="M0,4 L3,7 L8,0" Stroke="White" StrokeThickness="1.8"
+                                                                      HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                            </Border>
+                                                        </Grid>
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Text="{Binding Profile.Model}" FontSize="13" Margin="0,2,0,0" Foreground="{DynamicResource Secondary}" TextTrimming="CharacterEllipsis"/>
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                </Button>
+                                            </DockPanel>
+                                        </Border>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock x:Name="EmptyList" Style="{StaticResource Note}" Text="未检测到本机模型，可启动服务或添加连接。"/>
+                    </StackPanel>
+                    <StackPanel x:Name="Editor">
+                        <DockPanel Margin="0,8,0,0">
+                            <TextBlock Style="{StaticResource Field}" Text="服务"/>
+                            <Border DockPanel.Dock="Left" Width="28" Height="28" CornerRadius="6" Padding="4" Background="White" Margin="0,0,8,0">
+                                <Image x:Name="ServiceIcon"/>
+                            </Border>
+                            <ComboBox x:Name="Service" AutomationProperties.Name="服务商">
+                                <ComboBoxItem Content="OpenAI · Beta"/>
+                                <ComboBoxItem Content="DeepSeek · Beta"/>
+                                <ComboBoxItem Content="自定义 · OpenAI 兼容服务"/>
+                                <ComboBoxItem Content="Magpie · 本机服务"/>
+                            </ComboBox>
+                        </DockPanel>
+                        <TextBlock x:Name="ProviderHint" Style="{StaticResource Status}" FontSize="12" Foreground="{DynamicResource Secondary}"/>
+                        <StackPanel x:Name="KeyPanel">
+                            <DockPanel Margin="0,8,0,0">
+                                <TextBlock Style="{StaticResource Field}" Text="API Key"/>
+                                <PasswordBox x:Name="Secret" AutomationProperties.Name="API Key" ToolTip="本机服务和自定义兼容服务可留空"/>
+                            </DockPanel>
+                            <TextBlock Style="{StaticResource Note}" Margin="0,4,0,0">
+                                密钥由 Windows 当前用户加密保护。本机和自定义服务可留空。
+                                <Hyperlink x:Name="Dashboard" RequestNavigate="OpenLink"><Run x:Name="KeyLink"/></Hyperlink>
                             </TextBlock>
-                            <TextBlock x:Name="Details" Style="{StaticResource Note}" Margin="0,6,0,0" Visibility="Collapsed"
-                                       Text="原句来自输入或识别。本机服务和网关也可能转发文字，请避开敏感信息。可在选窗或跟看时关闭 AI 提取。停止跟看仍会处理队列，要取消待发字幕请先关闭提取。取消勾选并保存可撤回授权，已发内容无法收回。"/>
                         </StackPanel>
-                    </Border>
-                    <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0" Text="测试和首次验证只发送固定例句 I like lukewarm coffee.，可能消耗服务商额度。"/>
-                    <TextBlock x:Name="Error" Foreground="{DynamicResource Warning}" Style="{StaticResource Status}"/>
-                    <DockPanel Margin="0,10,0,0">
-                        <Button x:Name="Test" Content="测试精读" Click="TestConnection"/>
-                        <Button x:Name="Enable" HorizontalAlignment="Right" Click="Save" IsDefault="True"
-                                Background="{DynamicResource Accent}" Foreground="{DynamicResource Paper}"/>
-                    </DockPanel>
+                        <Expander x:Name="Advanced" Header="高级设置" Margin="0,4,0,0">
+                            <StackPanel>
+                                <DockPanel Margin="0,8,0,0">
+                                    <TextBlock Style="{StaticResource Field}" Text="基础地址"/>
+                                    <TextBox x:Name="Address" AutomationProperties.Name="API 基础地址" ToolTip="API 基础地址，不含请求路径"/>
+                                </DockPanel>
+                                <DockPanel Margin="0,8,0,0">
+                                    <TextBlock Style="{StaticResource Field}" Text="接口协议"/>
+                                    <ComboBox x:Name="Protocol" AutomationProperties.Name="协议">
+                                        <ComboBoxItem Content="Chat Completions"/>
+                                        <ComboBoxItem Content="Responses"/>
+                                    </ComboBox>
+                                </DockPanel>
+                                <CheckBox x:Name="Streaming" Content="流式输出" IsChecked="True" Margin="0,6,16,0"
+                                          ToolTip="兼容服务不接受流式请求时，可关闭后再试。"/>
+                            </StackPanel>
+                        </Expander>
+                        <DockPanel Margin="0,8,0,0">
+                            <TextBlock Style="{StaticResource Field}" Text="模型 ID"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ComboBox x:Name="Model" IsEditable="True" IsTextSearchEnabled="False" AutomationProperties.Name="模型 ID" ToolTip="选择或手填模型 ID"/>
+                                <Button x:Name="Refresh" Grid.Column="1" Content="刷新列表" Click="RefreshModels" Margin="8,0,0,0"/>
+                            </Grid>
+                        </DockPanel>
+                        <TextBlock Style="{StaticResource Note}" Margin="0,4,0,0" Visibility="{Binding Visibility, ElementName=KeyPanel}"
+                                   Text="可选择或手填模型。刷新列表会向所选服务发送已填密钥，不发送台词。"/>
+                        <WrapPanel>
+                            <CheckBox x:Name="FastStudy" Content="快速精读与查词（低推理强度）" IsChecked="True" Margin="0,6,0,0"/>
+                        </WrapPanel>
+                        <Border Background="{DynamicResource LineSurface}" CornerRadius="8" Padding="12,8" Margin="0,6,0,0">
+                            <StackPanel>
+                                <CheckBox x:Name="ShareText" FontWeight="SemiBold" Content="允许向上方服务和所选模型发送文字"/>
+                                <TextBlock Style="{StaticResource Note}">
+                                    精读和查词发送原句、选词或重点及最多 8 句前文，用于翻译和讲解。跟看时 AI 提取默认开启，分批发送当前和后续字幕生成学习重点。截图留在本机。<LineBreak/>
+                                    <Hyperlink x:Name="Disclosure" Click="ToggleDisclosure"><Run x:Name="DisclosureLabel" Text="发送详情与撤回"/></Hyperlink>&#x2003;
+                                    <Hyperlink x:Name="Privacy" NavigateUri="https://whatsfish.github.io/LineLens/privacy/" RequestNavigate="OpenLink">隐私政策</Hyperlink>
+                                </TextBlock>
+                                <TextBlock x:Name="Details" Style="{StaticResource Note}" Margin="0,6,0,0" Visibility="Collapsed"
+                                           Text="原句来自输入或识别。本机服务和网关也可能转发文字，请避开敏感信息。可在选窗或跟看时关闭 AI 提取。停止跟看仍会处理队列，要取消待发字幕请先关闭提取。取消勾选并保存可撤回授权，已发内容无法收回。"/>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0" Text="测试和首次验证只发送固定例句 I like lukewarm coffee.，可能消耗服务商额度。"/>
+                        <TextBlock x:Name="Error" Foreground="{DynamicResource Warning}" Style="{StaticResource Status}"/>
+                        <DockPanel Margin="0,10,0,0">
+                            <Button x:Name="Remove" Content="移除" Click="Forget" Foreground="{DynamicResource Warning}" Background="Transparent"/>
+                            <Button x:Name="Test" Content="测试精读" Click="TestConnection"/>
+                            <Button x:Name="Enable" HorizontalAlignment="Right" Click="Save" IsDefault="True"
+                                    Background="{DynamicResource Accent}" Foreground="{DynamicResource Paper}"/>
+                        </DockPanel>
+                    </StackPanel>
                     <Border Style="{StaticResource SectionRule}"/>
                     <DockPanel>
                         <Button x:Name="Memo" DockPanel.Dock="Right" Content="管理同步" Click="ShowMemo"/>

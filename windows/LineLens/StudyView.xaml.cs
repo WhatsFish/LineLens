@@ -108,8 +108,10 @@ public partial class StudyView : UserControl
     }
 
     internal void Display(StudySession? session, string line, string selectedPage)
+        => DisplayCard(session?.Card, line, selectedPage, session?.Selection, session?.Parent);
+
+    internal void DisplayCard(StudyCard? next, string line, string selectedPage, WordLookup.Target? selection, StudyCard? parentCard)
     {
-        var next = session?.Card;
         bool reset = card?.Selected?.Expression != next?.Selected?.Expression || page != selectedPage;
         card = next;
         page = selectedPage;
@@ -137,10 +139,10 @@ public partial class StudyView : UserControl
         foreach (Button button in Choices.Children)
             SelectStyle(button, ((StudyTopic)button.Tag).Expression == card?.Selected?.Expression);
         var current = card?.Selected;
-        if (Dark) SourceLine.Display(line, session?.Selection);
-        var parent = session?.Parent?.Selected;
+        if (Dark) SourceLine.Display(line, selection);
+        var parent = parentCard?.Selected;
         ParentRow.Visibility = parent?.Kind is "短语" or "搭配" or "句式" ? Visibility.Visible : Visibility.Collapsed;
-        ParentHeading.Display(parent == null ? "" : line, session?.Selection, parent);
+        ParentHeading.Display(parent == null ? "" : line, selection, parent);
         ParentVoice.Display(parent?.Kind is "短语" or "搭配" ? parent.Label : "");
         PhraseVoice.Display(current?.Kind is "短语" or "搭配" ? current.Label : "");
         WordVoices.Display(current?.Kind == "词汇" ? current.Label : "", word: true);

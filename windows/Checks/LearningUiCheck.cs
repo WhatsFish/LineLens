@@ -317,14 +317,13 @@ internal static class LearningUiCheck
             Click(panel.LiveCard);
             Require(selected == session.History.Current, "Live caption is not directly readable");
             await Task.Delay(350);
-            await Inspect(panel, directory, "Local", panel.Stop, panel.OptIn, panel.LiveCard, panel.Expand);
-            Require(!learning.Used && panel.OptIn.IsChecked == false && !panel.CopyFeedback.IsVisible &&
+            await Inspect(panel, directory, "Local", panel.Stop, panel.LiveCard, panel.Expand);
+            Require(!learning.Used && panel.OptIn.IsVisible && panel.OptIn.IsChecked == false && !panel.CopyFeedback.IsVisible &&
                 panel.LearningHint.Text.Contains("未连接模型") && mock.Batches.IsEmpty, "Missing model must keep capture local");
             double openHeight = panel.Height;
             Click(panel.Expand);
             Require(panel.Height < openHeight && !panel.HistoryList.IsVisible, "History did not collapse");
-            Toggle(panel.OptIn);
-            Require(!learning.Enabled && panel.OptIn.IsChecked == false && panel.LearningHint.Text.Contains("设置模型") &&
+            Require(!panel.OptIn.IsEnabled && !learning.Enabled && panel.OptIn.IsChecked == false && panel.LearningHint.Text.Contains("未连接模型") &&
                 mock.Batches.IsEmpty, "Missing model left switch on or sent a caption");
             configured = model;
             panel.RefreshLearning();
@@ -477,6 +476,7 @@ internal static class LearningUiCheck
         learning.Observe(new Caption("Queued only.", DateTimeOffset.Now));
         Click(window.Settings);
         var page = window.Preferences!;
+        if (page.Rows.Items.Count > 0) Click(ConnectionButton(page, 0, true));
         page.Service.SelectedIndex = (int)Provider.Custom;
         page.Address.Text = mock.Address;
         page.Model.Text = "local-mock";

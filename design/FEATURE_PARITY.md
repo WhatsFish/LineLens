@@ -8,12 +8,12 @@
 
 | 能力 | 两端共同验收 | 当前差异或证据入口 |
 |---|---|---|
-| 首次启动与离线体验 | 无密钥时体验 [固定例句](scene.json)，点 call、返回短语、试听和分别收藏。退出示例后单词本干净。仅本地跟看时禁止发送字幕 | Mac 0.8.6 可用，运行 bash scripts/tool.sh screenshots 查看 welcome、offline、offline-word、services、connect 和 connect-local。Windows 待对齐，保留发送文字授权 |
-| 已保存的模型连接 | Kimi 和 Magpie 分行显示当前模型与目录检测状态。点行切换，编辑另开，添加不同地址的自定义接口后仍可切回。切换时停止旧服务的提取 | Mac 0.8.6 可运行截图检查 connections-dark、connections-narrow、connection-editor。Windows 待对齐，切换服务须保留其文字授权规则 |
+| 首次启动与离线体验 | 无密钥时体验 [固定例句](scene.json)，点 call、返回短语、试听和分别收藏。退出示例后单词本干净。跳过模型连接后不发送字幕 | Mac 0.8.6 对照 welcome、offline、offline-word、services、connect 和 connect-local。Windows [新版引导](https://github.com/WhatsFish/LineLens/pull/46#issuecomment-8244613276) 只突出体验和连接；「暂不连接，直接跟看字幕」说明不调用 AI，重启有效。已有模型重入时隐藏跳过链接，配置文件不变。[示例](https://github.com/WhatsFish/LineLens/pull/46#issuecomment-8233711096) · `--tour-ui` 隔离桌面验证深浅窄窗、所有词位、减少动画、零模型请求、真实收藏及待同步词形零增量。`--models-ui` 首验复用，`--controls-ui` 检查授权，`--notebook-ui` 英语美音内存合成。独立版、商店未发布，真实缩放与扬声器待测 |
+| 已保存的模型连接 | Kimi 和 Magpie 分行显示当前模型。点行切换，编辑另开，添加不同地址的自定义接口后仍可切回。切换时停止旧服务的提取 | Mac 0.8.6 对照 connections-dark、connections-narrow、connection-editor。Windows 按用户反馈仅保留选中勾，不再显示目录绿点和图例；匿名本机服务自动入列。`--models-ui` 验证四项同存、独立授权、首验复用，详见[本批证据](#windows-多连接复测)。独立版和商店未发布 |
 | 多模型 API | 配置后完成精读、查词、跟看；取消和恢复行为可验证 | [Windows PR #33](https://github.com/WhatsFish/LineLens/pull/33) 随 [0.8.0](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.8.0) 发布；[分项检查](#多模型-api)九类服务模拟通过，真实服务待测。DeepSeek 首译优化已在两端源码对齐 |
 | 中文字幕遮罩（实验） | 单独按 ⌥3 / Alt+3 开关，检查与同窗跟看共用、停止跟看后继续遮挡、再次按键清除。在跟看中点「遮中文」，检查中英上下两种排列、长短句、纯英文、手动框选、窗口移动、停止后清除 | macOS 0.8.6 自动追踪，最后确认后保留至多 300 ms，窗口移动或仅有英文时清除。用 bash scripts/tool.sh mask 检查生成帧和测试窗口。Windows 源码用 `--mask`，独立安装版与 Store 未发布；[实测和待测](#windows-遮中文) |
 | 网页双语与取句失败 | 对照深底白字、红底黄字、长句拆段、双语合框和去字幕的网页。检查标题、播放量误收及失败后恢复 | Mac 0.8.6 [空状态](macos/0.8.6/reading-empty.png) · [双语样例](macos/0.8.6/web-before.png)。Windows 内置与系统 OCR 分别复核 |
-| 同步失败恢复 | 从单词本直接重试读取凭据，失效时更新令牌，断开后清状态 | Mac 0.8.6 [重试](macos/0.8.6/notebook-retry.png)。Windows 墨墨窗口已有立即同步，单词本入口待核对 |
+| 同步失败恢复 | 从单词本直接重试读取凭据，失效时更新令牌，断开后清状态 | Mac 0.8.6 [重试](macos/0.8.6/notebook-retry.png)。Windows [PR #46 前后图](https://github.com/WhatsFish/LineLens/pull/46#issuecomment-8233711096) · `--tour-ui` 锁定凭据零请求，解锁连点两次仅一次查询，模拟 401 换令牌补交一次；`--maimemo` 复核重启、部分写入和断开。真实账号待测，独立版、商店未发布 |
 | 字幕识别与上下文 | 同一段 A+B → B+C 只记一次 B，历史点读只发送当时前文 | [跨端样例](../PROJECT_MEMORY.md#反复出现的问题)，分别记录 OCR 后端和测试输入 |
 | 学习与收藏 | 原句保留 looked up to、wonders，收藏为 look up to、wonder；重复点击与查词返回可复用 | [Windows 源码 PR #34](https://github.com/WhatsFish/LineLens/pull/34)：`--notebook-ui` 停止后在[小结](https://github.com/user-attachments/assets/0301f3b3-4dfc-44a2-a75e-1e65e2852eaa)收藏两项，核对原句和词形，无额外请求；`--cards` 验证词位缓存。待 Mac 同例复核 |
 | 同句同词的独立收藏 | It was cold, and she got cold feet. [流式中收藏第一个 cold](https://github.com/user-attachments/assets/64b7af2f-b0c2-4c54-8ec9-87a845c82b78)，点[第二个 cold](https://github.com/user-attachments/assets/225bd734-eaf9-4295-8381-eb2a4059471a)，两个星标和补全互不影响 | [Windows 源码 db20285](https://github.com/WhatsFish/LineLens/tree/db202851f10b375d46afebf7e5e8cbcbe374ae6e/windows) 的 `--notebook-ui`、`--notebook`：重开 SQLite 和 v1 合并均保留[两个义项](https://github.com/user-attachments/assets/ccd71e23-9803-42e7-a4e1-b2122c9e38f9)，同步仍为一个词。旧条目对应首个词位；Mac 0.8.0 Build 50 已按词位区分收藏，离线检查覆盖重开、重复导入、独立删除和墨墨去重，双机互导待验 |
@@ -45,7 +45,7 @@ Windows 11 26200 / Ryzen 7 7800X3D，`d5cece7` → `70814c6`，内置 PP-OCRv6 T
 
 | 检查项 | 预期和复现方法 | Windows 源码验收与待测项 |
 |---|---|---|
-| 配置与迁移 | 按[共享目录](../shared/models.json)选择七预设，另测 Magpie 和自定义。切换地址、重启、加载旧配置 | `--models-ui` 逐项核对列表过滤、手填、路由、Bearer 归属、DPAPI 保存重载与撤回；旧 ID 0–3 不默认授权。`--controls-ui` 切服务或改地址清空密钥，改协议、模型、密钥撤销勾选，撤回清队列。Windows 仍只保存一组配置。 |
+| 配置与迁移 | 按[共享目录](../shared/models.json)选择七预设，另测 Magpie 和自定义。切换地址、重启、加载旧配置 | `--models-ui` 逐项核对列表过滤、手填、路由、Bearer 归属、DPAPI 保存重载与撤回；旧 ID 0–3 不默认授权。`--controls-ui` 切服务或改地址清空密钥，改协议、模型、密钥撤销勾选，撤回清队列。Windows 0.8.5 单配置；后续源码兼容读取，多配置格式不支持降级读取。 |
 | 三个实际入口 | 用 I like lukewarm coffee. 做整句精读、指定查词 lukewarm、跟看提取 | 见下表。`--models-ui` 先明确勾选，首次「验证并保存」只发一次固定例句，不带前文；缺重点、无讲解、未定位或迟到不保存。测试已通过的同一草稿、已有配置直存、仅本地保存不再发请求。查词用独立会话避免缓存命中。 |
 | 流式响应 | 两协议各模拟 SSE 分段和完整 JSON，检查首段、推理隔离与开关 | `--models` 各测请求流式开/关 × 实收 SSE/JSON，每种组合 1 次 POST。首段、完整首行提前可见；推理字段和连续两个前置 `<think>` 块均未进入任何预览或最终正文，覆盖空白、第二个开标签拆包，保留正文中的字面标签。Magpie、自定义可关闭流式。 |
 | 取消与恢复 | 模拟截断、401、余额不足和临时 429；取消不得迟到覆盖 | `--models` 截断、部分输出后失败、401、402、额度及日限额 429 各 1 次。临时 429 持续失败前台共 2 次，后台共 4 次；`Retry-After: 53` 回环实等约 53 秒后第 2 次成功，同账号另一等待者取消后 0 次，另一密钥立即成功。`--learning` 手动精读占位时把 We found 延长为 We found discrepancies.，放行仅发完整句 1 次，取消 0 次；429 等待期间延长并新增 Check the audit.，共 2 次 POST，重试索引 0 对应 audit、1 对应 discrepancies，队列清空。`--controls-ui` 停止后撤回，旧回复未入小结。 |
@@ -80,6 +80,30 @@ Windows 11 26200 / Ryzen 7 7800X3D，`d5cece7` → `70814c6`，内置 PP-OCRv6 T
 
 记录示例格式：平台及版本 / 渠道 / 服务与模型 / 协议 / 目录、模拟或真机实测 / 精读、查词、跟看各自结果 / 失败与恢复 / PR。未测项写明待测。性能对照记录样本数、发出请求到响应头、首段正文和完整响应的耗时。使用固定示例和脱敏结果。
 
+### Windows 多连接复测
+
+**用户反馈修订** · [1a427d6 → 36e62ce，深浅窄窗前后图与匿名服务选择](https://github.com/WhatsFish/LineLens/pull/44#issuecomment-8244673396)。`--models-ui` 在独立桌面渲染真实 WPF 控件（492×610 DIP，96/144 DPI）。[入门联调](https://github.com/WhatsFish/LineLens/pull/46#issuecomment-8244757476)：首次欢迎及跳过后重启不查目录，已有配置启动和打开列表各查三条预设回环路径；测试核对原始 URL 后转到临时 HTTP 服务，模拟认证拒绝 → 开放匿名目录，不点添加或刷新，列表下一轮自动显示三项。点 Magpie 无需输入密钥，返回入门不保存。勾选并验证前生成请求 0，之后固定例句 1 次。重开无重复，停服仅移除临时项；已有云端、非默认地址和自定义连接不自动查询。另测未启动、空列表、超时与手动密钥入口。未运行真实供应商软件或修改用户安装。
+
+**原地授权** · [c509e56 → 197947e，精读浮窗、主页、跟看和设置前后图](https://github.com/WhatsFish/LineLens/pull/44#issuecomment-8245591368)。`--models-ui` 在独立桌面用模拟取句、回环 HTTP 和临时 DPAPI 文件复现未授权 Magpie `copilot/gpt-4.1`。`We decided to call it a day.`：拒绝、Esc、编辑、锁文件写入失败和接收方变化均未发送；允许连点两次仍只取句一次、原请求一次、验证例句零次。另验唯一匿名本机服务首次授权、重读授权、查词 reluctant、历史点读不带后来字幕。设置首行直接授权或撤回都不触发生成。精读授权不启动提取；跟看明确允许后只从确认时当前句开始。96 DPI 离屏渲染，不代表联合安装版、物理热键或真实前台焦点。
+
+**入门与授权** · 首次欢迎及跳过后的重启不探测。进入连接列表仅发现一个匿名候选、未保存返回主页时，精读可核对接收方并授权继续原句；跳过连接时不启用候选。跟看页头有候选才可请求授权，未同意前不提取。
+
+[任务 #42](https://github.com/WhatsFish/LineLens/issues/42) · [Windows PR #44](https://github.com/WhatsFish/LineLens/pull/44) · [同输入前后图、连接列表、编辑和首验卡](https://github.com/WhatsFish/LineLens/pull/44#issuecomment-8233339377)。Windows 11 x64 26200，Ryzen 7 7800X3D，.NET SDK 10.0.405，Release，`394e848` → `1bd491b`。源码使用独立桌面、临时 DPAPI 文件和模拟服务；非安装包或 Store。`--models-ui` 按 492×610、580×750 DIP 在 96/144 DPI 离屏渲染列表，首连另测 120 DPI。未改变系统缩放，未复测 Mac、物理输入、真实账号或服务商耗时。
+
+- `--models-ui`：已授权和未授权旧单配置各锁定目标文件阻止替换，重开旧字节、密钥、协议与授权不变，解锁后再写成功。Kimi、Magpie 加两个同名不同地址的自定义服务共存，勾选 1 项。空主页复用首验，非空输入原样保留。A 正在精读并排队 2 条提取时切 B，旧队列发送 0、迟到结果未覆盖，切回 A 用原密钥再次成功。`--controls-ui` 撤回、重启、跳过 Mac 单发包及商店隔离通过。
+- 上表九类三入口重新通过。`--models` 两协议 SSE/整包、推理隔离、Kimi 串行与预留、取消通过；53 秒限流回环实等 53016 ms。`--learning` 重试与撤销、`--magpie` 例句复用及流式回退、`--cards-ui` 和 `--watch-ui` 设置返回与历史上下文通过。
+
+`--models-ui` 同一 `I like lukewarm coffee.` 回环 SSE，每种模型每版独立进程各 5 次。表内为中位数 / 最近秩 P95（ms，5 次下即最大值），从发送到各事件，首译为 WPF 控件有可见译文，完成为首轮结束，不计绘屏、取帧、OCR 或 Pro 补问。自定义同名模型模拟 300 ms 思考，官方前台关闭思考；首译均早于尾段，不据此推断线上提速。
+
+| 路由与构建 | 响应头 | 首段正文 | 首译 | 完成 |
+|---|---:|---:|---:|---:|
+| Flash 改前 | 0.52/0.56 | 0.62/0.69 | 0.87/1.02 | 1.15/1.44 |
+| Flash 改后 | 0.57/0.63 | 0.69/0.75 | 0.98/1.07 | 1.24/1.32 |
+| V4 Pro 改前 | 0.35/0.38 | 0.38/0.41 | 0.58/0.62 | 0.81/0.86 |
+| V4 Pro 改后 | 0.40/0.72 | 0.43/0.75 | 0.74/0.97 | 1.01/1.28 |
+| 自定义 Flash 改前 | 3.89/4.43 | 314.98/318.08 | 316.97/320.15 | 318.79/321.93 |
+| 自定义 Flash 改后 | 3.89/4.31 | 310.99/316.73 | 312.67/318.75 | 314.40/320.56 |
+
 ## 界面与交互
 
 Windows 列依据[使用指南和测试入口](../windows/README.md)。实现记录与桌面验收分别维护。优先处理看电影时影响用户操作的差异。每行复测后填写版本、PR 或截图、通过项和剩余差异。
@@ -94,7 +118,7 @@ Windows 列依据[使用指南和测试入口](../windows/README.md)。实现记
 | P0 | 跟看、历史、双窗、Esc | `--watch-ui` 当前句与倒序历史分别点读，旧句不带后文。[双窗](https://github.com/user-attachments/assets/46712775-b18c-48ac-94c1-35c6a46ba823)移动避让，Esc 先关菜单再[仅留跟看](https://github.com/user-attachments/assets/95400cae-9dbc-45f7-8a2f-e3fe1902d1fa) | Windows 跟看按句号拆分最后一帧，暂停精读保留完整输入。浅灰、黑底两档已渲染；样例窗口恢复 WPF 激活，真实前台焦点、WGC 与桌面合成待测 |
 | P0 | 原句和短语内直接点词 | `--cards`、`--cards-ui`、`--watch-ui` [标题点 call](https://github.com/user-attachments/assets/20755e96-c480-4292-b3d9-873fc6b1ea66) → [独立星标](https://github.com/user-attachments/assets/5310172f-9e65-4887-909b-bc56148d5a88)，等待中切词、返回原卡和分页通过。复审 `db20285`：3D and D 仅独立 D 可选且序号为 1；Chat 和 Responses 均不提交 3D 内的 D | 原生选文、键盘与过滤菜单保留；检查使用 WPF 字形命中和路由事件，非物理鼠标。Mac Build 50 同步词界，离线检查覆盖 3D and D |
 | P0 | 跟看小结收藏和词形还原 | `--watch-ui` [小结](https://github.com/user-attachments/assets/5be7b277-ab07-4205-a932-3657bd814ac6)与[单词本](https://github.com/user-attachments/assets/f30bc75a-1df4-4abb-abcd-423d688db34a)共用星标；`--notebook-ui` 另验两种词形和编辑重开 | Windows 保留独立单词本窗口，不发送同步请求 |
-| P0 | AI 提取授权和撤回 | `--controls-ui` [设置（同步主线后 db20285）](https://github.com/user-attachments/assets/480ba801-2b32-4e0f-a64b-aba20d045e4e)：切换接收方重置授权，撤回清空停止后的队列，迟到回复与重启均不恢复 | 保留 Windows 独立授权；公开 0.7.1 预览版不含该授权 |
+| P0 | AI 提取授权和撤回 | `--models-ui` [精读原地继续、设置首行撤回、跟看单独开启](https://github.com/WhatsFish/LineLens/pull/44#issuecomment-8245591368)；`--controls-ui` 切换接收方重置授权，撤回清空停止后的队列，迟到回复与重启均不恢复 | 保留 Windows 明确授权，不默认向中转发送文字；新入口仅源码 |
 | P1 | [设置分区与返回精读](macos/0.8.6/settings.png) | Windows 源码 `--models-ui`：492 × 610 主窗 Magpie / English 首连，WPF 96、120、144 DPI；`--controls-ui`：深浅主题、模型入口、改键、Tab、Esc、未保存提示、取消测试与下载、模拟升级；`--cards-ui`：诊断末项及返回保留精读位置 | 对齐 Mac 同窗导航与主题，Windows 已应用的改键等不回滚。0.8.5 仍为模态，新导航未发布；独立桌面验证，未改系统缩放或复测 Mac |
 | P1 | 就绪条展开回主页、关闭、改键 | `--watch-ui` [就绪条](https://github.com/user-attachments/assets/90c5b354-8482-45e5-9da5-b9296d9d9608)：就绪恢复单词本，箭头回精读，× 后按键仍可用；改键与冲突回退通过 | 模拟注册，未占用全局热键；源码版可恢复最小化的设置或展开返回精读 |
 | P1 | [就绪条](macos/0.8.6/standby.png)精读、跟看与遮中文 | Windows `--watch-ui` 检查三项非激活样式、无目标重试与不复用旧窗口。交互桌面以独立 `--source` 播放自制字幕，系统鼠标输入分别点击原两项，对照 Ctrl+Shift+Alt+7/8 | Mac 三项为平面快捷操作。Windows 0.8.5 已发布前两项，四次均取到样例 WGC 字幕，未弹主页；跟看保持视频前台，精读卡获焦。鼠标精读 Esc 一次返回，组合键精读后首次 Esc 未收起，原因待核。第三项仅源码，待实机验证 |

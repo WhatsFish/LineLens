@@ -87,15 +87,22 @@ internal sealed class MaiMemoCheck : HttpMessageHandler
             Require(book.Imported.SetEquals(["audit"]) && api.calls.Count(p => p == Add) == 1, "Check-only wrote remote words");
             api.replies.Enqueue((Query, 401, "{}"));
             await sync.SyncAsync(false);
-            Require(!sync.Connected && !sync.Automatic && !File.Exists(tokenPath), "Expired token retained");
+            Require(!sync.Connected && !sync.Automatic && sync.Expired, "Expired token still usable");
+            using (var restored = new MaiMemoSync(book, temp.FullName, new MaiMemoCheck()))
+            {
+                Require(restored.Expired && !restored.Automatic && !restored.PreferAutomatic, "Lost expiry on restart");
+                await restored.SyncAsync(false);
+                Require(restored.Message.Contains("失效"), "Manual sync reused expired token");
+            }
             await book.SaveAsync(NotebookEntry.Create(new("句式", "What if", "假如"), "What if it rains?"));
             api.replies.Enqueue((Records, 200, Verify));
             await sync.ConnectAsync(api.token, false);
-            Require(sync.Connected && book.Imported.Count == 0, "Reconnect retained old account state");
+            Require(sync.Connected && book.Imported.SetEquals(["audit"]), "Token update lost same-account confirmations");
             int count = api.calls.Count;
             await book.RemoveAsync(book.Entries.Select(e => e.Id).Take(2).ToHashSet());
             await sync.DisconnectAsync();
-            Require(!sync.Connected && api.calls.Count == count && book.Entries.Count == 5 && !File.Exists(tokenPath), "Disconnect or delete mutated remote");
+            Require(!sync.Connected && !sync.Expired && book.Imported.Count == 0 && api.calls.Count == count &&
+                book.Entries.Count == 5 && !File.Exists(tokenPath), "Disconnect or delete mutated remote");
             Console.WriteLine("PASS mock-only MaiMemo: DPAPI, explicit activation, distinct terms, no private payload, partial confirmation, check-only, expiry and reconnect");
         }
         finally { temp.Delete(true); }

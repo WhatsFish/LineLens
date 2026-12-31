@@ -115,11 +115,13 @@ internal static class ControlsCheck
             await Caption("The discovered service has no permission.");
             Require(!main.Follow.Learning.Used && mock.Batches.IsEmpty, "Hotkey treated discovery as authorization");
             LearningUiCheck.Toggle(main.FollowPanel!.OptIn);
+            Require(main.FollowPanel.ExtractionPermission.IsVisible, "Missing inline permission for detected service");
+            Click(main.FollowPanel.ExtractionPermission.Decline);
             Require(!main.Follow.Learning.Enabled && main.FollowPanel.OptIn.IsChecked == false &&
                 main.Follow.Extraction.Enabled && mock.Batches.IsEmpty, "Header bypassed permission");
             await Stop();
             var local = OpenPicker();
-            Require(local.IsChecked && local.Header.ToString()!.Contains("未授权"), "Picker misrepresented permission");
+            Require(!local.IsEnabled && !local.IsChecked && local.Header.ToString()!.Contains("未授权"), "Picker misrepresented permission");
             Pick();
             await Caption("Keep this one on the device.");
             await Stop();
@@ -160,6 +162,8 @@ internal static class ControlsCheck
             await Shot(root, directory, "Settings-light");
             main.ApplyTheme(true);
             await Shot(root, directory, "Settings-dark");
+            Click(ConnectionButton(privacy, 0, true));
+            await main.Dispatcher.InvokeAsync(main.UpdateLayout, DispatcherPriority.ApplicationIdle);
             privacy.Service.IsDropDownOpen = true;
             await Until(() => privacy.Service.ItemContainerGenerator.ContainerFromIndex(0) is ComboBoxItem { IsVisible: true },
                 "dark service menu");
@@ -177,7 +181,7 @@ internal static class ControlsCheck
             privacy.Disclosure.RaiseEvent(new RoutedEventArgs(System.Windows.Documents.Hyperlink.ClickEvent));
             Require(!privacy.Details.IsVisible && privacy.Service.Focus(), "Cannot return to service");
             Require(privacy.Service.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)) &&
-                privacy.Address.IsKeyboardFocusWithin, "Tab skipped service address");
+                privacy.Secret.IsKeyboardFocusWithin, "Tab skipped service key");
             Require(privacy.Test.Focus() && privacy.Test.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)) &&
                 privacy.Enable.IsKeyboardFocused && privacy.Enable.IsDefault, "Model keyboard actions");
             Require(privacy.Enable.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)) &&
@@ -211,6 +215,7 @@ internal static class ControlsCheck
             await Shot(root, directory, "Home-dark");
             Click(main.Settings);
             var testing = main.Preferences!;
+            Click(ConnectionButton(testing, 0, true));
             var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             mock.Respond = async (context, _) =>
@@ -229,7 +234,7 @@ internal static class ControlsCheck
             mock.Respond = null;
             Require(main.Preferences == null && main.SettingsActivity.Text == "" && main.Page.IsVisible,
                 "Escape left model test running");
-            CheckCatalogConsent(Path.Combine(folder.FullName, "catalog.dat"), mock.Key);
+            await CheckCatalogConsent(Path.Combine(folder.FullName, "catalog.dat"), mock.Key);
             Require(OpenPicker().IsChecked && !main.Follow.Live && mock.Batches.IsEmpty, "Picker did not reflect default");
             await Shot(main.FollowToggle.ContextMenu, directory, "Picker");
             Pick();
@@ -436,7 +441,7 @@ internal static class ControlsCheck
             System.Security.Cryptography.DataProtectionScope.CurrentUser));
     }
 
-    private static void CheckCatalogConsent(string path, string key)
+    private static async Task CheckCatalogConsent(string path, string key)
     {
         var store = new SettingsStore(path);
         WriteLegacyProfile(path, new
@@ -446,7 +451,9 @@ internal static class ControlsCheck
         var old = store.Load();
         Require(old is { Provider: Provider.DeepSeek, AllowText: false, Model: "legacy" } && old.Key == key,
             "A legacy numeric provider changed or received implicit permission");
-        using var dialog = new SettingsPage(store, old);
+        using var client = new System.Net.Http.HttpClient(new ModelSettingsCheck.SampleApi(
+            "https://api.moonshot.cn/v1", "kimi-k3.2-flash", key, true, true));
+        using var dialog = new SettingsPage(store, old, transport: client);
         dialog.ShareText.IsChecked = true;
         dialog.Service.SelectedItem = dialog.Service.Items.OfType<ComboBoxItem>()
             .Single(i => i.Tag as string == "moonshotai-cn");
@@ -455,6 +462,7 @@ internal static class ControlsCheck
         dialog.Secret.Password = key;
         dialog.ShareText.IsChecked = true;
         Click(dialog.Enable);
+        await Until(() => dialog.Enable.IsEnabled, "Kimi validation");
         var saved = store.Load() ?? throw new InvalidOperationException("Missing catalog profile");
         Require(saved is { Provider: Provider.Catalog, PresetId: "moonshotai-cn", AllowText: true } &&
             saved.Endpoint().AbsoluteUri == "https://api.moonshot.cn/v1/chat/completions", "Catalog choice did not survive restart");

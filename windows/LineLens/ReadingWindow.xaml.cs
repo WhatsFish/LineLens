@@ -143,10 +143,10 @@ public partial class ReadingWindow : Window
         double width = Math.Min(388, area.Width - 16);
         double height;
         if (ready) height = FitContent(width, area.Height - 16);
-        else if (Paste.IsVisible)
+        else if (Paste.IsVisible || Permission.IsVisible)
         {
             Surface.Measure(new Size(width, double.PositiveInfinity));
-            height = Math.Ceiling(Surface.DesiredSize.Height);
+            height = Math.Min(Math.Ceiling(Surface.DesiredSize.Height), area.Height - 16);
         }
         else height = Cancel.IsVisible ? 244 : 216;
         var frame = Overlay.Frame(this, width, height);
@@ -185,7 +185,10 @@ public partial class ReadingWindow : Window
         Wave.Visibility = Track.Visibility = Cancel.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         Placeholder.Visibility = !busy || ready ? Visibility.Collapsed : line.Length == 0 ? Visibility.Hidden : Visibility.Visible;
         Back.Visibility = canRestore ? Visibility.Visible : Visibility.Collapsed;
-        Retry.Visibility = !busy && !canCopy && line.Length != 0 ? Visibility.Visible : Visibility.Collapsed;
+        bool asking = Permission.Visibility == Visibility.Visible;
+        ProgressRow.Visibility = asking && !error ? Visibility.Collapsed : Visibility.Visible;
+        Original.MaxHeight = asking ? 88 : double.PositiveInfinity;
+        Retry.Visibility = !asking && !busy && !canCopy && line.Length != 0 ? Visibility.Visible : Visibility.Collapsed;
         Lookup.IsEnabled = canLookup && !busy;
         Copy.Visibility = canCopy ? Visibility.Visible : Visibility.Collapsed;
         QueueResize();

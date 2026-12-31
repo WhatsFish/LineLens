@@ -47,6 +47,7 @@
         </DockPanel>
         <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
             <Button x:Name="Memo" DockPanel.Dock="Right" Content="连接墨墨" Click="ShowMemo"/>
+            <Button x:Name="Recover" DockPanel.Dock="Right" Click="RecoverSync" Foreground="#066E69"/>
             <Button Content="返回精读   Esc" Click="ReturnToStudy" Margin="0,0,14,0" AutomationProperties.AcceleratorKey="Esc"/>
             <TextBlock x:Name="Feedback" TextWrapping="Wrap" Foreground="#176B60" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
         </DockPanel>

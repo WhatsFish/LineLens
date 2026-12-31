@@ -61,6 +61,7 @@
         </Style>
     </Window.Resources>
     <Grid>
+    <Grid x:Name="Home">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
@@ -90,7 +91,7 @@
                             <StackPanel Orientation="Horizontal">
                                 <Path Data="M6,0 L1,5 L6,10" Stroke="{DynamicResource Ink}" StrokeThickness="1.5"
                                       VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                <TextBlock Text="返回精读"/>
+                                <TextBlock x:Name="SettingsBackLabel" Text="返回精读"/>
                             </StackPanel>
                         </Button>
                     </StackPanel>
@@ -189,6 +190,7 @@
                         </Button>
                     </WrapPanel>
                 </DockPanel>
+                <local:TextPermission x:Name="Permission" Margin="0,16,0,0"/>
                 <DockPanel x:Name="Feedback" Visibility="Collapsed" Margin="0,9,0,0">
                     <Button DockPanel.Dock="Right" x:Name="Stop" Content="取消" Click="Cancel" Margin="12,0,0,0"
                             Visibility="Collapsed"/>
@@ -242,6 +244,7 @@
         <Border x:Name="ReadingFooter" Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Divider}" Padding="15,13">
             <DockPanel>
                 <Button Content="返回视频   Esc" Click="Dismiss" AutomationProperties.AcceleratorKey="Esc"/>
+                <Button x:Name="TourButton" Content="入门体验" Style="{StaticResource Link}" Margin="10,0,0,0" Click="OpenTour"/>
                 <Button x:Name="CopyNotes" DockPanel.Dock="Right" Content="复制笔记" Click="Copy"
                         Visibility="Collapsed" IsEnabled="False"
                         ToolTip="复制原句、译文和当前卡片的全部分区"/>
@@ -249,5 +252,8 @@
                            FontSize="13" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
             </DockPanel>
         </Border>
+    </Grid>
+    <ContentControl x:Name="TourHost" Visibility="Collapsed" Focusable="False"
+                    HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
     </Grid>
 </Window>

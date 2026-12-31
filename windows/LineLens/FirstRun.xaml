@@ -1,0 +1,56 @@
+<UserControl x:Class="LineLens.FirstRun" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:LineLens"
+             Foreground="{DynamicResource Ink}">
+    <Grid>
+        <Button x:Name="ReturnHome" Content="‹  返回主页" Click="GoBack" Margin="16,12"
+                HorizontalAlignment="Left" VerticalAlignment="Top" Background="Transparent"
+                Foreground="{DynamicResource Secondary}"/>
+        <StackPanel x:Name="Welcome" Width="300" VerticalAlignment="Center">
+            <Image Source="/LineLens;component/Icon.png" Width="92"/>
+            <TextBlock Text="LineLens" FontWeight="Bold" FontSize="32" HorizontalAlignment="Center"/>
+            <TextBlock Text="看懂台词，学会地道表达。" FontSize="17" Foreground="{DynamicResource Secondary}"
+                       HorizontalAlignment="Center" Margin="0,8,0,44"/>
+            <Button x:Name="TrySample" Content="▶  先体验一句台词" Background="#066E69" Foreground="White"
+                    FontSize="16" Height="46" FontWeight="SemiBold" Click="Play"/>
+            <Button x:Name="ConnectModel" Content="连接 AI 模型" Margin="0,12" Height="42" Click="ChooseModel"/>
+            <Button x:Name="LocalFollow" Background="Transparent" Click="ChooseLocal"
+                    Margin="0,10,0,0" HorizontalAlignment="Center" Foreground="{DynamicResource Secondary}"
+                    AutomationProperties.Name="暂不连接，直接跟看字幕" AutomationProperties.HelpText="只在电脑上识别字幕，不调用 AI。">
+                <StackPanel>
+                    <TextBlock Text="暂不连接，直接跟看字幕" HorizontalAlignment="Center" TextDecorations="Underline"/>
+                    <TextBlock Text="只在电脑上识别字幕，不调用 AI" FontSize="12" Margin="0,5,0,0"/>
+                </StackPanel>
+            </Button>
+            <TextBlock x:Name="Error" TextWrapping="Wrap" Foreground="{DynamicResource Warning}"/>
+        </StackPanel>
+        <DockPanel x:Name="Lesson" Visibility="Collapsed">
+            <DockPanel DockPanel.Dock="Top" Margin="20,14">
+                <Button Content="‹  返回" Click="GoBack"/>
+                <TextBlock Text="离线示例" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource Secondary}"/>
+            </DockPanel>
+            <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0" Padding="18,14">
+                <DockPanel>
+                    <Button Content="连接 AI 模型" DockPanel.Dock="Right" Click="ChooseModel"/>
+                    <TextBlock Text="示例收藏仅在本次体验中保留" Foreground="{DynamicResource Secondary}" VerticalAlignment="Center"/>
+                </DockPanel>
+            </Border>
+            <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="20,0,20,18">
+                    <Border Padding="14" CornerRadius="12" Background="{DynamicResource LineSurface}">
+                        <local:LookupText x:Name="Source" FontSize="20" FontWeight="SemiBold" Background="Transparent"
+                                          Foreground="{DynamicResource Ink}" BorderThickness="0" AutomationProperties.Name="英文原句，点词查义"/>
+                    </Border>
+                    <DockPanel Margin="0,14">
+                        <Button x:Name="ReturnPhrase" Content="返回短语" Click="ShowPhrase"/>
+                        <TextBlock x:Name="Tip" Text="点英文单词，看看它在这句话里的意思。" Foreground="{DynamicResource Secondary}"/>
+                    </DockPanel>
+                    <DockPanel x:Name="Waiting">
+                        <Button Content="跳过" Click="ShowPhrase" DockPanel.Dock="Right"/>
+                        <TextBlock Text="正在分析台词…" VerticalAlignment="Center" Foreground="{DynamicResource Accent}"/>
+                    </DockPanel>
+                    <local:StudyView x:Name="Card" Foreground="{DynamicResource Ink}"/>
+                </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
+    </Grid>
+</UserControl>
