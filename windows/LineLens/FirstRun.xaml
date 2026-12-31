@@ -2,6 +2,9 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:LineLens"
              Foreground="{DynamicResource Ink}">
     <Grid>
+        <Button x:Name="ReturnHome" Content="‹  返回主页" Click="GoBack" Margin="16,12"
+                HorizontalAlignment="Left" VerticalAlignment="Top" Background="Transparent"
+                Foreground="{DynamicResource Secondary}"/>
         <StackPanel x:Name="Welcome" Width="300" VerticalAlignment="Center">
             <Image Source="/LineLens;component/Icon.png" Width="92"/>
             <TextBlock Text="LineLens" FontWeight="Bold" FontSize="32" HorizontalAlignment="Center"/>
@@ -10,8 +13,14 @@
             <Button x:Name="TrySample" Content="▶  先体验一句台词" Background="#066E69" Foreground="White"
                     FontSize="16" Height="46" FontWeight="SemiBold" Click="Play"/>
             <Button x:Name="ConnectModel" Content="连接 AI 模型" Margin="0,12" Height="42" Click="ChooseModel"/>
-            <Button x:Name="LocalFollow" Content="仅本地跟看" Background="Transparent" Click="ChooseLocal"/>
-            <Button Content="返回主页" Background="Transparent" Foreground="{DynamicResource Secondary}" Click="GoBack"/>
+            <Button x:Name="LocalFollow" Background="Transparent" Click="ChooseLocal"
+                    Margin="0,10,0,0" HorizontalAlignment="Center" Foreground="{DynamicResource Secondary}"
+                    AutomationProperties.Name="暂不连接，直接跟看字幕" AutomationProperties.HelpText="只在电脑上识别字幕，不调用 AI。">
+                <StackPanel>
+                    <TextBlock Text="暂不连接，直接跟看字幕" HorizontalAlignment="Center" TextDecorations="Underline"/>
+                    <TextBlock Text="只在电脑上识别字幕，不调用 AI" FontSize="12" Margin="0,5,0,0"/>
+                </StackPanel>
+            </Button>
             <TextBlock x:Name="Error" TextWrapping="Wrap" Foreground="{DynamicResource Warning}"/>
         </StackPanel>
         <DockPanel x:Name="Lesson" Visibility="Collapsed">

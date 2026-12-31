@@ -40,8 +40,8 @@ public partial class MainWindow
         var model = settings;
         var extraction = new MenuItem
         {
-            Header = model == null ? "AI 提取（未连接模型，本次仅本地）"
-                : !model.AllowText ? "AI 提取（未授权发送，本次仅本地）" : "AI 提取",
+            Header = model == null ? "AI 提取（未连接模型，只识别字幕）"
+                : !model.AllowText ? "AI 提取（未授权发送，只识别字幕）" : "AI 提取",
             IsCheckable = true, IsEnabled = model?.AllowText == true,
             IsChecked = model?.AllowText == true && Follow.Extraction.Enabled, StaysOpenOnClick = true
         };

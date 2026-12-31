@@ -412,7 +412,7 @@ public partial class MainWindow : Window
 
     private void OpenTour(object sender, RoutedEventArgs e)
     {
-        var tour = new FirstRun();
+        var tour = new FirstRun(returning: sender == TourButton, hasModel: settings != null);
         tour.Card.DarkTheme = Answer.DarkTheme;
         tour.Exit += CloseTour;
         tour.Connect += () =>
@@ -422,17 +422,16 @@ public partial class MainWindow : Window
         };
         tour.Local += () =>
         {
-            try { store.Write(store.Read() with { Selected = null, LocalOnly = true }); }
+            try
+            {
+                var saved = store.Read();
+                if (settings != null || saved.Active != null)
+                    throw new StudyException("已有模型连接。请返回主页，在跟看选窗时关闭「AI 提取」。");
+                if (!saved.LocalOnly) store.Write(saved with { LocalOnly = true });
+            }
             catch (StudyException ex) { tour.Error.Text = ex.Message; return; }
-            discovery?.Cancel();
-            CancelOperation();
-            settings = null;
-            models = [];
-            Follow.Learning.Disable();
-            ClearContext();
-            UpdateModel();
             CloseTour();
-            Notice("仅本地跟看。连接模型并授权后才能启用 AI 提取。");
+            Notice("只在电脑上识别字幕，不调用 AI。");
             if (!Follow.Live) ShowFollowPicker();
         };
         Home.Visibility = Visibility.Collapsed;
@@ -506,7 +505,7 @@ public partial class MainWindow : Window
         if (!saved) Page.ScrollToVerticalOffset(readingOffset);
         bool senderWasTour = settingsOrigin == TourButton;
         settingsOrigin = null;
-        if (!saved && senderWasTour) OpenTour(this, new());
+        if (!saved && senderWasTour) OpenTour(TourButton, new());
     }
 
     private void UpdateModel()

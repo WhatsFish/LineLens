@@ -11,13 +11,17 @@ public partial class FirstRun : UserControl
 
     private readonly Scene scene;
     private readonly StudyCard phrase;
+    private readonly bool returning;
     private Notebook bookmarks = new(null);
     private CancellationTokenSource? playback;
     internal event Action? Exit, Connect, Local;
 
-    public FirstRun()
+    internal FirstRun(bool returning, bool hasModel)
     {
         InitializeComponent();
+        this.returning = returning;
+        ReturnHome.Visibility = returning ? Visibility.Visible : Visibility.Collapsed;
+        LocalFollow.Visibility = hasModel ? Visibility.Collapsed : Visibility.Visible;
         using var stream = typeof(FirstRun).Assembly.GetManifestResourceStream("LineLens.scene.json")!;
         scene = JsonSerializer.Deserialize<Scene>(stream, JsonSerializerOptions.Web)!;
         scene.Words[scene.Word] = scene.Definition;
@@ -45,6 +49,7 @@ public partial class FirstRun : UserControl
     {
         Stop();
         Welcome.Visibility = Visibility.Collapsed;
+        ReturnHome.Visibility = Visibility.Collapsed;
         Lesson.Visibility = Visibility.Visible;
         Scroll.ScrollToTop();
         Show(reducedMotion ? phrase : null);
@@ -109,6 +114,7 @@ public partial class FirstRun : UserControl
         Card.ParentStar.Bind(null, null);
         Lesson.Visibility = Visibility.Collapsed;
         Welcome.Visibility = Visibility.Visible;
+        ReturnHome.Visibility = returning ? Visibility.Visible : Visibility.Collapsed;
         TrySample.Focus();
     }
 }

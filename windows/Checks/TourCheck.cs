@@ -58,7 +58,10 @@ internal static class TourCheck
             await Task.Delay(150);
             Capture(main, directory, "start");
             var tour = main.Tour!;
+            Require(tour.TrySample.IsVisible && tour.ConnectModel.IsVisible && tour.LocalFollow.IsVisible &&
+                !tour.ReturnHome.IsVisible, "First launch should offer the two main actions and a subtitle skip");
             main.ApplyTheme(true);
+            Capture(main, directory, "welcome-dark");
             var play = tour.PlayAsync(false);
             Capture(main, directory, "waiting");
             Require(tour.Waiting.IsVisible && tour.Source.Text.Replace("\r", "") == scene.Line.Replace(". ", ".\n"),
@@ -89,6 +92,12 @@ internal static class TourCheck
             VisualTreeHelper.SetRootDpi(main, new DpiScale(1.5, 1.5));
             main.InvalidateMeasure();
             await Task.Delay(100);
+            Capture(main, directory, "welcome-narrow");
+            Require(tour.LocalFollow.TranslatePoint(new Point(0, tour.LocalFollow.ActualHeight), tour).Y <= tour.ActualHeight &&
+                tour.Welcome.ActualWidth <= tour.ActualWidth, "Clipped subtitle link");
+            main.ApplyTheme(false);
+            Capture(main, directory, "welcome-narrow-light");
+            main.ApplyTheme(true);
             var clock = Stopwatch.StartNew();
             play = tour.PlayAsync(false);
             await Until(() => tour.Card.Translation.Text.Length > 0 && tour.Card.IsVisible, "first translation");
@@ -101,10 +110,8 @@ internal static class TourCheck
             Require(tour.Card.Sections.Children.Count == 6 && tour.Scroll.ScrollableWidth == 0, "Narrow layout");
             Capture(main, directory, "narrow");
             tour.Back();
-            tour.Back();
             Require(main.Book.Entries.Count == 0 && !main.Memo.Busy && main.Book.Imported.Count == 0 &&
                 main.Result.Text == "" && !store.Exists, "Sample escaped to production");
-            Click(main.TourButton);
             Click(main.Tour!.LocalFollow);
             Require(store.Read().LocalOnly && main.FollowToggle.ContextMenu.Items.OfType<MenuItem>()
                 .Single(i => i.IsCheckable) is { IsChecked: false, IsEnabled: false }, "Local picker");
@@ -113,30 +120,35 @@ internal static class TourCheck
             main = Start();
             main.Show();
             Require(main.Tour == null && store.Load() == null, "Lost local choice");
+            Click(main.TourButton);
+            main.UpdateLayout();
+            Require(main.Tour!.LocalFollow.IsVisible && main.Tour.ReturnHome.IsVisible, "Missing subtitle-only reentry");
+            Click(main.Tour.ReturnHome);
             main.Close();
             await using var mock = new MockTutor();
             await mock.StartAsync();
             store.Save(ModelSettings.Magpie("mock", mock.Address, allowText: true));
+            var original = File.ReadAllBytes(Path.Combine(folder.FullName, "model.dat"));
             main = Start();
             main.Show();
             await main.Book.InitializeAsync();
             Require(main.Tour == null, "Existing user was interrupted");
             main.Result.Text = "Keep this draft.";
             Click(main.TourButton);
+            Capture(main, directory, "welcome-return");
+            Require(!main.Tour!.LocalFollow.IsVisible && main.Tour.ReturnHome.IsVisible, "Skip could unset an existing service");
             await main.Tour!.PlayAsync(true);
             CardUiCheck.ClickWord(main.Tour.Source, scene.Word);
             Click(main.Tour.Card.Star);
             await Until(() => Equals(main.Tour.Card.Star.Content, "★"), "isolated bookmark");
             main.Tour.Back();
-            main.Tour.Back();
+            Click(main.Tour.ReturnHome);
             Require(main.Result.Text == "Keep this draft." && main.Book.Entries.Count == 0 && !main.Book.Terms.Any() &&
                 mock.CatalogRequests == 0 && mock.Requests.IsEmpty && mock.Batches.IsEmpty && mock.Validations == 0 &&
                 mock.Lookups.IsEmpty && mock.Lines.IsEmpty, "Configured tour leaked data or altered the draft");
-            Click(main.TourButton);
-            Click(main.Tour!.LocalFollow);
-            main.FollowToggle.ContextMenu.IsOpen = false;
             main.Close();
-            Require(store.Load() == null && store.Read().Profiles.Single().AllowText, "Lost saved service or still active");
+            Require(store.Load()?.AllowText == true && original.SequenceEqual(File.ReadAllBytes(Path.Combine(folder.FullName, "model.dat"))),
+                "Replaying the tour changed the selected service or credentials");
             var book = new Notebook(null);
             await book.SaveAsync(NotebookEntry.Create(new("短语", scene.Phrase, scene.Meaning), scene.Line, scene.Translation));
             string file = Path.Combine(folder.FullName, "maimemo.dat");
