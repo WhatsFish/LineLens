@@ -9,7 +9,8 @@ using Windows.Graphics.Imaging;
 namespace LineLens;
 
 internal sealed record MaskTile(Rect Box, BitmapSource Pixels);
-internal sealed record CaptionFrame(string Text, MaskTile? Tile = null, bool Fresh = true, bool Tracked = false);
+internal sealed record CaptionFrame(string Text, MaskTile? Tile = null, bool Fresh = true, bool Tracked = false,
+    bool FullRead = true);
 
 // OCR rows are in capture pixels. Persist only top-left unit coordinates across frames.
 internal static class SubtitleMask
@@ -61,7 +62,8 @@ internal static class SubtitleMask
     }
 
     internal static async Task<CaptionFrame> ReadAsync(SoftwareBitmap image, string title, bool web, bool system,
-        bool follow, Rect? manual, Rect? hint, CancellationToken token)
+        bool follow, Rect? manual, Rect? hint, CancellationToken token, Func<CaptionFrame, Task>? earlyMask = null,
+        string? recent = null)
     {
         string text = "";
         Rect? box = manual;
@@ -69,13 +71,21 @@ internal static class SubtitleMask
         {
             var rows = new List<Row>();
             // A previous Chinese position must not limit follow's English search.
-            if (!follow && !system && hint is { } near)
+            if (!system && manual == null && hint is { } near)
             {
                 text = await CaptionOcr.ReadAsync(image, title, web, system, token, rows, near);
                 box = Locate(rows, text, image.PixelWidth, image.PixelHeight);
                 if (box is { } hit && Math.Abs(hit.Y - near.Y) < near.Height * 1.25 &&
                     hit.Height / near.Height is > .6 and < 1.6 && Math.Abs(hit.X + hit.Width / 2 - near.X - near.Width / 2) < .09)
-                    return new(text, Mosaic(image, hit), Tracked: true);
+                {
+                    var tracked = new CaptionFrame(text, Mosaic(image, hit), Tracked: true, FullRead: false);
+                    // Only skip the second pass for a verbatim match to a recent full reading.
+                    if (!follow || text == recent) return tracked;
+                    if (earlyMask != null) await earlyMask(tracked);
+                    token.ThrowIfCancellationRequested();
+                    var full = await CaptionOcr.ReadAsync(image, title, web, system, token);
+                    return tracked with { Text = full, FullRead = true };
+                }
                 rows.Clear();
                 box = null;
             }

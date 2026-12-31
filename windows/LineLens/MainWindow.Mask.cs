@@ -8,11 +8,12 @@ public partial class MainWindow
 {
     private void OnMaskShortcut()
     {
+        if (Follow.CancelSelection()) return;
         if (Follow.MaskTarget != null) { Follow.StopMask(); return; }
         if (Configuring) return;
         var target = Follow.Live ? Follow.Target : foreground?.Invoke();
         if (target == null) { ShowTargetError("请先选择或切换到视频窗口。"); return; }
-        Follow.SetMask(target, independent: true);
+        Follow.ToggleMask(target, independent: true);
     }
 
     private void ToggleMask(object sender, RoutedEventArgs e)
@@ -27,8 +28,11 @@ public partial class MainWindow
 
     private void MaskOptions(object sender, RoutedEventArgs e)
     {
-        var menu = new ContextMenu { PlacementTarget = (Button)sender, Placement = PlacementMode.Bottom };
-        AddMaskOptions(menu.Items);
+        var button = (Button)sender;
+        var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom };
+        AddMaskOptions(menu.Items, sender == Standby?.MaskOptions ? foreground?.Invoke() : null);
+        button.ContextMenu = menu;
+        menu.Closed += (_, _) => button.ContextMenu = null;
         menu.IsOpen = true;
     }
 
@@ -40,12 +44,13 @@ public partial class MainWindow
         AddMaskOptions(menu.Items);
     }
 
-    private void AddMaskOptions(ItemCollection items)
+    private void AddMaskOptions(ItemCollection items, VideoWindow? front = null)
     {
-        var current = Follow.Live ? Follow.Target : Follow.MaskTarget;
+        var current = Follow.Live ? Follow.Target : Follow.MaskTarget ?? front;
         foreach (bool manual in new[] { false, true })
         {
-            var item = new MenuItem { Header = manual ? "手动框选区域…" : "自动识别中文行", IsEnabled = !Configuring };
+            var item = new MenuItem { Header = manual ? Follow.SelectionLabel : "自动识别中文行", IsEnabled = !Configuring,
+                IsChecked = Follow.MaskTarget != null && manual == (Follow.ManualBox != null) };
             if (current != null) item.Click += (_, _) => ApplyMask(current, manual);
             else
             {

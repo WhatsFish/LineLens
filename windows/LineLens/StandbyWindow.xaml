@@ -8,10 +8,7 @@
             MinHeight="44" Padding="12,5">
         <StackPanel Orientation="Horizontal">
             <StackPanel.Resources>
-                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                    <Setter Property="Background" Value="Transparent"/>
-                    <Setter Property="Padding" Value="6,4"/>
-                </Style>
+                <Style TargetType="Button" BasedOn="{StaticResource PlaybackAction}"/>
             </StackPanel.Resources>
             <Grid Width="20" Cursor="SizeAll" Background="Transparent" MouseLeftButtonDown="Drag" ToolTip="拖动浮窗">
                 <Path Fill="{StaticResource Secondary}" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -27,7 +24,9 @@
             <Border Width="1" Height="16" Background="{StaticResource Rule}" Margin="3,0"/>
             <Button x:Name="Study"/>
             <Button x:Name="Follow"/>
-            <Button x:Name="Mask"/>
+            <Button x:Name="Mask" Padding="6,4,2,4"/>
+            <Button x:Name="MaskOptions" Content="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                    FontSize="11" Padding="4,5" ToolTip="自动识别或框选固定区域" AutomationProperties.Name="字幕遮挡方式"/>
             <Button x:Name="Expand" Content="&#xE740;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                     Padding="7,5" Margin="2,0,0,0"
                     ToolTip="展开到精读主页" AutomationProperties.Name="展开到精读主页"/>

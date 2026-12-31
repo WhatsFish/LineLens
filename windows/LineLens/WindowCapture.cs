@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using Windows.Graphics.Capture;
 using Windows.Graphics.DirectX;
@@ -16,15 +17,23 @@ internal sealed class WindowCapture(VideoWindow target, bool useSystemOcr = fals
     private GraphicsCaptureSession? session;
     private Windows.Graphics.SizeInt32 size;
     private string? lastCaption;
+    private long lastFullRead;
     private TaskCompletionSource? ready;
+    private readonly object frameLock = new();
+    private Direct3D11CaptureFrame? latest;
+    private ExceptionDispatchInfo? frameError;
+    private bool keepLatest;
+    private bool? browser;
     private volatile bool closed;
 
     public async Task<string> ReadCaptionAsync(CancellationToken cancellation) =>
         (await ReadFrameAsync(cancellation)).Text;
 
     public async Task<CaptionFrame> ReadFrameAsync(CancellationToken cancellation, bool mask = false,
-        bool follow = true, System.Windows.Rect? manual = null, System.Windows.Rect? hint = null)
+        bool follow = true, System.Windows.Rect? manual = null, System.Windows.Rect? hint = null,
+        Func<CaptionFrame, Task>? earlyMask = null)
     {
+        if (mask && manual == null && !useSystemOcr) _ = CaptionOcr.PrepareAsync();
         // One-off reads and following share the same capture/OCR slot, never the same frame.
         await CaptionSlot.WaitAsync(cancellation);
         bool valid = false;
@@ -32,17 +41,22 @@ internal sealed class WindowCapture(VideoWindow target, bool useSystemOcr = fals
         {
             var result = await Task.Run(async () =>
             {
-                using var image = await TakeFrameAsync(cancellation);
+                using var image = await TakeFrameAsync(cancellation, mask && manual == null);
                 cancellation.ThrowIfCancellationRequested();
                 // WGC may produce no new frame for an unchanged, paused video.
                 if (image == null) return new CaptionFrame(lastCaption ??
                     throw new InvalidOperationException("未取得首帧，请重试。"), Fresh: false);
-                if (mask) return await SubtitleMask.ReadAsync(image, target.Title, target.IsBrowser, useSystemOcr,
-                    follow, manual, hint, cancellation);
-                return new CaptionFrame(await CaptionOcr.ReadAsync(image, target.Title, target.IsBrowser, useSystemOcr, cancellation));
+                if (mask)
+                {
+                    string? recent = lastFullRead != 0 && Environment.TickCount64 - lastFullRead < 300 ? lastCaption : null;
+                    return await SubtitleMask.ReadAsync(image, target.Title, browser ??= target.IsBrowser, useSystemOcr,
+                        follow, manual, hint, cancellation, earlyMask, recent);
+                }
+                return new CaptionFrame(await CaptionOcr.ReadAsync(image, target.Title, browser ??= target.IsBrowser, useSystemOcr, cancellation));
             }, cancellation);
             cancellation.ThrowIfCancellationRequested();
             target.Validate();
+            if (follow && result.Fresh && result.FullRead) lastFullRead = Environment.TickCount64;
             lastCaption = result.Text;
             valid = true;
             return result;
@@ -60,7 +74,7 @@ internal sealed class WindowCapture(VideoWindow target, bool useSystemOcr = fals
         return await capture.TakeFrameAsync(cancellation) ?? throw new InvalidOperationException("未取得首帧，请重试。");
     }
 
-    private async Task<SoftwareBitmap?> TakeFrameAsync(CancellationToken cancellation)
+    private async Task<SoftwareBitmap?> TakeFrameAsync(CancellationToken cancellation, bool automatic = false)
     {
         if (!GraphicsCaptureSession.IsSupported())
             throw new NotSupportedException("此设备或当前会话不支持 Windows 窗口捕获。");
@@ -69,8 +83,8 @@ internal sealed class WindowCapture(VideoWindow target, bool useSystemOcr = fals
         if (closed) throw new TargetUnavailableException("视频窗口已关闭。", closed: true);
         if (item != null && (item.Size.Width != size.Width || item.Size.Height != size.Height))
             Reset();
-        if (frames == null) await StartAsync(cancellation);
-        using var frame = frames!.TryGetNextFrame();
+        if (frames == null) await StartAsync(cancellation, automatic);
+        using var frame = keepLatest ? TakeLatest() : frames!.TryGetNextFrame();
         if (frame == null) return null;
         target.Validate();
         if (frame.ContentSize.Width != size.Width || frame.ContentSize.Height != size.Height)
@@ -79,7 +93,7 @@ internal sealed class WindowCapture(VideoWindow target, bool useSystemOcr = fals
         return await SoftwareBitmap.CreateCopyFromSurfaceAsync(surface).AsTask(cancellation);
     }
 
-    private async Task StartAsync(CancellationToken cancellation)
+    private async Task StartAsync(CancellationToken cancellation, bool automatic)
     {
         item = CreateItem(target.Handle);
         size = item.Size;
@@ -88,7 +102,9 @@ internal sealed class WindowCapture(VideoWindow target, bool useSystemOcr = fals
 
         // A free-threaded pool owns native handles and is bound to exactly one WGC session.
         device = CreateDevice();
-        frames = Direct3D11CaptureFramePool.CreateFreeThreaded(device, DirectXPixelFormat.B8G8R8A8UIntNormalized, 1, size);
+        keepLatest = automatic;
+        frames = Direct3D11CaptureFramePool.CreateFreeThreaded(device, DirectXPixelFormat.B8G8R8A8UIntNormalized,
+            automatic ? 3 : 1, size);
         session = frames.CreateCaptureSession(item);
         session.IsCursorCaptureEnabled = false;
         ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -98,10 +114,46 @@ internal sealed class WindowCapture(VideoWindow target, bool useSystemOcr = fals
         await ready.Task.WaitAsync(TimeSpan.FromSeconds(4), cancellation);
     }
 
-    private void Received(Direct3D11CaptureFramePool sender, object args) => ready?.TrySetResult();
+    private Direct3D11CaptureFrame? TakeLatest()
+    {
+        lock (frameLock)
+        {
+            frameError?.Throw();
+            var frame = latest;
+            latest = null;
+            return frame;
+        }
+    }
+
+    private void Received(Direct3D11CaptureFramePool sender, object args)
+    {
+        // Keep one pending surface, not the first frame queued while OCR was busy.
+        // The other two buffers let WGC produce while the consumer copies a frame.
+        lock (frameLock)
+        {
+            if (frames != sender || frameError != null) return;
+            try
+            {
+                if (keepLatest)
+                {
+                    var next = sender.TryGetNextFrame();
+                    if (next == null) return;
+                    latest?.Dispose();
+                    latest = next;
+                }
+                ready?.TrySetResult();
+            }
+            catch (Exception ex) when (ex is COMException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                frameError = ExceptionDispatchInfo.Capture(ex);
+                ready?.TrySetException(ex);
+            }
+        }
+    }
 
     private void Closed(GraphicsCaptureItem sender, object args)
     {
+        if (item != sender) return;
         closed = true;
         ready?.TrySetException(new TargetUnavailableException("视频窗口已关闭。", closed: true));
     }
@@ -110,16 +162,25 @@ internal sealed class WindowCapture(VideoWindow target, bool useSystemOcr = fals
 
     private void Reset()
     {
-        if (frames != null) frames.FrameArrived -= Received;
+        Direct3D11CaptureFramePool? pool;
+        lock (frameLock)
+        {
+            pool = frames;
+            frames = null;
+            latest?.Dispose();
+            latest = null;
+            frameError = null;
+        }
+        if (pool != null) pool.FrameArrived -= Received;
         if (item != null) item.Closed -= Closed;
         session?.Dispose();
-        frames?.Dispose();
+        pool?.Dispose();
         device?.Dispose();
         session = null;
-        frames = null;
         device = null;
         item = null;
         lastCaption = null;
+        lastFullRead = 0;
         ready = null;
     }
 

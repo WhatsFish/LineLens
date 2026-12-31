@@ -6,9 +6,20 @@ namespace LineLens;
 
 internal static class CaptionOcr
 {
-    // WindowCapture serializes manual and live reads. Load once, on the first
-    // captured frame, not on the UI thread or while editing pasted text.
+    // Warm only on the viewing path. No window or frame is needed to load the model.
     private static readonly Lazy<PaddleOcr> Bundled = new(() => new PaddleOcr());
+    private static readonly Lazy<Task> Preparation = new(() => Task.Run(() =>
+    {
+        try { _ = Bundled.Value; }
+        catch (Exception ex) when (ex is DllNotFoundException or BadImageFormatException or TypeInitializationException
+            or EntryPointNotFoundException or IOException or InvalidDataException or UnauthorizedAccessException or OnnxRuntimeException)
+        {
+            // Lazy preserves the original exception for the first user-initiated read.
+            System.Diagnostics.Trace.TraceWarning("Bundled OCR preparation failed: {0}", ex.GetType().Name);
+        }
+    }));
+
+    internal static Task PrepareAsync() => Preparation.Value;
 
     public static Task<string> ReadAsync(SoftwareBitmap image, string title, bool web, bool useSystem,
         CancellationToken cancellation = default, List<Row>? frameRows = null, System.Windows.Rect? hint = null)

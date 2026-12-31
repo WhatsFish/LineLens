@@ -69,6 +69,9 @@ public partial class FollowWindow : Window
     {
         MaskActions.Visibility = session.Live ? Visibility.Visible : Visibility.Collapsed;
         MaskToggle.Content = session.MaskLabel;
+        SelectFixed.Header = session.SelectionLabel;
+        SelectFixed.IsChecked = session.ManualBox != null;
+        SelectAuto.IsChecked = session.MaskTarget != null && session.ManualBox == null;
         MaskToggle.Foreground = ColorOf(session.MaskTarget == null ? "Secondary" : "Mint");
     }
 
@@ -81,8 +84,7 @@ public partial class FollowWindow : Window
 
     private void ToggleMask(object sender, RoutedEventArgs e)
     {
-        if (session.MaskTarget != null) session.StopMask();
-        else AutomaticMask(sender, e);
+        if (session.Live) session.ToggleMask(session.Target!, independent: false);
     }
 
     private void AutomaticMask(object sender, RoutedEventArgs e)

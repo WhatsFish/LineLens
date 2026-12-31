@@ -4,9 +4,10 @@ using System.Text;
 
 namespace LineLens;
 
-internal sealed class TargetUnavailableException(string message, bool closed = false) : InvalidOperationException(message)
+internal sealed class TargetUnavailableException(string message, bool closed = false, bool hidden = false) : InvalidOperationException(message)
 {
     public bool Closed { get; } = closed;
+    public bool Hidden { get; } = hidden;
 }
 
 internal sealed record VideoWindow(nint Handle, uint ProcessId, string Title)
@@ -70,7 +71,7 @@ internal sealed record VideoWindow(nint Handle, uint ProcessId, string Title)
             throw new TargetUnavailableException("窗口已关闭，请重新选择。", closed: true);
         var current = Describe(Handle);
         if (current == null)
-            throw new TargetUnavailableException("等待窗口恢复，或重新选择。");
+            throw new TargetUnavailableException("等待窗口恢复，或重新选择。", hidden: true);
         if (current != this)
             throw new TargetUnavailableException("标题已更改，请切回原视频或重新选择。");
     }

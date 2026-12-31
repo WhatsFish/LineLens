@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Windows.Threading;
 
 namespace LineLens;
 
@@ -75,7 +76,7 @@ internal sealed partial class FollowSession(Func<VideoWindow, CancellationToken,
         Learning.Reset(read == null ? target.Validate : null);
         Stop();
         CancelSelection();
-        if (MaskTarget != target) StopMask();
+        ChangeSource(target);
         History.Clear();
         Target = target;
         Live = true;
@@ -93,9 +94,10 @@ internal sealed partial class FollowSession(Func<VideoWindow, CancellationToken,
         CancelSelection();
         if (!IndependentMask || reason != null)
         {
-            if (MaskTarget != null) StopMask();
+            if (MaskTarget != null) StopMask(forget: true);
             else Observe();
         }
+        else if (ManualBox != null && texture != null) Observe();
         History.Record("", DateTimeOffset.Now);
         Status = reason ?? "已停止跟看";
         if (reason == null) Learning.Finish();
@@ -139,6 +141,7 @@ internal sealed partial class FollowSession(Func<VideoWindow, CancellationToken,
     {
         monitor?.Cancel();
         monitor = null;
+        if (!Live && ManualBox != null && texture != null) return;
         if ((Live ? Target : MaskTarget) is not { } target) return;
         monitor = new CancellationTokenSource();
         Completion = PollAsync(target, monitor, Completion);
@@ -163,12 +166,27 @@ internal sealed partial class FollowSession(Func<VideoWindow, CancellationToken,
                 bool available = false;
                 try
                 {
-                    var bounds = MaskTarget == null ? default : MaskOverlay.Bounds(target);
+                    bool fixedSnapshot = ManualBox != null && texture == null;
+                    bool mask = MaskTarget != null && (ManualBox == null || fixedSnapshot);
+                    var bounds = mask ? MaskOverlay.Bounds(target) : default;
+                    var dispatcher = mask && following && !fixedSnapshot ? Dispatcher.CurrentDispatcher : null;
+                    bool displayed = false;
+                    Task Publish(CaptionFrame tracked)
+                    {
+                        return dispatcher!.InvokeAsync(() =>
+                        {
+                            if (owner != monitor || token.IsCancellationRequested) return;
+                            PresentMask(bounds, tracked);
+                            displayed = true;
+                        }, DispatcherPriority.Render, token).Task;
+                    }
                     var frame = readFrame != null ? await readFrame(target, token) :
                         read != null ? new CaptionFrame(await read(target, token)) :
-                        await capture.ReadFrameAsync(token, MaskTarget != null, following, ManualBox, Hint(started));
+                        await capture.ReadFrameAsync(token, mask, following, ManualBox, Hint(started),
+                            dispatcher == null ? null : Publish);
                     token.ThrowIfCancellationRequested();
-                    if (MaskTarget != null && frame.Fresh) PresentMask(bounds, frame);
+                    if (mask && frame.Fresh && !displayed) PresentMask(bounds, frame);
+                    if (!Live && fixedSnapshot) return;
                     text = frame.Text;
                     available = true;
                     failures = 0;
@@ -177,7 +195,8 @@ internal sealed partial class FollowSession(Func<VideoWindow, CancellationToken,
                 catch (TargetUnavailableException ex)
                 {
                     if (owner != monitor) return;
-                    StopMask(ex.Message);
+                    if (!ex.Hidden || ManualBox == null) StopMask(ex.Message);
+                    else if (!Live) return;
                     if (ex.Closed) { Stop("视频窗口已关闭"); return; }
                     status = ex.Message;
                 }
@@ -192,14 +211,19 @@ internal sealed partial class FollowSession(Func<VideoWindow, CancellationToken,
                         StopMask(ex.Message);
                         return;
                     }
-                    ClearTile();
+                    if (ManualBox == null) ClearTile();
+                    else if (!Live)
+                    {
+                        MaskFailed?.Invoke("未能生成马赛克，保留不透明遮挡。");
+                        return;
+                    }
                     status = "暂时无法取帧，正在重试…";
                 }
                 token.ThrowIfCancellationRequested();
                 // Do not roll back a newer manual observation with an older in-flight poll.
                 if (following && Live && (!available || startedAt == manualFrame)) Record(text, status, available);
-                int delay = !available ? 1000 : MaskTarget == null ? 430 : ManualBox != null ? 180 :
-                    (int)Math.Max(20, 120 - Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                int delay = !available ? 1000 : MaskTarget == null || ManualBox != null ? 430 :
+                    (int)Math.Max(20, 60 - Stopwatch.GetElapsedTime(started).TotalMilliseconds);
                 await Task.Delay(delay, token);
             }
         }

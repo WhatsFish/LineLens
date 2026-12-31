@@ -100,17 +100,16 @@ internal sealed class PaddleOcr : IDisposable
         }
         using var gray = SoftwareBitmap.Convert(image, BitmapPixelFormat.Gray8, BitmapAlphaMode.Ignore);
         int length = checked(width * image.PixelHeight);
-        int w = Math.Clamp((int)Math.Round(width / 32.0), 1, 32) * 32;
+        int w = Math.Clamp((int)Math.Round(width / 32.0), 1, hint != null ? 20 : 32) * 32;
         int h = Math.Clamp((int)Math.Round(height * (double)w / width / 32), 1, 32) * 32;
         var buffer = ArrayPool<byte>.Shared.Rent(length);
-        // Detection and each line run serially. Reuse one input tensor and
-        // clear both buffers before returning them to the process-wide pool.
+        // Reuse the detection tensor for the first recognition worker.
         using var tensor = MemoryPool<float>.Shared.Rent(3 * Math.Max(w * h, 3200 * 48));
         try
         {
             gray.CopyToBuffer(buffer.AsBuffer(0, length));
-            var pixels = buffer.AsSpan(top * width, width * height);
-            var boxes = Detect(pixels, width, height, w, h, tensor.Memory[..(3 * w * h)]);
+            var pixels = buffer.AsMemory(top * width, width * height);
+            var boxes = Detect(pixels.Span, width, height, w, h, tensor.Memory[..(3 * w * h)]);
             return ReadLines(pixels, width, height, title, web, boxes, tensor.Memory, cancellation,
                 frameRows, top);
         }
@@ -121,22 +120,43 @@ internal sealed class PaddleOcr : IDisposable
         }
     }
 
-    private string ReadLines(ReadOnlySpan<byte> pixels, int width, int height, string title, bool web,
+    private string ReadLines(ReadOnlyMemory<byte> pixels, int width, int height, string title, bool web,
         List<Rect> boxes, Memory<float> tensor, CancellationToken cancellation, List<Row>? frameRows, int bandTop)
     {
-        var rows = new List<Row>();
-        foreach (var box in boxes.Where(box => box.Height >= height * (web ? 0.016 : 0.033) &&
+        var candidates = boxes.Where(box => box.Height >= height * (web ? 0.016 : 0.033) &&
                      box.Left + box.Width / 2 < width * (web ? 0.70 : 0.68) &&
                      (web || box.Left + box.Width / 2 > width * 0.25))
-                 .OrderByDescending(box => box.Height).Take(10))
+                 .OrderByDescending(box => box.Height).Take(10).ToArray();
+        var results = new Row[candidates.Length];
+        void ReadLine(int index, Memory<float> input)
         {
             cancellation.ThrowIfCancellationRequested();
+            var box = candidates[index];
             // The final punctuation often falls just beyond the detection map.
             var crop = Rect.Inflate(box, Math.Ceiling(box.Height * 0.23), 0);
             crop.Intersect(new Rect(0, 0, width, height));
-            var (text, score) = Recognize(pixels, width, crop, tensor);
-            if (score >= 0.70) rows.Add(new Row(text, box, Outlined: !web));
+            var (text, score) = Recognize(pixels.Span, width, crop, input);
+            if (score >= 0.70) results[index] = new Row(text, box, Outlined: !web);
         }
+        // Run the two paired recognitions concurrently on larger CPUs. Keep the
+        // detector and caption-only path serial and preserve detection order.
+        if (frameRows != null && candidates.Length >= 2 && Environment.ProcessorCount >= 8)
+        {
+            using var second = MemoryPool<float>.Shared.Rent(3 * 3200 * 48);
+            try
+            {
+                Parallel.Invoke(new ParallelOptions { CancellationToken = cancellation, MaxDegreeOfParallelism = 2 },
+                    () => { for (int i = 0; i < candidates.Length; i += 2) ReadLine(i, tensor); },
+                    () => { for (int i = 1; i < candidates.Length; i += 2) ReadLine(i, second.Memory); });
+            }
+            catch (AggregateException ex) when (ex.InnerExceptions.All(e => e is OnnxRuntimeException or InvalidDataException))
+            {
+                throw new InvalidDataException("OCR inference failed.", ex);
+            }
+            finally { second.Memory.Span.Clear(); }
+        }
+        else for (int i = 0; i < candidates.Length; i++) ReadLine(i, tensor);
+        var rows = results.Where(row => row.Text != null).ToList();
         cancellation.ThrowIfCancellationRequested();
         frameRows?.AddRange(rows.Select(row => row.InFrame(bandTop)));
         return Subtitles.Select(rows, width, height, title, web, landmarks: rows);

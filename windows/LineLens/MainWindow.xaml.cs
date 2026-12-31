@@ -323,7 +323,7 @@ public partial class MainWindow : Window
         CloseReading();
         notebookWindow?.Close();
         Follow.Learning.Disable();
-        Follow.StopMask();
+        Follow.StopMask(forget: true);
         FollowPanel?.Close();
         Follow.Stop();
         CancelOperation();
@@ -554,7 +554,7 @@ public partial class MainWindow : Window
 
     private void SetSource(VideoWindow target)
     {
-        if (Follow.MaskTarget != target) Follow.StopMask();
+        Follow.ChangeSource(target);
         selected = target;
         SourceLabel.Text = target.Title;
         Capture.ToolTip = target.ToString();

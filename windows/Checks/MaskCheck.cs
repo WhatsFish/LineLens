@@ -5,9 +5,9 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Channels;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using System.Windows.Threading;
 using LineLens;
 using Windows.Graphics.Imaging;
 using static StudyCheck;
@@ -46,12 +46,38 @@ internal static class MaskCheck
         SoftwareBitmap Frame(int i) => SoftwareBitmap.CreateCopyFromBuffer(inputs[i].AsBuffer(),
             BitmapPixelFormat.Bgra8, 1280, 720, BitmapAlphaMode.Ignore);
         using var first = Frame(0);
+        long cold = Stopwatch.GetTimestamp();
+        await CaptionOcr.PrepareAsync();
+        double load = Stopwatch.GetElapsedTime(cold).TotalMilliseconds;
+        long prepared = Stopwatch.GetTimestamp();
         var sample = await SubtitleMask.ReadAsync(first, Title, false, false, false, null, null, default);
+        Console.WriteLine($"Cold model preparation {load:F1} ms; prepared first tile {Stopwatch.GetElapsedTime(prepared).TotalMilliseconds:F1} ms");
         Require(sample.Tile != null, "Missing short mask");
+        using var wider = Frame(1);
+        bool early = false;
+        var followed = await SubtitleMask.ReadAsync(wider, Title, false, false, true, null, sample.Tile!.Box, default,
+            tracked =>
+            {
+                early = tracked.Tracked && tracked.Tile?.Box.Width > sample.Tile.Box.Width * 2;
+                return Task.CompletedTask;
+            });
+        Require(early && followed.FullRead && followed.Text == Line, "Delayed tracking or incomplete shared frame");
+        var unchanged = await SubtitleMask.ReadAsync(wider, Title, false, false, true, null, followed.Tile!.Box,
+            default, recent: Line);
+        Require(!unchanged.FullRead && unchanged.Tracked, "Repeated full pass on a confirmed caption");
+        if (directory != null)
+        {
+            var fixedArea = new Rect(382, 570, 515, 58);
+            var box = SubtitleMask.Selection(fixedArea.BottomRight, fixedArea.TopLeft, new(1280, 720));
+            var still = await SubtitleMask.ReadAsync(first, Title, false, false, false, box, null, default);
+            SavePair(directory, "fixed", images[1], still.Tile!, fixedArea);
+        }
         using var blank = Frame(6);
         var manual = await SubtitleMask.ReadAsync(blank, Title, false, false, false, fixedBox, null, default);
         Require(manual.Tile?.Box == fixedBox && manual.Text == "", "Manual depends on OCR");
         await CheckLifetime(sample, manual);
+        await CheckOrder(manual.Tile!);
+        await CheckChanges(Frame);
         await CheckDisplay(Frame);
         foreach (bool system in new[] { false, true })
         {
@@ -147,12 +173,66 @@ internal static class MaskCheck
         }
     }
 
+    private static async Task CheckChanges(Func<int, SoftwareBitmap> frame)
+    {
+        var source = new SampleWindow();
+        source.Show();
+        int index = 0, reads = 0;
+        long acquired = 0;
+        Rect? hint = null;
+        var session = new FollowSession(readFrame: async (_, token) =>
+        {
+            int current = index;
+            reads++;
+            acquired = Stopwatch.GetTimestamp();
+            var previous = hint;
+            return await Task.Run(async () =>
+            {
+                using var image = frame(current);
+                return await SubtitleMask.ReadAsync(image, Title, false, false, false, null, previous, token);
+            }, token);
+        });
+        var times = new List<double>();
+        var work = new List<double>();
+        var target = Program.Target(source);
+        try
+        {
+            long start = Stopwatch.GetTimestamp();
+            session.SetMask(target, true);
+            while (!session.VisibleMask && Stopwatch.GetElapsedTime(start).TotalSeconds < 3) await Task.Delay(1);
+            Require(session.VisibleMask, "First frame not covered");
+            Console.WriteLine($"Warm toggle to first visible HWND {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F1} ms");
+            for (int n = 0; n < 24; n++)
+            {
+                hint = session.Hint(Stopwatch.GetTimestamp());
+                await Task.Delay(n % 4 * 9);
+                start = Stopwatch.GetTimestamp();
+                index = (index + 1) % 3;
+                while (true)
+                {
+                    var box = session.Hint(Stopwatch.GetTimestamp());
+                    if (box != null && (index == 0 ? box.Value.Width < .18 :
+                        index == 1 ? box.Value.Width > .3 : box.Value.Y > .85)) break;
+                    Require(Stopwatch.GetElapsedTime(start).TotalSeconds < 3, "Missed changed subtitle");
+                    await Task.Delay(1);
+                }
+                times.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                work.Add(Stopwatch.GetElapsedTime(acquired).TotalMilliseconds);
+            }
+            times.Sort();
+            work.Sort();
+            Console.WriteLine($"Change to HWND n=24 reads={reads} median={(times[11]+times[12])/2:F1} p95={times[22]:F1} " +
+                $"sample to HWND median={(work[11]+work[12])/2:F1} p95={work[22]:F1} ms");
+        }
+        finally { session.StopMask(); await session.Completion; source.Close(); }
+    }
+
     private static async Task CheckDisplay(Func<int, SoftwareBitmap> frame)
     {
         var source = new SampleWindow();
         source.Show();
         var target = Program.Target(source);
-        var overlay = new MaskOverlay();
+        using var overlay = new MaskOverlay();
         var times = new List<double>();
         try
         {
@@ -169,16 +249,13 @@ internal static class MaskCheck
                 Require(result.Tile != null, "Exposure: missing tile");
                 hint = result.Tile!.Box;
                 overlay.Display(target, bounds, result.Tile);
-                await overlay.Dispatcher.InvokeAsync(overlay.UpdateLayout, DispatcherPriority.ApplicationIdle);
-                var root = (FrameworkElement)overlay.Content;
-                var pixels = UiCapture.Render(root, null);
                 times.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
-                Require(pixels.PixelWidth > 0 && pixels.PixelHeight > 0, "No rasterized tile");
+                Require(overlay.IsVisible, "No rasterized tile");
             }
             times.Sort();
-            Console.WriteLine($"BGRA copy to WPF overlay raster n=24 median={(times[11] + times[12]) / 2:F1} p95={times[22]:F1} ms");
+            Console.WriteLine($"BGRA copy to layered HWND submission n=24 median={(times[11] + times[12]) / 2:F1} p95={times[22]:F1} ms");
         }
-        finally { overlay.Close(); source.Close(); }
+        finally { source.Close(); }
     }
 
     private static void SavePair(string directory, string name, BitmapSource image, MaskTile tile, Rect area)
@@ -198,6 +275,56 @@ internal static class MaskCheck
 
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
     private static extern int GetWindowLong(nint hwnd, int index);
+    [DllImport("user32.dll")] private static extern nint GetWindow(nint hwnd, int command);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int w, int h, int flags);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint hwnd, out NativeRect rect);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect { public int Left, Top, Right, Bottom; }
+
+    private static async Task CheckOrder(MaskTile tile)
+    {
+        var source = new SampleWindow { Left = 90, Top = 90 };
+        source.Show();
+        var target = Program.Target(source);
+        var bounds = MaskOverlay.Bounds(target);
+        using var overlay = new MaskOverlay();
+        var dialog = new Window { Left = 50, Top = 50, Width = 900, Height = 600, Title = "Covering dialog" };
+        bool Above(nint a, nint b)
+        {
+            for (int i = 0; i < 256 && b != 0; i++)
+            {
+                b = GetWindow(b, 3);
+                if (b == a) return true;
+            }
+            return false;
+        }
+        try
+        {
+            foreach (bool pin in new[] { false, true })
+            {
+                int behind = 0;
+                for (int i = 0; i < 12; i++)
+                {
+                    overlay.Pin(target, bounds, tile.Box, tile, pin ? target.Handle : 0);
+                    Require(SetWindowPos(target.Handle, 0, 0, 0, 0, 0, 0x13), "Raise failed");
+                    await Task.Delay(10);
+                    if (!Above(overlay.Handle, target.Handle)) behind++;
+                }
+                Console.WriteLine($"Simulated player raises pinned={pin}: behind={behind}/12 at requested 10ms");
+                if (pin) Require(behind == 0, "Fixed mask fell behind player");
+            }
+            dialog.Show();
+            overlay.Pin(target, bounds, tile.Box, tile, target.Handle);
+            Require(Above(new WindowInteropHelper(dialog).Handle, overlay.Handle) &&
+                Above(overlay.Handle, target.Handle), "Fixed layer covered dialog");
+            dialog.Hide();
+            overlay.Pin(target, bounds, tile.Box, tile, target.Handle);
+            Require((GetWindowLong(overlay.Handle, -20) & 8) != 0, "Did not re-pin after dialog");
+            overlay.Pin(target, bounds, tile.Box, tile, 0);
+            Require((GetWindowLong(overlay.Handle, -20) & 8) == 0, "Mask stayed above other applications");
+        }
+        finally { dialog.Close(); source.Close(); }
+    }
 
     private static async Task CheckLifetime(CaptionFrame sample, CaptionFrame manual)
     {
@@ -222,12 +349,12 @@ internal static class MaskCheck
             session.SetMask(target, true);
             input.Writer.TryWrite(sample);
             await Until(() => session.VisibleMask, "standalone mask");
-            var overlay = Application.Current.Windows.OfType<MaskOverlay>().Single();
-            int style = GetWindowLong(new WindowInteropHelper(overlay).Handle, -20);
-            Require((style & 0x08080020) == 0x08080020 && !overlay.IsActive, "Mask not layered, passive and click-through");
+            var overlay = session.OverlayWindow!;
+            int style = GetWindowLong(overlay.Handle, -20);
+            Require((style & 0x08080020) == 0x08080020, "Mask not layered, passive and click-through");
             var clock = Stopwatch.StartNew();
             double hidden = 0;
-            overlay.IsVisibleChanged += (_, _) => { if (!overlay.IsVisible) hidden = clock.Elapsed.TotalMilliseconds; };
+            overlay.Hidden += () => hidden = clock.Elapsed.TotalMilliseconds;
             input.Writer.TryWrite(new(""));
             await Until(() => reads >= 2, "blank frame");
             Require(session.VisibleMask && session.History.Lines.Count == 0 && !session.Learning.Enabled, "Blank/standalone isolation");
@@ -248,16 +375,64 @@ internal static class MaskCheck
             Require(reads == previous + 1, "Duplicate reads");
             session.Stop();
             Require(session.MaskTarget == target && !session.Live, "Independent lifetime");
+            int snapshots = reads;
+            clock.Restart();
             session.SetMask(target, true, manual.Tile!.Box);
+            Require(session.VisibleMask && reads == snapshots, "Backing waited for snapshot");
+            Console.WriteLine($"Fixed selection to opaque HWND {clock.Elapsed.TotalMilliseconds:F2} ms");
             input.Writer.TryWrite(manual);
-            await Until(() => session.VisibleMask, "fixed mask");
-            await Task.Delay(360);
-            Require(session.VisibleMask, "Manual expired");
+            await session.Completion.WaitAsync(TimeSpan.FromSeconds(2));
+            session.SetMask(target, true, choose: true);
+            var picker = Application.Current.Windows.OfType<Window>().Single(w => w.Title == "框选中文字幕");
+            picker.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(picker),
+                Environment.TickCount, Key.Escape) { RoutedEvent = Keyboard.KeyDownEvent });
+            Require(!picker.IsVisible && session.VisibleMask && session.ManualBox == manual.Tile.Box, "Escape lost selection");
+            foreach (var caption in new[] { "The first line.", "Another line.", "", "Last line." })
+            {
+                source.Captions.Text = caption;
+                await Task.Delay(135);
+                Require(session.VisibleMask && reads == snapshots + 1, "Fixed mode captured again or expired");
+            }
             source.Left += 48;
-            await Until(() => !session.VisibleMask, "movement");
-            input.Writer.TryWrite(manual);
-            await Until(() => session.VisibleMask, "manual restored");
+            source.Width += 128;
+            await Task.Delay(160);
+            Require(session.VisibleMask && reads == snapshots + 1, "Movement recaptured fixed region");
+            var expected = SubtitleMask.Map(manual.Tile.Box, MaskOverlay.Bounds(target));
+            Require(GetWindowRect(session.OverlayWindow!.Handle, out var actual) && Math.Abs(actual.Left - expected.Left) < 2 &&
+                Math.Abs(actual.Right - expected.Right) < 2 && Math.Abs(actual.Top - expected.Top) < 2 &&
+                Math.Abs(actual.Bottom - expected.Bottom) < 2, "Fixed region did not scale");
+            source.Hide();
+            await Until(() => !session.VisibleMask, "fixed hide");
+            source.Show();
+            await Until(() => session.VisibleMask, "fixed restore");
+            Require(reads == snapshots + 1, "Restore took another snapshot");
+            Console.WriteLine($"Fixed standalone captures: {reads - snapshots} (changes, blank, resize, hide/restore)");
+            session.Start(target);
+            input.Writer.TryWrite(sample);
+            await Until(() => session.History.Current != null, "fixed mode follow English");
+            session.Stop();
+            await session.Completion.WaitAsync(TimeSpan.FromSeconds(2));
+            Require(session.VisibleMask && session.ManualBox == manual.Tile.Box, "Stopping follow lost fixed mask");
             session.StopMask();
+            session.ToggleMask(target, true);
+            Require(session.ManualBox == manual.Tile.Box && session.VisibleMask, "Shortcut did not restore selection");
+            session.StopMask();
+            session.ChangeSource(new VideoWindow(0, 0, "Other source"));
+            session.ToggleMask(target, true);
+            Require(session.ManualBox == null, "Selection restored after source change");
+            session.StopMask();
+            session.Start(target);
+            session.SetMask(target, true, manual.Tile.Box);
+            int before = reads;
+            await Until(() => reads > before, "shared fixed read");
+            session.Stop();
+            input.Writer.TryWrite(manual);
+            await session.Completion.WaitAsync(TimeSpan.FromSeconds(2));
+            Require(reads == before + 1 && session.VisibleMask && session.History.Lines.Count == 0,
+                "Stopping follow during first texture duplicated capture or recorded a late result");
+            source.Title += " changed";
+            await Until(() => session.MaskTarget == null, "fixed mask source change");
+            source.Title = target.Title;
             session.Start(target);
             session.SetMask(target, false);
             input.Writer.TryWrite(sample);

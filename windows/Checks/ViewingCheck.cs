@@ -24,6 +24,24 @@ internal static class ViewingCheck
         Require((style & wsExNoActivate) != 0, "Standby can activate before WPF receives the click");
     }
 
+    private static void Press(Button button, bool down)
+    {
+        if (down)
+            button.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(button),
+                Environment.TickCount, Key.Space) { RoutedEvent = Keyboard.KeyDownEvent });
+        else
+        {
+            // No real keyboard focus or mouse capture on an inactive desktop.
+            button.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, Environment.TickCount, button, null)
+                { RoutedEvent = Keyboard.LostKeyboardFocusEvent });
+            Click(button);
+        }
+        Require(button.IsPressed == down, "Playback action did not enter/leave pressed state");
+        var label = (ContentPresenter)button.Template.FindName("Label", button);
+        Require(TextElement.GetForeground(label) == (down ? button.FindResource("Cyan") : button.Foreground),
+            "Pressed playback action did not change its text color");
+    }
+
     private sealed class Lease(Action release) : IDisposable
     {
         public void Dispose() => release();
@@ -239,11 +257,32 @@ internal static class ViewingCheck
             bar.Left = SystemParameters.WorkArea.Left + 100;
             bar.Top = SystemParameters.WorkArea.Top + 100;
             await Shot(bar, "Standby");
-            Click(bar.Mask);
+            Press(bar.Mask, true);
+            await Shot(bar, "standby-pressed");
+            Press(bar.Mask, false);
             Require(main.Follow.MaskTarget == target && !main.Follow.Live &&
-                bar.Mask.Content.ToString()!.Contains("Alt+3"), "Standby mask did not use foreground or active key");
+                bar.Mask.Content.ToString()!.Contains("Alt+3") && bar.Mask.Foreground == bar.FindResource("Mint"),
+                "Standby mask did not use foreground or highlight active key");
+            await Shot(bar, "standby-on");
+            bindings[VideoChord.Mask]();
+            Require(main.Follow.MaskTarget == null && bar.Mask.Foreground == bar.FindResource("Ink"), "Shortcut failed to clear mask");
+            Click(bar.MaskOptions);
+            var menu = bar.MaskOptions.ContextMenu;
+            Require(menu.Items.OfType<MenuItem>().Any(item => Equals(item.Header, "框选固定区域…")), "Missing fixed region");
+            menu.IsOpen = false;
+            main.Follow.SetMask(target, true, new Rect(.2, .75, .6, .08));
+            await Shot(bar, "standby-fixed");
+            Click(bar.MaskOptions);
+            menu = bar.MaskOptions.ContextMenu;
+            Require(menu.Items.OfType<MenuItem>().Any(item => item.IsChecked && Equals(item.Header, "重新框选固定区域…")),
+                "Missing reselect option");
+            menu.IsOpen = false;
             Click(bar.Mask);
-            Require(main.Follow.MaskTarget == null, "Standby failed to clear mask");
+            bindings[VideoChord.Mask]();
+            Require(main.Follow.ManualBox != null && bar.Mask.Foreground == bar.FindResource("Mint"), "Fixed shortcut restoration");
+            main.Follow.StopMask("模拟捕获权限丢失");
+            Require(bar.Mask.Foreground == bar.FindResource("Ink") && bar.MaskOptions.Foreground == bar.FindResource("Secondary"),
+                "Error left a stale active indicator");
             foreground = null;
             foreach (var action in new Action[] { () => Click(bar.Study), () => Click(bar.Follow), () => Click(bar.Mask),
                          bindings[study], bindings[follow], bindings[VideoChord.Mask] })
@@ -470,10 +509,16 @@ internal static class ViewingCheck
                     $"error={session.Learning.Error}, history={string.Join(" / ", session.History.Lines.Select(c => c.Text))}");
                 Click(panel.Expand);
                 await Shot(panel, "current");
-                Click(panel.MaskToggle);
-                Require(panel.MaskToggle.Content.ToString() == "自动遮挡", "Missing automatic mask state");
+                Press(panel.MaskToggle, true);
+                await Shot(panel, "follow-pressed");
+                Press(panel.MaskToggle, false);
+                Require(panel.MaskToggle.Content.ToString() == "自动遮挡" && panel.MaskToggle.Foreground == panel.FindResource("Mint"),
+                    "Missing automatic mask state");
                 await Shot(panel, "follow-mask");
+                session.SetMask(target, false, new Rect(.2, .75, .6, .08));
+                await Shot(panel, "follow-fixed");
                 Click(panel.MaskToggle);
+                Require(panel.MaskToggle.Foreground == panel.FindResource("Secondary"), "Mask highlight survived stop");
                 Click(panel.Expand);
                 await Shot(panel, "history");
                 panel.Width = panel.MinWidth;
