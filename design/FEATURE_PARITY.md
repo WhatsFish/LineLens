@@ -62,6 +62,8 @@
 
 ### Windows 多连接复测
 
+**原地授权** · [c509e56 → 197947e，精读浮窗、主页、跟看和设置前后图](https://github.com/WhatsFish/LineLens/pull/44#issuecomment-8245591368)。`--models-ui` 在独立桌面用模拟取句、回环 HTTP 和临时 DPAPI 文件复现未授权 Magpie `copilot/gpt-4.1`。`We decided to call it a day.`：拒绝、Esc、编辑、锁文件写入失败和接收方变化均未发送；允许连点两次仍只取句一次、原请求一次、验证例句零次。另验唯一匿名本机服务首次授权、重读授权、查词 reluctant、历史点读不带后来字幕。设置首行直接授权或撤回都不触发生成。精读授权不启动提取；跟看明确允许后只从确认时当前句开始。96 DPI 离屏渲染，不代表联合安装版、物理热键或真实前台焦点。
+
 **用户反馈修订** · [1a427d6 → 36e62ce，深浅窄窗前后图与匿名服务选择](https://github.com/WhatsFish/LineLens/pull/44#issuecomment-8244673396)。`--models-ui` 在独立桌面渲染真实 WPF 控件（492×610 DIP，96/144 DPI）。启动和打开设置各查三条预设回环路径；测试核对原始 URL 后转到临时 HTTP 服务，模拟认证拒绝 → 开放匿名目录，不点刷新，列表下一轮自动显示三项。点 Magpie 无需输入密钥，勾选并验证前生成请求 0，之后固定例句 1 次。重开无重复，停服仅移除临时项；已有云端、非默认地址和自定义连接不自动查询。另测未启动、空列表、超时与手动密钥入口。未运行真实供应商软件或修改用户安装。
 
 [任务 #42](https://github.com/WhatsFish/LineLens/issues/42) · [Windows PR #44](https://github.com/WhatsFish/LineLens/pull/44) · [同输入前后图、连接列表、编辑和首验卡](https://github.com/WhatsFish/LineLens/pull/44#issuecomment-8233339377)。Windows 11 x64 26200，Ryzen 7 7800X3D，.NET SDK 10.0.405，Release，`394e848` → `1bd491b`。源码使用独立桌面、临时 DPAPI 文件和模拟服务；非安装包或 Store。`--models-ui` 按 492×610、580×750 DIP 在 96/144 DPI 离屏渲染列表，首连另测 120 DPI。未改变系统缩放，未复测 Mac、物理输入、真实账号或服务商耗时。
@@ -94,7 +96,7 @@ Windows 列依据[使用指南和测试入口](../windows/README.md)。实现记
 | P0 | 跟看、历史、双窗、Esc | `--watch-ui` 当前句与倒序历史分别点读，旧句不带后文。[双窗](https://github.com/user-attachments/assets/46712775-b18c-48ac-94c1-35c6a46ba823)移动避让，Esc 先关菜单再[仅留跟看](https://github.com/user-attachments/assets/95400cae-9dbc-45f7-8a2f-e3fe1902d1fa) | Windows 跟看按句号拆分最后一帧，暂停精读保留完整输入。浅灰、黑底两档已渲染；样例窗口恢复 WPF 激活，真实前台焦点、WGC 与桌面合成待测 |
 | P0 | 原句和短语内直接点词 | `--cards`、`--cards-ui`、`--watch-ui` [标题点 call](https://github.com/user-attachments/assets/20755e96-c480-4292-b3d9-873fc6b1ea66) → [独立星标](https://github.com/user-attachments/assets/5310172f-9e65-4887-909b-bc56148d5a88)，等待中切词、返回原卡和分页通过。复审 `db20285`：3D and D 仅独立 D 可选且序号为 1；Chat 和 Responses 均不提交 3D 内的 D | 原生选文、键盘与过滤菜单保留；检查使用 WPF 字形命中和路由事件，非物理鼠标。Mac Build 50 同步词界，离线检查覆盖 3D and D |
 | P0 | 跟看小结收藏和词形还原 | `--watch-ui` [小结](https://github.com/user-attachments/assets/5be7b277-ab07-4205-a932-3657bd814ac6)与[单词本](https://github.com/user-attachments/assets/f30bc75a-1df4-4abb-abcd-423d688db34a)共用星标；`--notebook-ui` 另验两种词形和编辑重开 | Windows 保留独立单词本窗口，不发送同步请求 |
-| P0 | AI 提取授权和撤回 | `--controls-ui` [设置（同步主线后 db20285）](https://github.com/user-attachments/assets/480ba801-2b32-4e0f-a64b-aba20d045e4e)：切换接收方重置授权，撤回清空停止后的队列，迟到回复与重启均不恢复 | 保留 Windows 独立授权；公开 0.7.1 预览版不含该授权 |
+| P0 | AI 提取授权和撤回 | `--models-ui` [精读原地继续、设置首行撤回、跟看单独开启](https://github.com/WhatsFish/LineLens/pull/44#issuecomment-8245591368)；`--controls-ui` 切换接收方重置授权，撤回清空停止后的队列，迟到回复与重启均不恢复 | 保留 Windows 明确授权，不默认向中转发送文字；新入口仅源码 |
 | P1 | [设置分区与返回精读](macos/0.8.6/settings.png) | Windows 源码 `--models-ui`：492 × 610 主窗 Magpie / English 首连，WPF 96、120、144 DPI；`--controls-ui`：深浅主题、模型入口、改键、Tab、Esc、未保存提示、取消测试与下载、模拟升级；`--cards-ui`：诊断末项及返回保留精读位置 | 对齐 Mac 同窗导航与主题，Windows 已应用的改键等不回滚。0.8.5 仍为模态，新导航未发布；独立桌面验证，未改系统缩放或复测 Mac |
 | P1 | 就绪条展开回主页、关闭、改键 | `--watch-ui` [就绪条](https://github.com/user-attachments/assets/90c5b354-8482-45e5-9da5-b9296d9d9608)：就绪恢复单词本，箭头回精读，× 后按键仍可用；改键与冲突回退通过 | 模拟注册，未占用全局热键；源码版可恢复最小化的设置或展开返回精读 |
 | P1 | [就绪条](macos/0.8.6/standby.png)精读与跟看 | Windows `--watch-ui` 检查非激活样式、无目标重试与不复用旧窗口。交互桌面以独立 `--source` 播放自制字幕，系统鼠标输入分别点击两项，对照 Ctrl+Shift+Alt+7/8 | Mac 两项为平面快捷操作。Windows 源码实测四次均取到样例 WGC 字幕，未弹主页；跟看保持视频前台，精读卡获焦。鼠标精读 Esc 一次返回，组合键精读后首次 Esc 未收起，原因待核。Windows 0.8.5 已发布 |
