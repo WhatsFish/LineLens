@@ -92,7 +92,8 @@ public partial class MainWindow
     {
         if (FollowPanel == null)
         {
-            FollowPanel = new FollowWindow(Follow, StudyCaption, () => settings, writeNotes, Book);
+            FollowPanel = new FollowWindow(Follow, StudyCaption, PermissionCandidate, writeNotes, Book);
+            FollowPanel.GrantText += service => GrantPermission(service, discoveredSelection || settings == null);
             FollowPanel.Closed += (_, _) => { FollowPanel = null; UpdateStandby(); };
         }
         Standby?.Hide();

@@ -40,6 +40,7 @@ public partial class SettingsPage : UserControl, IDisposable
         Entries.Text = timings?.Entries.Count > 0 ? string.Join("\n\n", timings.Entries) : "还没有精读或查词记录。";
         this.store = store;
         this.transport = transport;
+        if (!store.Exists && current is { Model.Length: > 0 }) temporary = current;
         local = nearby ?? [];
         refreshTimer.Tick += Recheck;
         Advanced.Expanded += (_, _) => KeyPanel.Visibility = Visibility.Visible;
@@ -87,7 +88,7 @@ public partial class SettingsPage : UserControl, IDisposable
             ShowProvider();
         };
         BeginEdit(current, models);
-        if (!unreadable && (connections.Profiles.Length > 0 || current == null)) ShowConnections();
+        if (!unreadable && (connections.Profiles.Length > 0 || current == null || temporary != null)) ShowConnections();
         Address.TextChanged += (_, _) => Changed(recipient: true);
         Service.SelectionChanged += (_, _) => Changed(recipient: true);
         Protocol.SelectionChanged += (_, _) => Changed(recipient: true);

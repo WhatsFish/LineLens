@@ -96,6 +96,7 @@
                         <TextBlock x:Name="SectionTitle" Style="{StaticResource Heading}" FontSize="17" FontWeight="Bold" Text="模型与连接"/>
                     </DockPanel>
                     <StackPanel x:Name="ConnectionList">
+                        <TextBlock x:Name="ListError" Style="{StaticResource Status}" Foreground="{DynamicResource Warning}"/>
                         <ItemsControl x:Name="Rows">
                             <ItemsControl.Template>
                                 <ControlTemplate TargetType="ItemsControl">
@@ -120,6 +121,8 @@
                                                 </Style>
                                             </Border.Style>
                                             <DockPanel>
+                                                <TextBlock DockPanel.Dock="Bottom" Margin="14,0,14,10" Visibility="{Binding Explain}"
+                                                           Style="{StaticResource Note}" Text="{Binding Disclosure}"/>
                                                 <Button DockPanel.Dock="Right" Click="EditConnection" Background="Transparent"
                                                         ToolTip="{Binding EditLabel}" AutomationProperties.Name="{Binding EditLabel}" Padding="12,8">
                                                     <Path Data="M1,3 H5 M9,3 H17 M1,9 H10 M14,9 H17 M1,15 H5 M9,15 H17
@@ -127,6 +130,11 @@
                                                                 M5,15 A2,2 0 1 1 9,15 A2,2 0 1 1 5,15"
                                                           Width="18" Height="18" Stroke="{DynamicResource Secondary}" StrokeThickness="1.2"/>
                                                 </Button>
+                                                <Button DockPanel.Dock="Right" Click="ChangeTextAccess" Visibility="{Binding Selected}"
+                                                        Content="{Binding Action}" VerticalAlignment="Center" Padding="9,5" Margin="6,0,0,0"
+                                                        FontSize="13" AutomationProperties.AutomationId="TextPermission"
+                                                        Background="{DynamicResource Paper}" Foreground="{DynamicResource Accent}"
+                                                        ToolTip="{Binding PermissionHint}"/>
                                                 <Button Click="SelectConnection" HorizontalContentAlignment="Stretch" Background="Transparent"
                                                         AutomationProperties.Name="{Binding Label}" ToolTip="{Binding Label}" Padding="12,8,0,8">
                                                     <DockPanel>
@@ -156,7 +164,6 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                         <TextBlock x:Name="EmptyList" Style="{StaticResource Note}" Text="未检测到本机模型，可启动服务或添加连接。"/>
-                        <TextBlock x:Name="ListError" Style="{StaticResource Status}" Foreground="{DynamicResource Warning}"/>
                     </StackPanel>
                     <StackPanel x:Name="Editor">
                         <DockPanel Margin="0,8,0,0">

@@ -102,6 +102,12 @@
                                    VerticalAlignment="Center" LineHeight="21" FontWeight="SemiBold" FontSize="17"/>
                     </Grid>
                 </Button>
+                <local:TextPermission x:Name="ExtractionPermission" Margin="0,3,0,10">
+                    <local:TextPermission.Resources>
+                        <SolidColorBrush x:Key="Accent" Color="#70E8C4"/>
+                        <SolidColorBrush x:Key="Paper" Color="#102F2B"/>
+                    </local:TextPermission.Resources>
+                </local:TextPermission>
                 <StackPanel x:Name="LearningBar" Margin="0,2,0,9">
                     <Border x:Name="ExtractionNotice" CornerRadius="9" Margin="0,7,0,0" Padding="9,6"
                             Background="#0EFFFFFF" Visibility="Collapsed">

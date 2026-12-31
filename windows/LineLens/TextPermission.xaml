@@ -1,0 +1,18 @@
+<UserControl x:Class="LineLens.TextPermission"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Focusable="False" Visibility="Collapsed" Foreground="{DynamicResource Ink}">
+    <StackPanel>
+        <ScrollViewer MaxHeight="76" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <TextBlock x:Name="Recipient" TextWrapping="Wrap" FontWeight="SemiBold" FontSize="14"
+                       AutomationProperties.LiveSetting="Polite"/>
+        </ScrollViewer>
+        <TextBlock x:Name="Scope" TextWrapping="Wrap" Margin="0,6,0,10" FontSize="13" LineHeight="19"
+                   Foreground="{DynamicResource Secondary}"/>
+        <WrapPanel>
+            <Button x:Name="Allow" Content="允许并继续" FontWeight="SemiBold" Padding="12,6"
+                    Background="{DynamicResource Accent}" Foreground="{DynamicResource Paper}"/>
+            <Button x:Name="Decline" Content="暂不允许" Margin="8,0,0,0" Padding="10,6" Background="Transparent"/>
+        </WrapPanel>
+    </StackPanel>
+</UserControl>

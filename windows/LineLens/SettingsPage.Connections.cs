@@ -9,6 +9,7 @@ namespace LineLens;
 public partial class SettingsPage
 {
     private readonly Connections connections;
+    private readonly ModelSettings? temporary;
     private readonly bool unreadable;
     private ModelSettings? editing;
     private bool loading;
@@ -21,10 +22,14 @@ public partial class SettingsPage
     {
         public string Title => ModelPreset.Resolve(Profile.Provider, Profile.PresetId)?.Name ??
             (Profile.Provider == Provider.Magpie ? "Magpie" : Profile.Address);
-        public string Status => Automatic ? "本机" : Profile.AllowText ? "" : "未授权";
+        public string Status => Automatic ? "本机" : Profile.AllowText || Active ? "" : "未授权";
         public string Label => $"{(Active ? "已选择 " : "")}{Title} · {Profile.Model} {Status}";
         public string EditLabel => $"编辑 {Title}";
         public Visibility Selected => Active ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility Explain => Active && !Profile.AllowText ? Visibility.Visible : Visibility.Collapsed;
+        public string Action => Profile.AllowText ? "撤回授权" : "允许发送文字";
+        public string Disclosure => $"{Profile.Address}\n{ModelSettings.Disclosure}";
+        public string PermissionHint => Profile.AllowText ? "停止待发请求，已发送的文字无法收回。" : Profile.Recipient;
         public Visibility Divider => First ? Visibility.Collapsed : Visibility.Visible;
         public ImageSource Icon => ProviderIcon(Profile.ServiceId);
     }
@@ -72,14 +77,29 @@ public partial class SettingsPage
         if (IsLoaded) RefreshConnections(this, new());
     }
 
+    private void ChangeTextAccess(object sender, RoutedEventArgs e)
+    {
+        if (disposed || sender is not Button { DataContext: ConnectionRow { Active: true } row } ||
+            row.Profile != (connections.Active ?? temporary) || !ConnectionList.IsVisible) return;
+        var active = row.Profile;
+        try
+        {
+            Value = store.SetPermission(active, !active.AllowText, unsaved: active == temporary);
+            Models = DirectoryFor(active) ?? [];
+            Saved?.Invoke();
+        }
+        catch (StudyException ex) { ListError.Text = ex.Message; }
+    }
+
     private void RenderRows()
     {
         var rows = new List<ConnectionRow>();
-        foreach (var profile in connections.Profiles)
+        if (temporary != null) rows.Add(new(temporary, true, false, true));
+        foreach (var profile in connections.Profiles.OrderByDescending(p => p == connections.Active))
             rows.Add(new(profile, profile == connections.Active, false, rows.Count == 0));
         foreach (var service in local)
         {
-            if (connections.Profiles.Any(p => p.ModelsEndpoint() == service.Profile.ModelsEndpoint())) continue;
+            if (rows.Any(row => row.Profile.ModelsEndpoint() == service.Profile.ModelsEndpoint())) continue;
             rows.Add(new(service.Profile, false, true, rows.Count == 0));
         }
         Rows.ItemsSource = rows;

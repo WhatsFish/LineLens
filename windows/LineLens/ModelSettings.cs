@@ -68,6 +68,20 @@ internal sealed class ModelSettings
     // to send text to a newly discovered or configured service.
     public bool AllowText { get; init; }
 
+    internal string Recipient => $"{ModelPreset.Resolve(Provider, PresetId)?.Name ??
+        (Provider == Provider.Magpie ? "Magpie" : "自定义")} · {Model}\n{Address}";
+
+    internal const string Disclosure = "发送原句、选词或重点及最多 8 句前文，用于翻译和讲解。开启 AI 提取时发送当前及后续字幕生成小结。本机服务也可能转发。记住此授权，可在设置中撤回。";
+
+    internal ModelSettings WithPermission(bool allow) => new()
+    {
+        Provider = Provider, PresetId = PresetId, Model = Model, Address = Address, Chat = Chat, Key = Key,
+        FastStudy = FastStudy, Streaming = Streaming, Transport = Transport, AllowText = allow, NeedsValidation = !allow
+    };
+
+    internal bool SameRecipient(ModelSettings other) => Provider == other.Provider && PresetId == other.PresetId &&
+        Address == other.Address && Chat == other.Chat && Key == other.Key && Model == other.Model;
+
     public void RequireTextPermission()
     {
         if (!AllowText) throw new StudyException("文字仍在本机。请在「设置」中允许向当前模型发送文字后再试。");
@@ -135,6 +149,19 @@ internal sealed class SettingsStore(string path)
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LineLens", "model.dat"));
 
     public ModelSettings? Load() => Read().Active;
+
+    internal ModelSettings SetPermission(ModelSettings expected, bool allow, bool unsaved)
+    {
+        var saved = Read();
+        var active = saved.Active;
+        bool matches = active == null ? unsaved && !Exists :
+            !unsaved && active.SameRecipient(expected) && active.AllowText == expected.AllowText;
+        if (!matches)
+            throw new StudyException("连接已更改，请重新选择模型。");
+        var updated = expected.WithPermission(allow);
+        Write(saved.Replace(active, updated));
+        return updated;
+    }
 
     public Connections Read()
     {

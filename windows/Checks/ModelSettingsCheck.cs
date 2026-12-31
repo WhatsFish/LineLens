@@ -99,11 +99,185 @@ internal static class ModelSettingsCheck
             await CheckConnections(store, path, folder.FullName, directory);
             await CheckLocalDiscovery(store, folder.FullName, directory);
             await CheckSwitch(store, folder.FullName, directory);
+            await CheckInlineConsent(store, path, folder.FullName, directory);
         }
             finally
             {
                 store.Save(null);
                 folder.Delete(true);
+            }
+        }
+
+        private static async Task CheckInlineConsent(SettingsStore store, string path, string folder, string? directory)
+        {
+            await using var mock = new MockTutor();
+            await mock.StartAsync();
+            mock.ContinueStream.TrySetResult();
+            store.Save(ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address));
+            var video = new SampleWindow { ShowActivated = false, ShowInTaskbar = false };
+            video.Show();
+            var target = Program.Target(video);
+            int captures = 0;
+            const string line = "We decided to call it a day.";
+            var follow = new FollowSession((_, _) => { captures++; return Task.FromResult(line); }, folder);
+            var main = new MainWindow(store, null, dataFolder: folder, follow: follow)
+                { Width = 492, Height = 610, ShowActivated = false, ShowInTaskbar = false };
+            main.Show();
+            static Button Access(MainWindow window)
+            {
+                window.UpdateLayout();
+                return LearningUiCheck.Descendants(window.Preferences!.Rows).OfType<Button>().Single(b =>
+                    b.IsVisible && System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "TextPermission");
+            }
+            async Task Shot(FrameworkElement surface, string name)
+            {
+                await main.Dispatcher.InvokeAsync(main.UpdateLayout, DispatcherPriority.ApplicationIdle);
+                if (directory != null) UiCapture.Save(UiCapture.Render(surface, surface == main.Content ? main.Background : Brushes.Transparent),
+                    Path.Combine(directory, name + ".png"));
+            }
+            try
+            {
+                await main.Book.InitializeAsync();
+                main.ApplyTheme(false);
+                Click(main.Settings);
+                await Shot((FrameworkElement)main.Content, "permission-settings");
+                Require(Equals(Access(main).Content, "允许发送文字") && LearningUiCheck.Descendants(main.Preferences!.Rows)
+                    .OfType<TextBlock>().Any(t => t.IsVisible && t.Text.Contains(mock.Address)), "Missing current connection grant");
+                Click(main.ReturnToStudy);
+                main.Result.Text = line;
+                Click(main.Study);
+                await Shot((FrameworkElement)main.Content, "permission-home");
+                Require(main.Permission.IsVisible && main.Permission.Recipient.Text.Contains(mock.Address), "No home grant");
+                Click(main.Permission.Decline);
+                Require(!main.Permission.IsVisible && main.Result.Text == line && main.Study.IsEnabled, "Decline lost the sentence");
+                Click(main.Study);
+                main.Result.Text = "Changed.";
+                Click(main.Permission.Allow);
+                Require(!main.Permission.IsVisible && !store.Load()!.AllowText && mock.Requests.IsEmpty, "Edited prompt granted consent");
+                main.OnShortcut(() => target);
+                await Until(() => main.Reading?.Original.Text == line, "consent caption");
+                await Shot(main.Reading!.Surface, "permission-reading");
+                Require(captures == 1 && mock.Requests.IsEmpty && mock.Validations == 0, "Request before consent");
+                var card = main.Reading!;
+                Require(card.Permission.IsVisible && !card.Retry.IsVisible && card.Dismiss.IsVisible &&
+                    card.Permission.Allow.TranslatePoint(new Point(0, card.Permission.Allow.ActualHeight), card).Y < card.ActualHeight &&
+                    card.Permission.Decline.IsKeyboardFocused, "Unreachable permission actions or unsafe initial focus");
+                using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    Click(card.Permission.Allow);
+                    Require(card.Permission.IsVisible && card.Activity.Text.Contains("保存") && mock.Requests.IsEmpty &&
+                        !store.Load()!.AllowText, "Failure to persist sent the request");
+                }
+                Click(card.Permission.Allow);
+                Click(card.Permission.Allow);
+                await Until(() => main.CopyNotes.IsEnabled, "one-click study");
+                Require(captures == 1 && mock.Requests.Single().Line == line && mock.Validations == 0 &&
+                    new SettingsStore(path).Load() is { AllowText: true, NeedsValidation: false } && !follow.Learning.Enabled,
+                    "Permission duplicated OCR, posted validation, started extraction or failed restart");
+                Click(card.Dismiss);
+                main.WindowState = WindowState.Normal;
+                Click(main.Settings);
+                await Shot((FrameworkElement)main.Content, "permission-revoke");
+                Require(Equals(Access(main).Content, "撤回授权"), "Missing revoke");
+                Click(Access(main));
+                Require(!store.Load()!.AllowText && !main.CopyNotes.IsEnabled, "Revoke failed");
+                main.OnShortcut(() => target);
+                await Until(() => main.Reading?.Permission.IsVisible == true, "ask after revoke");
+                var old = main.Reading!.Permission;
+                main.HandleShortcut(System.Windows.Input.Key.Escape, System.Windows.Input.ModifierKeys.None);
+                Click(old.Allow);
+                Require(mock.Requests.Count == 1 && !store.Load()!.AllowText && main.Reading == null, "Esc allowed a late grant");
+                main.WindowState = WindowState.Normal;
+                main.Result.Text = "She was reluctant to call it a day.";
+                await WordCheck.ChooseAsync(main, "reluctant");
+                Require(main.Permission.Scope.Text.Contains("reluctant") && mock.Requests.Count == 1, "Lookup sent without consent");
+                mock.FinishEntry.TrySetResult();
+                Click(main.Permission.Allow);
+                await Until(() => main.CopyNotes.IsEnabled, "continue word lookup");
+                Require(mock.Requests.Count == 2 && mock.Lookups.Single().Focus == "reluctant", "Lookup resumed as sentence");
+                Click(main.Settings);
+                Click(Access(main));
+                Click(main.Settings);
+                Click(Access(main));
+                Require(store.Load()!.AllowText && mock.Requests.Count == 2 && mock.Validations == 0 &&
+                    mock.Batches.IsEmpty && !follow.Learning.Enabled, "Settings grant replayed text");
+                Click(main.Settings);
+                Click(Access(main));
+                Click(main.Study);
+                await Until(() => main.Permission.IsVisible, "prompt before external change");
+                store.Save(ModelSettings.Magpie("other", mock.Address));
+                Click(main.Permission.Allow);
+                Require(store.Load() is { Model: "other", AllowText: false } && mock.Requests.Count == 2 &&
+                    main.Status.Text.Contains("连接已更改"), $"Stale connection inherited consent: {main.Status.Text}, requests={mock.Requests.Count}");
+                Console.WriteLine("PASS home/overlay grant, decline/edit/Esc, locked save, single capture and POST, lookup, revoke, restart, stale recipient");
+            }
+            finally { main.Close(); video.Close(); }
+            store.Save(null);
+            var discovered = new MainWindow(store, null, mock.Address, dataFolder: folder) { ShowInTaskbar = false };
+            discovered.Show();
+            try
+            {
+                await discovered.Book.InitializeAsync();
+                await Until(() => discovered.ModelName.Text.Contains(ModelSettings.DefaultModel), "temporary Magpie");
+                discovered.Result.Text = line;
+                Click(discovered.Study);
+                Require(!store.Exists && discovered.Permission.IsVisible, "Discovery implied permission");
+                Click(discovered.Permission.Allow);
+                await Until(() => discovered.CopyNotes.IsEnabled, "use unsaved Magpie");
+                Require(store.Load() is { AllowText: true, Key: "" } granted && granted.Address == mock.Address &&
+                    mock.Requests.Count == 3 && mock.Validations == 0, "Unsaved grant not bound to exact service");
+            }
+            finally { discovered.Close(); }
+            store.Save(ModelSettings.Magpie(ModelSettings.DefaultModel, mock.Address));
+            var source = new SampleWindow { ShowActivated = false, ShowInTaskbar = false };
+            source.Show();
+            var live = new FollowSession(async (_, token) => { await Task.Delay(Timeout.Infinite, token); return ""; }, folder);
+            var viewer = new MainWindow(store, null, dataFolder: folder, follow: live) { ShowInTaskbar = false };
+            viewer.Show();
+            try
+            {
+                await viewer.Book.InitializeAsync();
+                var videoTarget = Program.Target(source);
+                viewer.OnFollowShortcut(videoTarget);
+                var panel = viewer.FollowPanel!;
+                live.RecordStudy(videoTarget, "Time to go home.");
+                live.RecordStudy(videoTarget, line);
+                Click(panel.LiveCard);
+                await Until(() => viewer.Reading?.Permission.IsVisible == true, "history permission");
+                live.RecordStudy(videoTarget, "Do not include this.");
+                mock.ExpectedPrevious = "Time to go home.";
+                Click(viewer.Reading!.Permission.Allow);
+                await Until(() => viewer.CopyNotes.IsEnabled, "resume with frozen history");
+                Require(mock.Requests.Count == 4 && mock.Requests.Last().Previous == mock.ExpectedPrevious &&
+                    !live.Learning.Enabled && mock.Batches.IsEmpty, "History grant changed context or started extraction");
+                Click(viewer.Reading.Dismiss);
+                viewer.WindowState = WindowState.Normal;
+                Click(viewer.Settings);
+                Click(Access(viewer));
+                LearningUiCheck.Toggle(panel.OptIn);
+                await viewer.Dispatcher.InvokeAsync(panel.UpdateLayout, DispatcherPriority.ApplicationIdle);
+                Require(panel.ExtractionPermission.IsVisible && !live.Learning.Enabled && mock.Batches.IsEmpty, "Premature extraction");
+                if (directory != null) UiCapture.Save(UiCapture.Render(panel.PanelSurface, Brushes.Transparent),
+                    Path.Combine(directory, "permission-follow.png"));
+                Click(panel.ExtractionPermission.Decline);
+                Require(!store.Load()!.AllowText && !live.Learning.Enabled, "Follow decline persisted");
+                LearningUiCheck.Toggle(panel.OptIn);
+                live.RecordStudy(videoTarget, "Only the current caption.");
+                Click(panel.ExtractionPermission.Allow);
+                await Until(() => mock.Batches.Count == 1, "explicit extraction");
+                Require(mock.Batches.Single().SequenceEqual(["Only the current caption."]), "Replayed pre-consent captions");
+                Click(viewer.Settings);
+                Click(Access(viewer));
+                live.RecordStudy(videoTarget, "Stay local.");
+                Require(!live.Learning.Enabled && mock.Batches.Count == 1 && !store.Load()!.AllowText, "Revocation failed");
+                Console.WriteLine("PASS unsaved Magpie, frozen context, no automatic extraction, follow decline and explicit start, no replay");
+            }
+            finally
+            {
+                viewer.FollowPanel?.Close();
+                viewer.Close();
+                source.Close();
+                await live.Completion;
             }
         }
 
@@ -201,7 +375,7 @@ internal static class ModelSettingsCheck
                 await Until(() => page.Rows.Items.Count == 6, "local recheck without duplicate Magpie");
                 Require(api.Routes.Count == 9 && store.Load()?.Key == saved.Profiles[0].Key, "Recheck changed saved credentials");
                 await Shot("connections-detected", 144);
-                Click(ConnectionButton(page, 0, true));
+                Click(ConnectionButton(page, 1, true));
                 Require(page.Secret.Password == key && page.Dashboard.NavigateUri.Host == "platform.moonshot.cn" &&
                     page.ProviderHint.Text.Contains("api.moonshot.cn") && !page.Advanced.IsExpanded, "Kimi editor or key entry");
                 await Shot("connection-editor", 144);
@@ -232,6 +406,7 @@ internal static class ModelSettingsCheck
             { AllowAutoRedirect = false, UseProxy = false, UseCookies = false })
         {
             internal bool Online;
+            internal bool OnlyMagpie;
             internal List<int> Ports { get; } = [];
 
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
@@ -243,7 +418,7 @@ internal static class ModelSettingsCheck
                 {
                     Require(uri.PathAndQuery == "/v1/models" && request.Content == null, "Discovery sent user content");
                     Ports.Add(uri.Port);
-                    request.RequestUri = new Uri(mock.Address + (Online ? "" : "/denied") + "/models");
+                    request.RequestUri = new Uri(mock.Address + (Online && (!OnlyMagpie || uri.Port == 3425) ? "" : "/denied") + "/models");
                 }
                 else
                 {
@@ -332,6 +507,31 @@ internal static class ModelSettingsCheck
                 Console.WriteLine("PASS welcome and local restart without probes, anonymous late discovery, back, direct selection, explicit validation x1 and deduplication");
             }
             finally { main.Close(); }
+            store.Save(null);
+            routes.Online = routes.OnlyMagpie = true;
+            var single = Start();
+            try
+            {
+                await single.Book.InitializeAsync();
+                Click(single.Tour!.ConnectModel);
+                await Until(() => single.ModelButton.ToolTip?.ToString()?.Contains("检测到 1") == true, "single local preset");
+                Click(single.ReturnToStudy);
+                single.Tour!.Back();
+                single.Result.Text = "JSON.";
+                Click(single.Study);
+                Require(single.Permission.IsVisible && single.Permission.Recipient.Text.Contains(ModelSettings.MagpieAddress) &&
+                    !store.Exists && mock.Requests.IsEmpty, "Discovery auto-selected the only model");
+                Click(single.TourButton);
+                single.Tour!.Back();
+                Click(single.Permission.Allow);
+                Require(!store.Exists && mock.Requests.IsEmpty && !single.Permission.IsVisible, "Tour left a stale grant active");
+                Click(single.Study);
+                Click(single.Permission.Allow);
+                await Until(() => single.CopyNotes.IsEnabled, "single local grant");
+                Require(store.Load() is { Provider: Provider.Magpie, Address: ModelSettings.MagpieAddress, AllowText: true } &&
+                    mock.Requests.Single().Line == "JSON." && mock.Validations == 1, "Unexpected sample or wrong preset");
+            }
+            finally { single.Close(); }
         }
 
         private static async Task CheckSwitch(SettingsStore store, string folder, string? directory)
@@ -369,20 +569,20 @@ internal static class ModelSettingsCheck
                     b.Validations == 0, "Custom B inherited A permission");
                 Click(main.Settings);
                 page = main.Preferences!;
-                Click(ConnectionButton(page, 1, true));
+                Click(ConnectionButton(page, 0, true));
                 Require(page.Secret.Password == b.Key && !page.Test.IsEnabled, "B editor leaked A key or permission");
                 page.ShareText.IsChecked = true;
                 Click(page.Enable);
                 await Until(() => main.Preferences == null, "enable B");
                 Require(b.Validations == 1 && main.Result.Text == "Keep my draft." && b.Requests.IsEmpty, "Draft replaced or sent");
-                void Select(int index, MockTutor expected)
+                void SwitchTo(MockTutor expected)
                 {
                     Click(main.Settings);
-                    Click(ConnectionButton(main.Preferences!, index, false));
+                    Click(ConnectionButton(main.Preferences!, 1, false));
                     Require(store.Load() is { AllowText: true } active && active.Address == expected.Address &&
                         active.Key == expected.Key && main.Preferences == null, "Switch lost receiver or permission");
                 }
-                Select(0, a);
+                SwitchTo(a);
                 a.StudyReply = (_, _) => late.Task;
                 Click(main.Study);
                 await Until(() => a.Requests.Count == 1, "A in flight");
@@ -390,7 +590,7 @@ internal static class ModelSettingsCheck
                 learning.Enable(store.Load()!, new Caption("Never forward this.", DateTimeOffset.Now));
                 learning.Observe(new Caption("Queued only.", DateTimeOffset.Now));
                 Require(learning.PendingCount == 2 && learning.Busy, "No queued A extraction");
-                Select(1, b);
+                SwitchTo(b);
                 await learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
                 Require(!learning.Enabled && learning.PendingCount == 0 && a.Batches.IsEmpty && b.Batches.IsEmpty &&
                     b.Requests.IsEmpty && main.Study.IsEnabled, "Switch forwarded a queued line");
@@ -402,7 +602,7 @@ internal static class ModelSettingsCheck
                 await Task.Delay(120);
                 Require(main.Answer.Translation.Text == "我们选了咖啡。" && b.Requests.Single().Previous == "" &&
                     b.Batches.IsEmpty && a.Batches.IsEmpty, "Late A answer or context reached B");
-                Select(0, a);
+                SwitchTo(a);
                 Require(a.Validations == 1 && b.Validations == 1 && !main.CopyNotes.IsEnabled, "Switch retried validation or reused B answer");
                 a.StudyReply = (_, _) => Task.FromResult("回到原服务。\n词汇｜coffee｜咖啡\n本句用法｜这里指饮品。");
                 Click(main.Study);

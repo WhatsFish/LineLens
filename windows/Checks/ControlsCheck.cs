@@ -104,7 +104,9 @@ internal static class ControlsCheck
             registered[VideoChord.Follow]();
             await Caption("The discovered service has no permission.");
             Require(!main.Follow.Learning.Used && mock.Batches.IsEmpty, "Hotkey treated discovery as authorization");
-            Require(!main.FollowPanel!.OptIn.IsEnabled, "Unapproved header control was enabled");
+            LearningUiCheck.Toggle(main.FollowPanel!.OptIn);
+            Require(main.FollowPanel.ExtractionPermission.IsVisible, "Missing inline permission for detected service");
+            Click(main.FollowPanel.ExtractionPermission.Decline);
             Require(!main.Follow.Learning.Enabled && main.FollowPanel.OptIn.IsChecked == false &&
                 main.Follow.Extraction.Enabled && mock.Batches.IsEmpty, "Header bypassed permission");
             await Stop();

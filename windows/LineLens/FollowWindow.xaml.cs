@@ -30,6 +30,9 @@ public partial class FollowWindow : Window
         this.settings = settings;
         this.writeNotes = writeNotes;
         InitializeComponent();
+        ExtractionPermission.Allow.Content = "允许并开启提取";
+        ExtractionPermission.Allow.Click += AllowExtraction;
+        ExtractionPermission.Decline.Click += (_, _) => { ClearExtractionPermission(); RefreshLearning(); };
         Left = Math.Max(SystemParameters.WorkArea.Left, SystemParameters.WorkArea.Right - Width - 16);
         Top = SystemParameters.WorkArea.Top + 16;
         HistoryList.ItemsSource = past;

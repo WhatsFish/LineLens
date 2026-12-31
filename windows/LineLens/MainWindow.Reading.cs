@@ -96,6 +96,7 @@ public partial class MainWindow
             if (origin is { } position)
                 card.SourceInitialized += (_, _) => { card.Left = position.X; card.Top = position.Y; };
             BindCard(card.Explanation);
+            BindPermission(card.Permission);
             card.PreviewKeyDown += HandleKey;
             card.Full.Click += (_, _) => RestoreWindow();
             card.Dismiss.Click += Dismiss;
