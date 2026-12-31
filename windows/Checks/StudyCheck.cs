@@ -363,7 +363,7 @@ internal static class StudyCheck
     {
         page.UpdateLayout();
         var row = page.Rows.ItemContainerGenerator.ContainerFromIndex(index);
-        return LearningUiCheck.Descendants(row).OfType<Button>().Single(b => Equals(b.Content, "编辑") == edit);
+        return LearningUiCheck.Descendants(row).OfType<Button>().Single(b => AutomationProperties.GetName(b).StartsWith("编辑 ") == edit);
     }
 
     internal static Task Configure(MainWindow main, MockTutor mock) => SaveModel(main, dialog =>
@@ -379,7 +379,11 @@ internal static class StudyCheck
     {
         Click(main.Settings);
         var page = main.Preferences!;
-        if (page.Rows.Items.Count > 0) Click(ConnectionButton(page, 0, true));
+        if (page.ConnectionList.Visibility == Visibility.Visible)
+        {
+            if (page.Rows.Items.Count > 0) Click(ConnectionButton(page, 0, true));
+            else Click(page.AddService);
+        }
         configure(page);
         Click(page.Enable);
         await Until(() => main.Preferences == null || page.Enable.IsEnabled, "save model");

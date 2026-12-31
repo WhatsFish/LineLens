@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
 using System.Xml.Linq;
 
 namespace LineLens;
@@ -12,17 +13,19 @@ public partial class SettingsPage
     private ModelSettings? editing;
     private bool loading;
     private CancellationTokenSource? detection;
-    private readonly Dictionary<string, string[]> catalogs = [];
+    private LocalModels[] local;
+    internal event Action<LocalModels[]>? Discovered;
+    private readonly DispatcherTimer refreshTimer = new() { Interval = TimeSpan.FromSeconds(5) };
 
-    private sealed record ConnectionRow(ModelSettings Profile, bool Active, string Status, bool Listed)
+    private sealed record ConnectionRow(ModelSettings Profile, bool Active, bool Automatic, bool First)
     {
         public string Title => ModelPreset.Resolve(Profile.Provider, Profile.PresetId)?.Name ??
             (Profile.Provider == Provider.Magpie ? "Magpie" : Profile.Address);
-        public string Model => Profile.AllowText ? Profile.Model : $"仅本地 · {Profile.Model}";
-        public string Label => $"{Check} {Title} · {Model} · {Status}";
+        public string Status => Automatic ? "本机" : Profile.AllowText ? "" : "未授权";
+        public string Label => $"{(Active ? "已选择 " : "")}{Title} · {Profile.Model} {Status}";
         public string EditLabel => $"编辑 {Title}";
-        public string Check => Active ? "✓" : "";
-        public Visibility Hit => Listed ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility Selected => Active ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility Divider => First ? Visibility.Collapsed : Visibility.Visible;
         public ImageSource Icon => ProviderIcon(Profile.ServiceId);
     }
 
@@ -65,24 +68,32 @@ public partial class SettingsPage
         ConnectionList.Visibility = AddService.Visibility = Visibility.Visible;
         SectionTitle.Text = "模型与连接";
         Enable.IsDefault = false;
-        RenderRows(false);
+        RenderRows();
+        if (IsLoaded) RefreshConnections(this, new());
     }
 
-    private void RenderRows(bool checking)
+    private void RenderRows()
     {
-        Rows.ItemsSource = connections.Profiles.Select(profile =>
+        var rows = new List<ConnectionRow>();
+        foreach (var profile in connections.Profiles)
+            rows.Add(new(profile, profile == connections.Active, false, rows.Count == 0));
+        foreach (var service in local)
         {
-            var ids = Checkable(profile) ? catalogs.GetValueOrDefault(profile.ServiceId) : null;
-            bool hit = ids?.Contains(profile.Model) == true;
-            string status = !Checkable(profile) ? "手动测试" : hit ? "已连接" :
-                ids != null ? "未列出" : checking ? "检测中" : "待验证";
-            return new ConnectionRow(profile, profile == connections.Active, status, hit);
-        }).ToArray();
+            if (connections.Profiles.Any(p => p.ModelsEndpoint() == service.Profile.ModelsEndpoint())) continue;
+            rows.Add(new(service.Profile, false, true, rows.Count == 0));
+        }
+        Rows.ItemsSource = rows;
+        EmptyList.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void SelectConnection(object sender, RoutedEventArgs e)
     {
         if (disposed || sender is not Button { DataContext: ConnectionRow row }) return;
+        if (row.Automatic)
+        {
+            BeginEdit(row.Profile, DirectoryFor(row.Profile));
+            return;
+        }
         if (row.Active)
         {
             Discarded?.Invoke();
@@ -90,7 +101,7 @@ public partial class SettingsPage
         }
         try
         {
-            Models = Checkable(row.Profile) ? catalogs.GetValueOrDefault(row.Profile.ServiceId) ?? [] : [];
+            Models = DirectoryFor(row.Profile) ?? [];
             Commit(connections with { Selected = row.Profile.ConnectionId });
         }
         catch (StudyException ex) { ListError.Text = ex.Message; }
@@ -107,7 +118,7 @@ public partial class SettingsPage
     private void EditConnection(object sender, RoutedEventArgs e)
     {
         if (sender is Button { DataContext: ConnectionRow row })
-            BeginEdit(row.Profile, Checkable(row.Profile) ? catalogs.GetValueOrDefault(row.Profile.ServiceId) : null);
+            BeginEdit(row.Profile, DirectoryFor(row.Profile));
     }
 
     private void AddConnection(object sender, RoutedEventArgs e) => BeginEdit(null);
@@ -129,12 +140,14 @@ public partial class SettingsPage
 
     private void BeginEdit(ModelSettings? current, string[]? models = null)
     {
+        refreshTimer.Stop();
+        detection?.Cancel();
         loading = true;
         editing = current == null ? null : connections.Profiles.FirstOrDefault(p =>
             p.Provider == current.Provider && p.Address == current.Address);
         ConnectionList.Visibility = AddService.Visibility = Visibility.Collapsed;
         Editor.Visibility = Visibility.Visible;
-        BackToList.Visibility = connections.Profiles.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        BackToList.Visibility = unreadable ? Visibility.Collapsed : Visibility.Visible;
         Remove.Visibility = editing == null ? Visibility.Collapsed : Visibility.Visible;
         SectionTitle.Text = editing != null ? "编辑连接" : connections.Profiles.Length == 0 ? "连接你的第一个模型" : "添加服务";
         if (current?.Provider == Provider.Catalog)
@@ -150,10 +163,10 @@ public partial class SettingsPage
         Streaming.IsChecked = current?.Streaming ?? true;
         FastStudy.IsChecked = current?.FastStudy ?? true;
         ShareText.IsChecked = current?.AllowText == true;
-        if (current == null && catalogs.TryGetValue("magpie", out var local))
+        if (current == null && DirectoryFor(ModelSettings.Magpie()) is { } magpie)
         {
-            Model.ItemsSource = Models = local;
-            Model.Text = Tutor.PreferredModel(local);
+            Model.ItemsSource = Models = magpie;
+            Model.Text = Tutor.PreferredModel(magpie);
         }
         ShowProvider();
         loading = false;
@@ -166,84 +179,56 @@ public partial class SettingsPage
     {
         var preset = ModelPreset.Resolve(SelectedProvider, SelectedId);
         string id = preset?.Id ?? (SelectedProvider == Provider.Magpie ? "magpie" : "custom");
-        DiscoveryStatus.Visibility = Detect.Visibility = editing == null && (preset?.Local == true || id == "magpie")
-            ? Visibility.Visible : Visibility.Collapsed;
+        Detect.Visibility = Visibility.Collapsed;
         ServiceIcon.Source = ProviderIcon(id);
         Dashboard.NavigateUri = preset?.Dashboard;
         KeyLink.Text = preset?.Dashboard == null ? "" : "创建密钥 ↗";
         ProviderHint.Text = preset?.Hint ?? preset?.Address ?? "";
         Advanced.IsExpanded = SelectedProvider == Provider.Custom ||
             SelectedProvider == Provider.Magpie && Address.Text != ModelSettings.MagpieAddress;
+        UpdateKeyPanel();
         if (!loading)
         {
             Remove.Visibility = editing?.ServiceId == id ? Visibility.Visible : Visibility.Collapsed;
             if (editing != null) SectionTitle.Text = editing.ServiceId == id ? "编辑连接" : "添加服务";
         }
-        if (catalogs.TryGetValue(id, out var ids) && !loading && (preset?.Local == true || id == "magpie"))
+        if (!loading && local.FirstOrDefault(p => p.Profile.ServiceId == id) is { Ids: var ids })
         {
             Model.ItemsSource = Models = ids;
             Model.Text = id == "magpie" ? Tutor.PreferredModel(ids) : preset?.Models.FirstOrDefault(ids.Contains) ?? ids[0];
         }
     }
 
-    private static bool Checkable(ModelSettings profile) => profile.Provider != Provider.Custom &&
-        profile.Address == ModelSettings.DefaultAddress(profile.Provider, profile.PresetId);
+    private void UpdateKeyPanel()
+    {
+        bool anonymous = !Advanced.IsExpanded && Secret.Password.Length == 0 &&
+            local.Any(p => p.Profile.Provider == SelectedProvider && p.Profile.PresetId == SelectedId && p.Profile.Address == Address.Text);
+        KeyPanel.Visibility = anonymous ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private string[]? DirectoryFor(ModelSettings profile) => local.FirstOrDefault(p =>
+        p.Profile.ServiceId == profile.ServiceId && p.Profile.Address == profile.Address)?.Ids;
+
+    private void Recheck(object? sender, EventArgs e) => RefreshConnections(this, new());
 
     private async void RefreshConnections(object sender, RoutedEventArgs e)
     {
+        if (disposed || !ConnectionList.IsVisible) return;
+        refreshTimer.Stop();
         detection?.Cancel();
         using var current = new CancellationTokenSource();
         detection = current;
-        catalogs.Clear();
-        RenderRows(true);
-        DiscoveryStatus.Text = "正在检测本机服务…";
-        var probes = new List<ModelSettings> { ModelSettings.Magpie() };
-        probes.AddRange(ModelPreset.All.Where(p => p.Local).Select(p => new ModelSettings
-        {
-            Provider = Provider.Catalog, PresetId = p.Id, Address = p.Address, Model = "", Key = "", Chat = p.Protocol == "chat"
-        }));
-        if (ConnectionList.IsVisible)
-            probes.AddRange(connections.Profiles.Where(p => Checkable(p) && p.AllowText &&
-                ModelPreset.Resolve(p.Provider, p.PresetId) is { Local: false }));
-        async Task<(string Id, string[]? Models)> Probe(ModelSettings service)
-        {
-            var query = new ModelSettings { Provider = service.Provider, PresetId = service.PresetId, Address = service.Address,
-                Model = "", Chat = service.Chat, Key = service.Key, Transport = transport };
-            try
-            {
-                var ids = await Tutor.ModelsAsync(query, current.Token, service.Key.Length == 0 ? 2 : 5);
-                return (service.ServiceId, ids);
-            }
-            catch (StudyException) { return (service.ServiceId, null); }
-        }
+        if (Rows.Items.Count == 0) EmptyList.Text = "正在检测本机服务…";
         try
         {
-            var cloud = probes.Where(p => p.Key.Length != 0).Select(Probe).ToArray();
-            var localServices = probes.Where(p => p.Key.Length == 0).ToArray();
-            var results = await Task.WhenAll(localServices.Select(Probe));
-            if (current.IsCancellationRequested) return;
-            foreach (var (serviceId, ids) in results)
-                if (ids != null) catalogs[serviceId] = ids;
-            var found = localServices.Where(p => catalogs.ContainsKey(p.ServiceId))
-                .Select(p => $"{ModelPreset.Resolve(p.Provider, p.PresetId)?.Name ?? "Magpie"} · {catalogs[p.ServiceId].Length} 个模型");
-            DiscoveryStatus.Text = found.Any() ? "检测到 " + string.Join("，", found) : "未检测到本机模型，可启动服务后重新检测或手填。";
-            var id = SelectedProvider == Provider.Magpie ? "magpie" : SelectedId;
-            if (Editor.IsVisible && editing == null && id != null && DiscoveryStatus.IsVisible &&
-                Address.Text == ModelSettings.DefaultAddress(SelectedProvider, SelectedId) && Secret.Password.Length == 0 &&
-                catalogs.TryGetValue(id, out var local) && pending == null && ShareText.IsChecked != true)
-            {
-                loading = true;
-                string typed = Model.Text;
-                Model.ItemsSource = Models = local;
-                Model.Text = typed.Length > 0 && edited ? typed : id == "magpie" ? Tutor.PreferredModel(local) : local[0];
-                loading = false;
-                UpdateOptions();
-            }
-            var remote = await Task.WhenAll(cloud);
-            if (current.IsCancellationRequested) return;
-            foreach (var (serviceId, ids) in remote)
-                if (ids != null) catalogs[serviceId] = ids;
-            RenderRows(false);
+            var found = await LocalModels.DiscoverAsync(transport, current.Token);
+            bool changed = !found.Select(p => (p.Profile.ServiceId, p.Profile.Model))
+                .SequenceEqual(local.Select(p => (p.Profile.ServiceId, p.Profile.Model)));
+            local = found;
+            if (changed) RenderRows();
+            EmptyList.Text = "未检测到本机模型，可启动服务或添加连接。";
+            Discovered?.Invoke(found);
+            refreshTimer.Start();
         }
         catch (OperationCanceledException) when (current.IsCancellationRequested) { }
         finally { if (detection == current) detection = null; }

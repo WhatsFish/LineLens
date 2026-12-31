@@ -97,6 +97,7 @@ internal static class ModelSettingsCheck
             await CheckProfiles(store, path);
             await CheckKimiContention();
             await CheckConnections(store, path, folder.FullName, directory);
+            await CheckLocalDiscovery(store, folder.FullName, directory);
             await CheckSwitch(store, folder.FullName, directory);
         }
             finally
@@ -106,9 +107,10 @@ internal static class ModelSettingsCheck
             }
         }
 
-        private sealed class CatalogApi(string key) : HttpMessageHandler
+        private sealed class CatalogApi : HttpMessageHandler
         {
             public bool Offline = true;
+            public bool TimedOut;
             public List<string> Routes { get; } = [];
 
             protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
@@ -117,25 +119,17 @@ internal static class ModelSettingsCheck
                 Routes.Add(uri.AbsoluteUri);
                 Require(request.Method == HttpMethod.Get && request.Content == null &&
                     request.Headers.CacheControl is { NoCache: true, NoStore: true }, "Discovery must only read uncached catalogs");
-                string model;
-                if (uri.AbsoluteUri == "https://api.moonshot.cn/v1/models")
+                Require(uri.Host == "127.0.0.1" && uri.AbsolutePath == "/v1/models" && request.Headers.Authorization == null,
+                    "Unexpected local address or key");
+                if (Offline)
                 {
-                    Require(request.Headers.Authorization?.Parameter == key, "Wrong Kimi credential");
-                    model = "kimi-k3.2-flash";
+                    if (uri.Port == 3425) throw new HttpRequestException();
+                    if (uri.Port == 11434) return new(HttpStatusCode.OK) { Content = new StringContent("""{"data":[]}""") };
+                    try { await Task.Delay(Timeout.Infinite, token); }
+                    finally { TimedOut = true; }
                 }
-                else
-                {
-                    Require(uri.Host == "127.0.0.1" && uri.AbsolutePath == "/v1/models" && request.Headers.Authorization == null,
-                        "Unexpected local address or key");
-                    if (Offline)
-                    {
-                        if (uri.Port == 3425) throw new HttpRequestException();
-                        if (uri.Port == 11434) return new(HttpStatusCode.OK) { Content = new StringContent("""{"data":[]}""") };
-                        await Task.Delay(Timeout.Infinite, token);
-                    }
-                    model = uri.Port switch { 3425 => "English", 11434 => "ollama-text", 1234 => "studio-text",
-                        _ => throw new InvalidOperationException("Unexpected discovery port") };
-                }
+                string model = uri.Port switch { 3425 => "English", 11434 => "ollama-text", 1234 => "studio-text",
+                    _ => throw new InvalidOperationException("Unexpected discovery port") };
                 return new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new { data = new[] { new { id = model } } })) };
             }
         }
@@ -170,7 +164,7 @@ internal static class ModelSettingsCheck
             ModelSettings Custom(string host) => new() { Provider = Provider.Custom, Address = $"https://{host}.example.invalid/v1",
                 Model = "fixture-text", Key = Guid.NewGuid().ToString("N"), Chat = true, AllowText = host == "a" };
             store.Write(new([saved.Profiles[1], saved.Profiles[0], Custom("a"), Custom("b")], "magpie"));
-            var api = new CatalogApi(key);
+            var api = new CatalogApi();
             using var client = new HttpClient(api);
             var main = new MainWindow(store, null, dataFolder: folder)
                 { Width = 492, Height = 610, ShowActivated = false, ShowInTaskbar = false, Opacity = 0, SettingsTransport = client };
@@ -178,14 +172,11 @@ internal static class ModelSettingsCheck
             try
             {
                 await main.Book.InitializeAsync();
+                await Until(() => api.TimedOut, "slow local catalog timeout");
                 Click(main.Settings);
                 var page = main.Preferences!;
-                await Until(() => page.DiscoveryStatus.Text.StartsWith("未检测"), "offline, empty and slow local catalogs");
-                Require(api.Routes.Count == 4 && api.Routes.Distinct().Count() == 4, "Unexpected discovery fan-out");
-                api.Offline = false;
-                Click(page.Detect);
-                await Until(() => page.DiscoveryStatus.Text.Contains("LM Studio"), "local recheck");
-                Require(api.Routes.Count == 8 && page.DiscoveryStatus.Text.Contains("Ollama"), "Catalog was cached");
+                await Until(() => api.Routes.Count == 6, "startup and settings discovery");
+                Require(api.Routes.Distinct().Count() == 3 && page.Rows.Items.Count == 4, "Unexpected discovery fan-out");
                 async Task Shot(string name, int dpi)
                 {
                     main.ApplyTheme(dpi == 144);
@@ -202,8 +193,14 @@ internal static class ModelSettingsCheck
                 main.Height = 750;
                 await Shot("connections-default", 96);
                 await Shot("connections-default-dark", 144);
-                Require(LearningUiCheck.Descendants(page.Rows).OfType<TextBlock>().Count(t => t.Text == "已连接") == 2 &&
-                    LearningUiCheck.Descendants(page.Rows).OfType<TextBlock>().Count(t => t.Text == "✓") == 1, "Status and selection conflated");
+                Require(LearningUiCheck.Descendants(page.Rows).OfType<Button>().Count(b =>
+                    System.Windows.Automation.AutomationProperties.GetName(b).StartsWith("已选择 ")) == 1 &&
+                    !LearningUiCheck.Descendants(page.Rows).OfType<TextBlock>().Any(t => t.Text == "已连接"), "Status and selection conflated");
+                api.Offline = false;
+                Click(page.Detect);
+                await Until(() => page.Rows.Items.Count == 6, "local recheck without duplicate Magpie");
+                Require(api.Routes.Count == 9 && store.Load()?.Key == saved.Profiles[0].Key, "Recheck changed saved credentials");
+                await Shot("connections-detected", 144);
                 Click(ConnectionButton(page, 0, true));
                 Require(page.Secret.Password == key && page.Dashboard.NavigateUri.Host == "platform.moonshot.cn" &&
                     page.ProviderHint.Text.Contains("api.moonshot.cn") && !page.Advanced.IsExpanded, "Kimi editor or key entry");
@@ -217,8 +214,6 @@ internal static class ModelSettingsCheck
                     Require(page.Model.Text == (id == "ollama" ? "ollama-text" : "studio-text"), "Local model not selectable");
                 }
                 page.Model.Text = "manual";
-                Click(page.Detect);
-                await Until(() => api.Routes.Count >= 11 && page.DiscoveryStatus.Text.Contains("LM Studio"), "manual recheck");
                 Require(page.Model.Text == "manual" && store.Load()?.Model == "English", "Detection overwrote a draft or active service");
                 Click(main.ReturnToStudy);
                 Click(page.Discard);
@@ -229,6 +224,85 @@ internal static class ModelSettingsCheck
                 store.Write(remaining.Replace(remaining.Active, null));
                 Require(store.Read().Profiles.Length == 2 && store.Load() == null, "Removal silently activated another service");
                 Console.WriteLine("PASS interrupted DPAPI migration with/without consent, local offline/empty/timeout/recheck, Kimi and Magpie status, add/edit/remove");
+            }
+            finally { main.Close(); }
+        }
+
+        private sealed class LocalRoutes(MockTutor mock) : DelegatingHandler(new HttpClientHandler
+            { AllowAutoRedirect = false, UseProxy = false, UseCookies = false })
+        {
+            internal bool Online;
+            internal List<int> Ports { get; } = [];
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+            {
+                var uri = request.RequestUri!;
+                Require(uri.Host == "127.0.0.1" && uri.Port is 3425 or 11434 or 1234 && request.Headers.Authorization == null,
+                    "Local service received a key or unexpected address");
+                if (request.Method == HttpMethod.Get)
+                {
+                    Require(uri.PathAndQuery == "/v1/models" && request.Content == null, "Discovery sent user content");
+                    Ports.Add(uri.Port);
+                    request.RequestUri = new Uri(mock.Address + (Online ? "" : "/denied") + "/models");
+                }
+                else
+                {
+                    Require(Online && uri.AbsoluteUri == ModelSettings.MagpieAddress + "/responses", "Unexpected generation");
+                    request.RequestUri = new Uri(mock.Address + "/responses");
+                }
+                return base.SendAsync(request, token);
+            }
+        }
+
+        private static async Task CheckLocalDiscovery(SettingsStore store, string folder, string? directory)
+        {
+            store.Save(null);
+            await using var mock = new MockTutor();
+            await mock.StartAsync();
+            var routes = new LocalRoutes(mock);
+            using var client = new HttpClient(routes);
+            var main = new MainWindow(store, null, dataFolder: folder)
+                { Width = 492, Height = 610, ShowActivated = false, ShowInTaskbar = false, Opacity = 0, SettingsTransport = client };
+            main.Show();
+            try
+            {
+                await main.Book.InitializeAsync();
+                await Until(() => mock.CatalogRequests == 3, "startup GETs");
+                Click(main.Settings);
+                var page = main.Preferences!;
+                await Until(() => page.EmptyList.Text.StartsWith("未检测") && mock.CatalogRequests >= 6, "gated services");
+                Require(page.Rows.Items.Count == 0 && !store.Exists, "Gated services auto-added");
+                Click(page.AddService);
+                Require(page.KeyPanel.IsVisible && page.Secret.Password.Length == 0, "Manual token entry unavailable");
+                Click(page.BackToList);
+                await Until(() => mock.CatalogRequests == 9 && page.EmptyList.Text.StartsWith("未检测"), "initial recheck");
+                routes.Online = true;
+                await Until(() => page.Rows.Items.Count == 3, "late local startup without manual refresh");
+                Require(routes.Ports.Count == 12 && routes.Ports.Distinct().Count() == 3 && !store.Exists &&
+                    main.ModelName.Text == "连接模型" && mock.Validations == 0, "Discovery activated or authorized a service");
+                main.ApplyTheme(false);
+                await main.Dispatcher.InvokeAsync(main.UpdateLayout, DispatcherPriority.ApplicationIdle);
+                if (directory != null) UiCapture.Save(UiCapture.Render((FrameworkElement)main.Content, main.Background),
+                    Path.Combine(directory, "local-services.png"));
+                Click(ConnectionButton(page, 0, false));
+                Require(page.Model.Text == ModelSettings.DefaultModel && page.ShareText.IsChecked == false &&
+                    !page.KeyPanel.IsVisible && page.Secret.Password.Length == 0 && !store.Exists, "Anonymous selection asked for a token");
+                if (directory != null) UiCapture.Save(UiCapture.Render((FrameworkElement)main.Content, main.Background),
+                    Path.Combine(directory, "local-consent.png"));
+                page.ShareText.IsChecked = true;
+                Click(page.Enable);
+                await Until(() => main.Preferences == null, "anonymous first connection");
+                Require(store.Load() is { Provider: Provider.Magpie, Key: "", AllowText: true } && mock.Validations == 1 &&
+                    mock.Batches.IsEmpty && mock.Requests.IsEmpty, "Expected only the fixed validation");
+                Click(main.Settings);
+                page = main.Preferences!;
+                await Until(() => mock.CatalogRequests >= 15, "reopen local discovery");
+                Require(page.Rows.Items.Count == 3, "Duplicate saved and nearby Magpie");
+                routes.Online = false;
+                Click(page.Detect);
+                await Until(() => page.Rows.Items.Count == 1, "unavailable transient rows removed");
+                Require(store.Load()?.AllowText == true && mock.Validations == 1, "Discovery altered a saved connection");
+                Console.WriteLine("PASS three anonymous loopback GETs, late startup, manual auth, no auto-selection, explicit validation x1 and deduplication");
             }
             finally { main.Close(); }
         }
@@ -608,6 +682,7 @@ internal static class ModelSettingsCheck
             await main.Book.InitializeAsync();
             Click(main.ModelButton);
             var page = main.Preferences!;
+            Click(page.AddService);
             page.Model.Text = "English";
             page.ShareText.IsChecked = true;
             foreach (int dpi in new[] { 96, 120, 144 })

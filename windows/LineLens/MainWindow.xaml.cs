@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     private CancellationTokenSource? operation;
     private bool settingCaption;
     private CancellationTokenSource? discovery;
+    private LocalModels[] nearby = [];
     private string[] models = [];
     internal SettingsPage? Preferences => SettingsHost.Content as SettingsPage;
     internal System.Net.Http.HttpClient? SettingsTransport { get; init; }
@@ -47,7 +48,7 @@ public partial class MainWindow : Window
     private NotebookWindow? notebookWindow;
     private bool returnToNotebook;
 
-    public MainWindow() : this(SettingsStore.ForUser(), VideoWindow.Foreground, ModelSettings.MagpieAddress,
+    public MainWindow() : this(SettingsStore.ForUser(), VideoWindow.Foreground,
         dataFolder: UserFolder)
     {
         EnableTray();
@@ -154,12 +155,13 @@ public partial class MainWindow : Window
         try
         {
             settings = store.Load();
-            if (!store.Exists && magpieAddress != null)
+            if (magpieAddress == null || !store.Exists)
             {
                 async void DiscoverOnce(object sender, RoutedEventArgs e)
                 {
                     Loaded -= DiscoverOnce;
-                    await DiscoverAsync(magpieAddress);
+                    if (magpieAddress != null) await DiscoverAsync(magpieAddress);
+                    else await DiscoverLocalAsync();
                 }
                 Loaded += DiscoverOnce;
             }
@@ -250,6 +252,25 @@ public partial class MainWindow : Window
         notebookWindow.Show();
         notebookWindow.WindowState = WindowState.Normal;
         notebookWindow.Activate();
+    }
+
+    private async Task DiscoverLocalAsync()
+    {
+        using var current = new CancellationTokenSource();
+        discovery = current;
+        try
+        {
+            UpdateNearby(await LocalModels.DiscoverAsync(SettingsTransport, current.Token));
+        }
+        catch (OperationCanceledException) when (current.IsCancellationRequested) { }
+        finally { discovery = null; }
+    }
+
+    private void UpdateNearby(LocalModels[] found)
+    {
+        nearby = found;
+        if (settings == null)
+            ModelButton.ToolTip = nearby.Length > 0 ? $"已检测到 {nearby.Length} 个本机服务" : "打开模型设置";
     }
 
     private async Task DiscoverAsync(string address)
@@ -401,7 +422,9 @@ public partial class MainWindow : Window
         if (Configuring) return;
         settingsOrigin = sender as UIElement;
         readingOffset = Page.VerticalOffset;
-        var page = new SettingsPage(store, settings, models, Timings, SettingsTransport);
+        discovery?.Cancel();
+        var page = new SettingsPage(store, settings, models, Timings, SettingsTransport, nearby);
+        page.Discovered += UpdateNearby;
         page.ApplyTheme(Answer.DarkTheme);
         page.Resources[typeof(Button)] = Resources[typeof(Button)];
         page.Saved += () => LeaveSettings(true);
