@@ -508,6 +508,10 @@ private final class ReadingPanel: StudyPanel {
         menu.addItem(withTitle: "退出 LineLens", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         maskMenuItem = menu.insertItem(withTitle: "关闭中文字幕遮挡", action: #selector(toggleSubtitleMask), keyEquivalent: "", at: 1)
         maskMenuItem?.target = self
+        automaticItem = menu.insertItem(withTitle: "自动识别中文行", action: #selector(useAutomaticMask), keyEquivalent: "", at: 1)
+        fixedItem = menu.insertItem(withTitle: "框选固定区域…", action: #selector(selectMaskRegion), keyEquivalent: "", at: 2)
+        automaticItem?.target = self
+        fixedItem?.target = self
         item.menu = menu
         updateIcon()
         setupPanels()
@@ -559,6 +563,8 @@ private final class ReadingPanel: StudyPanel {
     @objc func openStudy() { setupPage = nil; showingNotebook = false; settings = false; show() }
     @objc func openSettings() { setupPage = nil; showingNotebook = false; settings = true; show() }
     private var maskMenuItem: NSMenuItem?
+    private var automaticItem: NSMenuItem?
+    private var fixedItem: NSMenuItem?
     private var maskLookup: Task<Void, Never>?
     @Published private(set) var masking = false
 
@@ -567,6 +573,9 @@ private final class ReadingPanel: StudyPanel {
         guard let item else { return }
         let active = tracking || masking
         item.isVisible = menuVisible || active
+        automaticItem?.state = follow.mask == .automatic ? .on : .off
+        fixedItem?.state = follow.mask.isFixed ? .on : .off
+        fixedItem?.title = follow.mask.isFixed ? "重新框选固定区域…" : "框选固定区域…"
         maskMenuItem?.isHidden = !masking
         maskMenuItem?.title = "关闭中文字幕遮挡   \(shortcut(.mask).label)"
         NSApp.dockTile.badgeLabel = active ? "ON" : nil
@@ -787,18 +796,30 @@ private final class ReadingPanel: StudyPanel {
         show()
     }
     @objc func toggleSubtitleMask() {
+        if follow.cancelSelection() { return }
         if let maskLookup {
             maskLookup.cancel()
             self.maskLookup = nil
             return
         }
         if masking { follow.setMask(.off); return }
-        if let target = follow.source {
-            follow.startMask(target, controller: self)
+        withMaskTarget { self.follow.startMask($0, controller: self) }
+    }
+    @objc func useAutomaticMask() {
+        withMaskTarget { self.follow.startMask($0, controller: self, automatic: true) }
+    }
+    @objc func selectMaskRegion() {
+        withMaskTarget { self.follow.selectRegion($0, controller: self) }
+    }
+    private func withMaskTarget(_ action: @escaping (VideoSource) -> Void) {
+        maskLookup?.cancel()
+        maskLookup = nil
+        if let target = follow.maskTarget {
+            action(target)
             return
         }
         guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier, pid != getpid() else {
-            notice = "请先切到播放器或浏览器窗口，再按 \(shortcut(.mask).label) 遮中文。"
+            notice = "请先切到播放器或浏览器窗口，再开启遮挡。"
             show()
             return
         }
@@ -810,7 +831,8 @@ private final class ReadingPanel: StudyPanel {
                 guard let target = windows.first(where: { $0.pid == pid }) else {
                     throw Issue("找不到视频窗口，请先切到播放器或浏览器。")
                 }
-                follow.startMask(target, controller: self)
+                guard follow.maskTarget == nil else { return }
+                action(target)
             } catch {
                 guard !Task.isCancelled else { return }
                 notice = captureMessage(error)

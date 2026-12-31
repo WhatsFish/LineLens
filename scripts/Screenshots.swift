@@ -126,6 +126,8 @@ import SwiftUI
         try render("follow", 360, 170, follow, dark: true)
         session.setMask(.automatic)
         try render("follow-mask", 360, 170, follow, dark: true)
+        session.setMask(.fixed(CGRect(x: 0.25, y: 0.1, width: 0.5, height: 0.08)))
+        try render("follow-fixed", 360, 170, follow, dark: true)
         session.setMask(.off)
         session.expanded = true
         try render("follow-history", 360, 412, follow, dark: true)

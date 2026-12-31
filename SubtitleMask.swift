@@ -5,6 +5,11 @@ import Vision
 enum SubtitleMask: Equatable {
     case off, automatic, fixed(CGRect)
 
+    var isFixed: Bool {
+        if case .fixed = self { return true }
+        return false
+    }
+
     static let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
 
     static func selection(from start: CGPoint, to end: CGPoint, size: CGSize) -> CGRect? {
@@ -110,32 +115,37 @@ enum SubtitleMask: Equatable {
 @MainActor final class SubtitleOverlay {
     private(set) var panel: NSPanel?
 
+    private var texture: Task<Void, Never>?
     private var expiry: Task<Void, Never>?
 
     func hide() {
+        texture?.cancel()
+        texture = nil
         expiry?.cancel()
         expiry = nil
         panel?.orderOut(nil)
         panel?.contentView?.layer?.contents = nil
     }
 
-    private static func visibleFrame(_ target: CGWindowID) -> CGRect? {
-        guard let rows = CGWindowListCopyWindowInfo(.optionIncludingWindow, target) as? [[String: Any]],
-              let row = rows.first, row[kCGWindowIsOnscreen as String] as? Bool == true,
+    static func windowInfo(_ target: CGWindowID) -> [String: Any]? {
+        let rows = CGWindowListCopyWindowInfo(.optionIncludingWindow, target) as? [[String: Any]]
+        return rows?.first
+    }
+
+    static func visibleFrame(_ row: [String: Any]?) -> CGRect? {
+        guard let row, row[kCGWindowIsOnscreen as String] as? Bool == true,
               let bounds = row[kCGWindowBounds as String] as? [String: Any] else { return nil }
         return CGRect(dictionaryRepresentation: bounds as CFDictionary)
     }
 
-    func display(_ tile: CGImage, box: CGRect, window: CGRect, target: CGWindowID, automatic: Bool) {
-        // OCR may finish after the window moves, closes or leaves this Space.
-        guard let top = NSScreen.screens.first?.frame.maxY, let live = Self.visibleFrame(target),
-              abs(live.width - window.width) <= max(2, window.width * 0.02),
-              abs(live.height - window.height) <= max(2, window.height * 0.02) else { hide(); return }
+    private func place(_ tile: CGImage?, box: CGRect, target: CGWindowID, live: CGRect, pinned: Bool = false) {
+        guard let top = NSScreen.screens.first?.frame.maxY else { return }
         let rect = SubtitleMask.frame(box, in: live, desktopTop: top)
         if panel == nil {
             let mask = NSPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             mask.isReleasedWhenClosed = false
             mask.hasShadow = false
+            mask.backgroundColor = NSColor(white: 0.12, alpha: 1)
             mask.ignoresMouseEvents = true
             mask.hidesOnDeactivate = false
             mask.level = .normal
@@ -147,15 +157,83 @@ enum SubtitleMask: Equatable {
             panel = mask
         }
         guard let panel else { return }
-        panel.setFrame(rect, display: false)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        panel.contentView?.layer?.contents = tile
-        CATransaction.commit()
-        panel.order(.above, relativeTo: Int(target))
+        if panel.frame != rect { panel.setFrame(rect, display: false) }
+        if let tile {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            panel.contentView?.layer?.contents = tile
+            CATransaction.commit()
+        }
+        // A click can raise a normal player window above its mask until the next poll.
+        // Float only while the player is unobstructed. Keep other apps and dialogs usable.
+        let level: NSWindow.Level = pinned && canFloat(above: target, live: live, mask: panel) ? .floating : .normal
+        let changed = panel.level != level
+        if changed { panel.level = level }
+        if level == .floating {
+            if changed || !panel.isVisible { panel.orderFrontRegardless() }
+        } else {
+            panel.order(.above, relativeTo: Int(target))
+        }
+    }
+
+    private func canFloat(above target: CGWindowID, live: CGRect, mask: NSPanel) -> Bool {
+        guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenAboveWindow, .excludeDesktopElements], target) as? [[String: Any]] else { return false }
+        return !rows.contains { row in
+            guard row[kCGWindowNumber as String] as? Int != mask.windowNumber,
+                  row[kCGWindowLayer as String] as? Int == 0,
+                  let frame = Self.visibleFrame(row) else { return false }
+            return frame.intersects(live)
+        }
+    }
+
+    func pin(box: CGRect, target: CGWindowID, pid: pid_t, title: String?,
+             snapshot: @escaping () async -> CGImage?, invalidated: @escaping () -> Void) {
+        hide()
+        // Show an opaque backing synchronously. Only the small mosaic survives the single snapshot.
+        func refresh(_ overlay: SubtitleOverlay) -> Bool {
+            guard let row = Self.windowInfo(target) else {
+                overlay.panel?.orderOut(nil)
+                // A hidden window drops out of optionIncludingWindow but keeps its ID.
+                let windows = CGWindowListCopyWindowInfo(.optionAll, 0) as? [[String: Any]]
+                return windows?.contains { $0[kCGWindowNumber as String] as? CGWindowID == target
+                    && $0[kCGWindowOwnerPID as String] as? pid_t == pid } == true
+            }
+            guard row[kCGWindowOwnerPID as String] as? pid_t == pid else { return false }
+            guard let live = Self.visibleFrame(row) else {
+                overlay.panel?.orderOut(nil)
+                return true
+            }
+            if let title, let current = row[kCGWindowName as String] as? String, current != title { return false }
+            let foreground = NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+            overlay.place(nil, box: box, target: target, live: live, pinned: foreground)
+            return true
+        }
+        guard refresh(self) else { invalidated(); return }
+        texture = Task { [weak self] in
+            guard let image = await snapshot(), !Task.isCancelled,
+                  let tile = SubtitleMask.mosaic(image, box: box) else { return }
+            self?.panel?.contentView?.layer?.contents = tile
+        }
+        expiry = Task { [weak self] in
+            while !Task.isCancelled {
+                let delay = self?.panel?.isVisible == true ? 75 : 250
+                do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
+                guard let self, !Task.isCancelled else { return }
+                if !refresh(self) {
+                    hide()
+                    invalidated()
+                    return
+                }
+            }
+        }
+    }
+
+    func display(_ tile: CGImage, box: CGRect, window: CGRect, target: CGWindowID) {
+        guard let live = Self.visibleFrame(Self.windowInfo(target)),
+              abs(live.width - window.width) <= max(2, window.width * 0.02),
+              abs(live.height - window.height) <= max(2, window.height * 0.02) else { hide(); return }
+        place(tile, box: box, target: target, live: live)
         expiry?.cancel()
-        expiry = nil
-        guard automatic else { return }
         // Only a confirmed detection renews the deadline, even if the next OCR stalls.
         let deadline = ContinuousClock.now + .milliseconds(300)
         expiry = Task { [weak self] in
@@ -164,7 +242,7 @@ enum SubtitleMask: Equatable {
                 do { try await Task.sleep(until: check, clock: .continuous) }
                 catch { return }
                 guard !Task.isCancelled else { return }
-                if ContinuousClock.now >= deadline || Self.visibleFrame(target) != live {
+                if ContinuousClock.now >= deadline || Self.visibleFrame(Self.windowInfo(target)) != live {
                     self?.hide()
                     return
                 }
@@ -173,39 +251,84 @@ enum SubtitleMask: Equatable {
     }
 }
 
-struct MaskSelection: View {
-    @ObservedObject var session: FollowSession
-    @State private var selection: CGRect?
-    @Environment(\.dismiss) private var dismiss
+// A nonactivating panel receives Escape without bringing the study window forward.
+@MainActor final class MaskSelection: NSPanel {
+    override var canBecomeKey: Bool { true }
+    private var completion: ((CGRect?) -> Void)?
+    private var start: CGPoint?
+    private var check: Task<Void, Never>?
+    private let outline = NSView()
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("拖动框选中文字幕区域").font(.headline)
-            if let image = session.maskPreview {
-                Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fit)
-                    .overlay {
-                        GeometryReader { geo in
-                            ZStack(alignment: .topLeading) {
-                                Color.clear
-                                if let box = selection {
-                                    Rectangle().fill(Color.mint.opacity(0.25)).border(.mint, width: 2)
-                                        .frame(width: box.width * geo.size.width, height: box.height * geo.size.height)
-                                        .offset(x: box.minX * geo.size.width, y: (1 - box.maxY) * geo.size.height)
-                                }
-                            }.contentShape(Rectangle()).gesture(DragGesture(minimumDistance: 1).onChanged { drag in
-                                selection = SubtitleMask.selection(from: drag.startLocation, to: drag.location, size: geo.size)
-                            })
-                        }
-                    }.frame(maxWidth: 540, maxHeight: 340)
-            } else { ProgressView("等待视频画面…").frame(width: 340, height: 150) }
-            HStack {
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Spacer()
-                Button("应用马赛克") {
-                    if let selection { session.setMask(.fixed(selection)) }
-                    dismiss()
-                }.disabled(selection == nil || session.maskPreview == nil).buttonStyle(.borderedProminent)
+    init(target: CGWindowID, frame: CGRect, completion: @escaping (CGRect?) -> Void) {
+        self.completion = completion
+        let rect = SubtitleMask.frame(SubtitleMask.unit, in: frame, desktopTop: NSScreen.screens.first?.frame.maxY ?? 0)
+        super.init(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isReleasedWhenClosed = false
+        hidesOnDeactivate = false
+        isOpaque = false
+        backgroundColor = NSColor.black.withAlphaComponent(0.23)
+        hasShadow = false
+        level = .floating
+        collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
+        animationBehavior = .none
+        let surface = SelectionSurface()
+        contentView = surface
+        let hint = NSTextField(labelWithString: "拖动框选中文字幕   ·   Esc 取消")
+        hint.textColor = .white
+        hint.backgroundColor = NSColor.black.withAlphaComponent(0.75)
+        hint.drawsBackground = true
+        hint.alignment = .center
+        hint.sizeToFit()
+        hint.frame = CGRect(x: rect.width / 2 - 120, y: rect.height - 48, width: 240, height: 24)
+        surface.addSubview(hint)
+        outline.wantsLayer = true
+        outline.layer?.borderWidth = 2
+        outline.layer?.borderColor = NSColor.systemMint.cgColor
+        outline.layer?.backgroundColor = NSColor.systemMint.withAlphaComponent(0.18).cgColor
+        surface.addSubview(outline)
+        check = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                guard let self else { return }
+                if SubtitleOverlay.visibleFrame(SubtitleOverlay.windowInfo(target)) != frame {
+                    finish(nil)
+                    return
+                }
             }
-        }.padding(16).frame(width: 572)
+        }
+    }
+
+    private final class SelectionSurface: NSView {
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func hitTest(_ point: NSPoint) -> NSView? { self }
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .keyDown where event.keyCode == 53, .rightMouseDown: finish(nil)
+        case .leftMouseDown:
+            start = event.locationInWindow
+            outline.frame = .zero
+        case .leftMouseDragged, .leftMouseUp:
+            guard let start else { return }
+            let point = event.locationInWindow
+            let size = frame.size
+            let box = SubtitleMask.selection(from: CGPoint(x: start.x, y: size.height - start.y),
+                                             to: CGPoint(x: point.x, y: size.height - point.y), size: size)
+            outline.frame = box.map { CGRect(x: $0.minX * size.width, y: $0.minY * size.height,
+                                              width: $0.width * size.width, height: $0.height * size.height) } ?? .zero
+            if event.type == .leftMouseUp, let box { finish(box) }
+        default: super.sendEvent(event)
+        }
+    }
+
+    override func resignKey() { super.resignKey(); finish(nil) }
+    func finish(_ box: CGRect?) {
+        guard let completion else { return }
+        self.completion = nil
+        check?.cancel()
+        orderOut(nil)
+        completion(box)
     }
 }

@@ -311,11 +311,10 @@ enum Reader {
     struct Capture {
         let id: CGWindowID
         let text: String
-        let preview: CGImage?
     }
 
-    static func capture(pid: pid_t, source: VideoSource? = nil, mask: SubtitleMask = .off,
-                        maskHint: CGRect? = nil, readText: Bool = true, preview: Bool = false,
+    static func capture(pid: pid_t, source: VideoSource? = nil, automaticMask: Bool = false,
+                        maskHint: CGRect? = nil, readText: Bool = true,
                         showMask: (@MainActor (CGImage?, CGRect?, CGRect) -> Void)? = nil,
                         event: StudyEvent? = nil) async throws -> Capture {
         let target: VideoSource
@@ -329,8 +328,7 @@ enum Reader {
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
         guard let window = content.windows.first(where: { $0.windowID == target.id && $0.owningApplication?.processID == pid }) else { throw FollowError.closed }
         guard window.isOnScreen, window.frame.width > 1, window.frame.height > 1 else { throw FollowError.hidden }
-        let bundle = window.owningApplication?.bundleIdentifier.lowercased() ?? ""
-        let web = ["safari", "chrome", "edgemac", "firefox", "brave", "opera", "vivaldi", "thebrowser", "chromium", "browser", "orion", "zen"].contains { bundle.contains($0) }
+        let web = target.isBrowser
         if web && !target.title.isEmpty && window.title != target.title { throw FollowError.changed }
         await event?("定位窗口", nil)
         let image = try await snapshot(window, maxWidth: 2200)
@@ -338,10 +336,7 @@ enum Reader {
         try Task.checkCancellation()
         var box: CGRect?
         var text: String?
-        switch mask {
-        case .off: break
-        case .fixed(let selection): box = selection
-        case .automatic:
+        if automaticMask {
             if let maskHint {
                 box = try? SubtitleMask.track(in: image, near: maskHint, web: web, title: target.title)
             }
@@ -352,8 +347,8 @@ enum Reader {
         }
         // A blank frame leaves the last automatic tile to expire on its original deadline.
         // An English-only result clears it immediately so a relocated line stays readable.
-        let blank = mask == .automatic && box == nil && text == ""
-        if mask != .off, !blank, let showMask {
+        let blank = box == nil && text == ""
+        if automaticMask, !blank, let showMask {
             let tile = box.flatMap { SubtitleMask.mosaic(image, box: $0) }
             await showMask(tile, box, window.frame)
         }
@@ -363,7 +358,7 @@ enum Reader {
             text = try subtitle(image, web: web, title: target.title)
         }
         await event?("OCR 与字幕合并", nil)
-        return Capture(id: window.windowID, text: text ?? "", preview: preview ? image : nil)
+        return Capture(id: window.windowID, text: text ?? "")
     }
 }
 
