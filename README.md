@@ -2,12 +2,12 @@
 <h1 align="center">LineLens · 台词精读</h1>
 <p align="center">看英文视频时，暂停一下，弄懂刚才那句话。</p>
 <p align="center">LineLens 在本机识别视频窗口里的英文字幕，结合台词讲解生词和习语。错过一句？从跟看历史里点回来。</p>
-<p align="center"><a href="https://github.com/WhatsFish/LineLens/releases/download/stable-0.8.6/LineLens-0.8.6-arm64.dmg">下载 macOS 版</a> · <a href="https://github.com/WhatsFish/LineLens/releases/download/windows-v0.8.5/LineLens-0.8.5-preview-win-x64-unsigned-setup.exe">下载 Windows 安装向导</a> · <a href="https://whatsfish.github.io/LineLens/">官网</a> · <a href="https://github.com/WhatsFish/LineLens/issues/new/choose">反馈问题</a></p>
+<p align="center"><a href="https://github.com/WhatsFish/LineLens/releases/download/stable-0.9.0/LineLens-0.9.0-arm64.dmg">下载 macOS 版</a> · <a href="https://github.com/WhatsFish/LineLens/releases/download/stable-0.9.0/LineLens-0.9.0-preview-win-x64-unsigned-setup.exe">下载 Windows 安装向导</a> · <a href="https://whatsfish.github.io/LineLens/">官网</a> · <a href="https://github.com/WhatsFish/LineLens/issues/new/choose">反馈问题</a></p>
 
 | 平台 | 当前进展 | 运行环境 |
 | --- | --- | --- |
-| **macOS** | [0.8.6 正式版](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.8.6)，应用和 DMG 均已通过 Apple 公证 | Apple 芯片 · macOS 14+ |
-| **Windows** | [0.8.5 未签名预览版、备用 ZIP 与校验文件](https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.8.5)，支持精读、跟看和[本地单词本](windows/README.md#单词本与墨墨) | Windows 11 22H2+ · x64 · 自带 .NET 10 和离线 OCR |
+| **macOS** | [0.9.0 正式版](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.9.0)，应用和 DMG 均已通过 Apple 公证 | Apple 芯片 · macOS 14+ |
+| **Windows** | [0.9.0 未签名预览版、备用 ZIP 与校验文件](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.9.0)，支持精读、跟看和[本地单词本](windows/README.md#单词本与墨墨) | Windows 11 22H2+ · x64 · 自带 .NET 10 和离线 OCR |
 
 ## 每个词都认识，整句却没看懂？
 
@@ -32,21 +32,21 @@
 
 ### macOS 正式版
 
-1. [下载 0.8.6 DMG](https://github.com/WhatsFish/LineLens/releases/download/stable-0.8.6/LineLens-0.8.6-arm64.dmg)，打开后把 LineLens 拖到「应用程序」。也可以[从源码构建](#从源码构建)。
+1. [下载 0.9.0 DMG](https://github.com/WhatsFish/LineLens/releases/download/stable-0.9.0/LineLens-0.9.0-arm64.dmg)，打开后把 LineLens 拖到「应用程序」。也可以[从源码构建](#从源码构建)。
 2. 按 `⌘,` 打开设置，连好模型后点「试一句」，再点精读按钮体验讲解。
 3. 要从视频取句，请在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」中允许 LineLens 访问屏幕，按系统提示重新打开应用。
 
 ### Windows 预览版
 
-1. 从托盘退出旧版，运行 [Windows x64 安装向导](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.8.5/LineLens-0.8.5-preview-win-x64-unsigned-setup.exe)（默认简体中文，可选 English）。也可将[备用 ZIP](https://github.com/WhatsFish/LineLens/releases/download/windows-v0.8.5/LineLens-0.8.5-preview-win-x64.zip) 全部解压到新目录，双击 app 目录中的 LineLens.exe。预览版未签名，可能被系统或组织策略阻止。
+1. 从托盘退出旧版，运行 [Windows x64 安装向导](https://github.com/WhatsFish/LineLens/releases/download/stable-0.9.0/LineLens-0.9.0-preview-win-x64-unsigned-setup.exe)（默认简体中文，可选 English）。也可将[备用 ZIP](https://github.com/WhatsFish/LineLens/releases/download/stable-0.9.0/LineLens-0.9.0-preview-win-x64.zip) 全部解压到新目录，双击 app 目录中的 LineLens.exe。预览版未签名，可能被系统或组织策略阻止。
 2. 内置识别需要 VC++ x64 14.44 或更高版本。缺少时请[安装运行库](https://aka.ms/vs/17/release/vc_redist.x64.exe)。详见 [Windows 指南](windows/README.md)。
 3. 从「本地取句」打开示例，再从同一菜单点「识别字幕」，可在本地试读 *We decided to call it a day.*。这一步无需 API Key。想看讲解时，再打开「设置」配置服务。
 
 ### 连接模型
 
-Mac 0.8.6 首次打开可体验离线精读，译文和讲解逐步显示，点词即可直接查义。已有用户可从「LineLens → 入门体验…」进入。打开「设置 → 模型与连接」，点服务行切换，点右侧图标编辑或测试。绿点表示模型列表中有当前模型，勾选表示正在使用。
+两端首次打开可体验离线精读，译文和讲解逐步显示，点词即可直接查义。已有用户可从 Mac 的「LineLens → 入门体验…」或 Windows 主页底部的「入门体验」进入。打开「设置 → 模型与连接」，点服务行切换，点右侧图标编辑或测试。勾选表示正在使用。Mac 上的绿点表示模型列表中有当前模型。
 
-macOS 和 Windows 从 0.8.0 起均提供模型预设（Beta），包括 DeepSeek、通义千问（百炼北京）、Kimi（国内）、小米 MiMo 和 OpenAI。选择服务并粘贴自己的 API Key，使用预填模型或手动选择账号可用的模型。Mac 首次配置时点「验证并开始」。Windows 需在设置中核对接收方、允许发送文字并保存；可随时取消勾选并保存以撤回。测试和使用可能消耗服务商额度。具体模型的可用性以账号权限和实际测试为准。
+macOS 和 Windows 从 0.8.0 起均提供模型预设（Beta），包括 DeepSeek、通义千问（百炼北京）、Kimi（国内）、小米 MiMo 和 OpenAI。选择服务并粘贴自己的 API Key，使用预填模型或手动选择账号可用的模型。Mac 首次配置时点「验证并开始」。Windows 可在精读时核对接收方并点「允许并继续」，也可在设置中授权或撤回。测试和使用可能消耗服务商额度。具体模型的可用性以账号权限和实际测试为准。
 
 本机服务可选 Magpie、Ollama 或 LM Studio。先启动对应服务，后两者需要加载模型。自建网关、不同端口或套餐专属接口请选择「自定义」，填写 API 基础地址和协议。
 
@@ -61,7 +61,7 @@ Mac 默认请求流式输出，服务支持时会先显示译文或词义。若 
 | 暂停并精读当前台词 | `⌥1` | `Alt+1` |
 | 只查一个生词，了解本句用法 | 点英文原句、短语、搭配或句式标题里的词，也可用「指定查词」 | 浮窗点「…」→「指定查词」，主页直接点「指定查词」 |
 | 开始或停止跟看 | `⌥2` | `Alt+2` |
-| 开关遮中文（实验） | `⌥3` 默认自动识别。0.8.6 可从跟看底栏框选，后续源码也支持待用浮窗下拉与菜单栏直接框选 | 暂未提供 |
+| 开关遮中文（实验） | `⌥3` 默认自动识别。从待用浮窗下拉菜单、菜单栏或跟看底栏框选固定区域 | `Alt+3` 默认自动识别。从就绪条下拉菜单、主页、托盘或跟看底栏框选固定区域 |
 | 回看错过的台词 | 点跟看历史中的一句 | 展开「历史」，点选一句 |
 | 返回视频 | `Esc` 收起精读，跟看时只留跟看面板，单独精读时恢复就绪浮窗 | `Esc`，选词菜单打开时先收起菜单 |
 
