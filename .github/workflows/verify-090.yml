@@ -1,0 +1,48 @@
+name: Windows 0.9.0 disposable upgrade
+on:
+  push:
+    branches: [verify/windows-090-2727e56]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  install:
+    if: github.repository == 'WhatsFish/LineLens'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: smoke
+          path: harness
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 2727e56f1320d92ff769e7a326a565c9128dc3ec
+          persist-credentials: false
+          path: source
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: windows-x64
+          run-id: '52918193659'
+          github-token: ${{ github.token }}
+          digest-mismatch: error
+          path: original
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
+        with:
+          dotnet-version: 10.0.x
+      - name: Build once, clean install and upgrade the official 0.8.5 installer
+        shell: powershell
+        env:
+          TEST_ENVIRONMENT: ${{ runner.environment }}
+        run: .\harness\smoke\verify.ps1
+      - name: Retain only the exact tested installer and its checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-setup-090
+          path: |
+            tested/LineLens-0.9.0-preview-win-x64-unsigned-setup.exe
+            tested/LineLens-0.9.0-preview-win-x64-unsigned-setup.exe.sha256
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0

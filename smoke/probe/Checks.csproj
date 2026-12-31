@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants Condition="'$(Payload)'=='0.8.5'">OLD</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="LineLens"><HintPath>..\$(Payload)\app\LineLens.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>
