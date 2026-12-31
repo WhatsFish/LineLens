@@ -16,6 +16,7 @@ function Complete-Package($Path) {
     "$hash  $([IO.Path]::GetFileName($Path))" | Set-Content -LiteralPath "$Path.sha256" -Encoding ASCII
     & "$PSScriptRoot\verify.ps1" -Path $Path -RequireVCRedist:([bool]$VCRedist) -Store:$isStore
     Move-Item -LiteralPath $Path, "$Path.sha256" -Destination $out -Force:(!$isStore)
+    Write-Host "Verified SHA-256: $hash  $([IO.Path]::GetFileName($Path))"
 }
 
 function New-DesktopPackage {

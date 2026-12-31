@@ -125,6 +125,7 @@ try {
     }
     if (!$isArchive -and !$isSubmission) {
         $digests['app\models.dev-LICENSE.txt'] = (Get-FileHash -LiteralPath "$PSScriptRoot\..\..\shared\models.dev-LICENSE.txt").Hash
+        $digests['app\provider-icons-LICENSE.txt'] = (Get-FileHash -LiteralPath "$PSScriptRoot\..\..\shared\provider-icons\LICENSE.txt").Hash
     }
     foreach ($asset in $models.Project.ItemGroup[0].OcrNative) {
         $digests["app\$($asset.Include)"] = $asset.Sha256
