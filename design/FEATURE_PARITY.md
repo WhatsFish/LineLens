@@ -29,11 +29,13 @@
 
 ### Windows 遮中文
 
-[Windows PR #45](https://github.com/WhatsFish/LineLens/pull/45) · [同场景前后图、双行字幕与冲突恢复](https://github.com/WhatsFish/LineLens/pull/45#issuecomment-8233448690)。仅源码，生成帧合成与 WPF 客户区离屏渲染，不是实机播放器截图。
+[Windows PR #45](https://github.com/WhatsFish/LineLens/pull/45) · [原始对照、双行字幕与冲突恢复](https://github.com/WhatsFish/LineLens/pull/45#issuecomment-8233448690) · [就绪条与跟看按下、开关、固定换句](https://github.com/WhatsFish/LineLens/pull/45#issuecomment-8244775431)。仅源码，生成帧合成与 WPF 客户区离屏渲染，不是实机播放器截图。
 
-基于 [#43](https://github.com/WhatsFish/LineLens/pull/43) `44ffccb`。`--controls-ui`、`--watch-ui`、默认 Checks：旧双键、第三键单独回退及均冲突后手动选窗；独立模式回放网页双语帧，两套后端各新增历史、模拟提取和精读请求均为 0。`--mask`：两后端分别通过上述 6 个舞台场景的英文保护与中文定位；另测短、长、换位、换行、舞台、纯英文、空白和仅网页，均定位 5/5、误收 0/2，整句内置 6/6、系统 5/6（Let's → Letts）。隔离桌面验证非激活、穿透样式、移动、隐藏、失权模拟、迟到与手动比例。空白后阻塞，观察到可见至隐藏 264 ms；纯英文入队至隐藏 31 ms，均单次。
+基于 [#43](https://github.com/WhatsFish/LineLens/pull/43) `44ffccb`。`--controls-ui`、`--watch-ui`、默认 Checks：旧双键、第三键单独回退及均冲突后手动选窗；独立模式回放网页双语帧，两套后端各新增历史、模拟提取和精读请求均为 0。`--mask`：两后端分别通过上述 6 个舞台场景的英文保护与中文定位；另测短、长、换位、换行、舞台、纯英文、空白和仅网页，均定位 5/5、误收 0/2，整句内置 6/6、系统 5/6（Let's → Letts）。隔离桌面验证非激活、穿透样式、失权模拟、迟到与比例映射。
 
-Windows 11 26200 / Ryzen 7 7800X3D，1280×720 短、长、换位循环，各 24 帧，内存 BGRA 复制至返回，中位数/P95（ms）。内置 PP-OCRv6 Tiny/Small 纯文本 51.4/59.3、完整定位含马赛克 50.6/60.4、位置提示 49.0/56.1；系统纯文本 27.7/33.2、完整定位 26.7/33.5。单轮波动不代表提速。内置另测复制到 WPF 离屏绘制 109.0/116.4 ms。`--live`、`--video` 在非交互桌面 WGC 返回窗口过小；真实取帧到显示、露字与残留、托盘、鼠标穿透、全屏浏览器与播放器、混合 DPI 多屏留给 [#42](https://github.com/WhatsFish/LineLens/issues/42) 交互桌面复测。
+对照 [Mac #47](https://github.com/WhatsFish/LineLens/pull/47) 与[补充验收](https://github.com/WhatsFish/LineLens/issues/42#issuecomment-8244381495)。Windows 私有桌面 `70814c6`：设置固定框至不透明 HWND 0.59 ms（单次，不含鼠标事件）。模拟帧提供器共调用 1 次；换句、空白、缩放、隐藏和恢复后均未增加。Esc 保留，快捷键恢复，同窗跟看读英文、停止后独立遮挡保留。模拟前台身份，实际前置自制窗口后请求等待 10 ms 采样，普通层遮罩落后 12/12，固定浮置 0/12；覆盖对话框与移除后重新浮置通过。
+
+Windows 11 26200 / Ryzen 7 7800X3D，`d5cece7` → `70814c6`，内置 PP-OCRv6 Tiny/Small。1280×720 短、长、换位循环，各 24 次，中位数/P95（ms）。同一合成换句到 HWND 更新观测 102.1/206.5 → 45.8/78.2，采样开始到更新 80.9/159.6 → 33.7/45.5。热开关至首次可见 132.7 → 51.2（单次）；新版本冷加载 201.8，加载后首张纹理 96.7。内存 BGRA 复制至完整纹理 51.8/59.4 → 42.1/49.1，追踪 48.6/55.7 → 28.2/36.7；系统完整纹理 30.7/34.3 → 31.1/35.2。新版本另测复制至原生窗口提交 32.7/47.4。空白后阻塞可见至隐藏 252.1 ms、纯英文入队至隐藏 0.2 ms（单次注入，不含 OCR）。`--live`、`--video` 在非交互桌面 WGC 返回窗口过小；真实取帧到显示、露字与残留、托盘、鼠标穿透、全屏浏览器与播放器、混合 DPI 多屏留给 [#42](https://github.com/WhatsFish/LineLens/issues/42) 交互桌面复测。
 
 ## 多模型 API
 
