@@ -37,6 +37,13 @@ internal static class MaskCheck
         Require(fixedBox == new Rect(.1, .85, .8, .1) &&
             SubtitleMask.Map(fixedBox.Value, new(-1600, -200, 1600, 900)) == new Rect(-1440, 565, 1280, 90) &&
             SubtitleMask.Selection(new(), new(10, 3), new(500, 400)) == null, "Manual mapping");
+        // Selection uses DIPs; DWM supplies physical pixels even when the window straddles displays.
+        var selection = SubtitleMask.Selection(new(80, 400), new(720, 450), new(800, 500));
+        Require(selection is { } region &&
+            SubtitleMask.Map(region, new(-800, 0, 800, 500)) == new Rect(-720, 400, 640, 50) &&
+            SubtitleMask.Map(region, new(-360, -120, 1200, 750)) == new Rect(-240, 480, 960, 75) &&
+            SubtitleMask.Map(region, new(40, 20, 800, 500)) == new Rect(120, 420, 640, 50),
+            "Fixed selection drifted across simulated 100% / 150% / 100% displays");
         var images = Scenes.Select(scene => OcrCheck.Draw(scene, false, 0)).ToArray();
         var inputs = images.Select(image =>
         {
@@ -365,7 +372,8 @@ internal static class MaskCheck
         var target = Program.Target(source);
         var bounds = MaskOverlay.Bounds(target);
         using var overlay = new MaskOverlay();
-        var dialog = new Window { Left = 50, Top = 50, Width = 900, Height = 600, Title = "Covering dialog" };
+        var dialog = new Window { Left = 50, Top = 50, Width = 900, Height = 600, Title = "Covering dialog", ShowActivated = false };
+        void Raise(nint hwnd) => Require(SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x13), "Raise failed");
         bool Above(nint a, nint b)
         {
             for (int i = 0; i < 256 && b != 0; i++)
@@ -377,23 +385,36 @@ internal static class MaskCheck
         }
         try
         {
+            Raise(target.Handle);
             foreach (bool pin in new[] { false, true })
             {
                 int behind = 0;
                 for (int i = 0; i < 12; i++)
                 {
                     overlay.Pin(target, bounds, tile.Box, tile, pin ? target.Handle : 0);
-                    Require(SetWindowPos(target.Handle, 0, 0, 0, 0, 0, 0x13), "Raise failed");
+                    Raise(target.Handle);
                     await Task.Delay(10);
                     if (!Above(overlay.Handle, target.Handle)) behind++;
                 }
                 Console.WriteLine($"Simulated player raises pinned={pin}: behind={behind}/12 at requested 10ms");
                 if (pin) Require(behind == 0, "Fixed mask fell behind player");
             }
+            // An activating dialog can return focus to an unrelated window above the sample on Hide.
             dialog.Show();
+            var cover = new WindowInteropHelper(dialog).Handle;
+            Raise(cover);
             overlay.Pin(target, bounds, tile.Box, tile, target.Handle);
-            Require(Above(new WindowInteropHelper(dialog).Handle, overlay.Handle) &&
-                Above(overlay.Handle, target.Handle), "Fixed layer covered dialog");
+            Require(Above(cover, overlay.Handle) && Above(overlay.Handle, target.Handle) &&
+                (GetWindowLong(overlay.Handle, -20) & 8) == 0, "Fixed layer covered dialog");
+            dialog.Height = 100;
+            dialog.UpdateLayout();
+            overlay.Pin(target, bounds, tile.Box, tile, target.Handle);
+            Require(Above(overlay.Handle, cover) && (GetWindowLong(overlay.Handle, -20) & 8) != 0,
+                "Non-overlapping dialog prevented re-pin");
+            dialog.Height = 600;
+            dialog.UpdateLayout();
+            overlay.Pin(target, bounds, tile.Box, tile, target.Handle);
+            Require(Above(cover, overlay.Handle) && Above(overlay.Handle, target.Handle), "Returning dialog was obscured");
             dialog.Hide();
             overlay.Pin(target, bounds, tile.Box, tile, target.Handle);
             Require((GetWindowLong(overlay.Handle, -20) & 8) != 0, "Did not re-pin after dialog");
