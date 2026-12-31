@@ -17,7 +17,8 @@ internal static class SystemOcr
     private static readonly byte[] OutlineMask = Enumerable.Range(0, 256)
         .Select(value => value >= 195 ? (byte)0 : (byte)255).ToArray();
 
-    internal static async Task<string> ReadAsync(SoftwareBitmap image, string title, bool web, CancellationToken cancellation = default)
+    internal static async Task<string> ReadAsync(SoftwareBitmap image, string title, bool web,
+        CancellationToken cancellation = default, List<Row>? frameRows = null)
     {
         var english = OcrEngine.TryCreateFromLanguage(new Language("en-US"))
             ?? throw new InvalidOperationException("无法启动英文 OCR。请检查 Windows 英语（美国）语言包和应用包身份。");
@@ -45,7 +46,12 @@ internal static class SystemOcr
                 if (ink == Ink.Mixed) mixed.Union(row.Box);
             }
         }
-        await RemoveChineseAsync(captions, band, cancellation);
+        int bandTop = image.PixelHeight - height;
+        var chinese = await RemoveChineseAsync(captions, band, cancellation, frameRows != null, web);
+        bool removedCredit = Subtitles.RemoveCredits(captions, chinese, width, image.PixelHeight, bandTop);
+        frameRows?.AddRange(chinese.Select(row => row.InFrame(bandTop)));
+        frameRows?.AddRange(captions.Select(row => row.InFrame(bandTop)));
+        if (removedCredit) return Subtitles.Select(captions, width, height, title, web, landmarks: rows);
         string? extended = null;
         if (!web && FindLowerLine(pixels.AsSpan(offset), width, height, retry != Ink.None) is { } pair &&
             !captions.Any(row => row.Box.IntersectsWith(pair.Upper) && Subtitles.EnglishRow(row.Text).Length > 0))
@@ -60,7 +66,25 @@ internal static class SystemOcr
                 return local;
         }
         var original = Subtitles.Select(captions, width, height, title, web, landmarks: rows);
-        if (web) return original;
+        if (web)
+        {
+            // At small sizes, descenders can bleed into the Chinese line below.
+            // Re-read only an isolated, paired English line, never the page or sidebar.
+            var upper = captions.Find(row => row.Text == original && row.Box.Height <= 15 &&
+                chinese.Any(han => Math.Abs(han.X - row.X) < width * .05 &&
+                    han.Y - row.Y > row.Box.Height && han.Y - row.Y < row.Box.Height * 2.2));
+            if (upper.Box.Width > 0 && original.Length > 0)
+            {
+                var corrected = await ReadSmallLineAsync(english, pixels.AsMemory(offset), width, height, upper, cancellation);
+                if (frameRows != null && corrected != original)
+                {
+                    int index = frameRows.LastIndexOf(upper.InFrame(bandTop));
+                    if (index >= 0) frameRows[index] = frameRows[index] with { Text = corrected };
+                }
+                return corrected;
+            }
+            return original;
+        }
         if (retry == Ink.None && mixed.IsEmpty && original.Length > 0)
         {
             // Check only a single reading. Joined fragments already account for nearby strokes.
@@ -93,7 +117,8 @@ internal static class SystemOcr
                     (ink == Ink.DarkBackground && row.X / width is > 0.25 and < 0.68 && row.Text.Contains(' ')))
                     result.Add(row with { Outlined = true });
             }
-            await RemoveChineseAsync(result, bitmap, cancellation);
+            var translations = await RemoveChineseAsync(result, bitmap, cancellation);
+            Subtitles.RemoveCredits(result, translations, width, image.PixelHeight, bandTop + top);
             return result;
         }
 
@@ -206,18 +231,11 @@ internal static class SystemOcr
 
         async Task<string> ScaledAsync(double scale)
         {
-            var scaled = new TransformedBitmap(soft, new ScaleTransform(scale, scale));
-            var bytes = new byte[scaled.PixelWidth * scaled.PixelHeight];
-            scaled.CopyPixels(bytes, scaled.PixelWidth, 0);
-            using var bitmap = SoftwareBitmap.CreateCopyFromBuffer(bytes.AsBuffer(), BitmapPixelFormat.Gray8,
-                scaled.PixelWidth, scaled.PixelHeight, BitmapAlphaMode.Ignore);
-            var lines = await RecognizeAsync(english, bitmap, cancellation);
-            if (lines is not [var candidate]) return "";
+            if (await ScaleLineAsync(english, soft, scale, cancellation) is not { } candidate) return "";
             var box = candidate.Box;
-            box.Scale(1 / scale, 1 / scale);
             if (Math.Abs(box.Left - row.Box.Left) > pad || Math.Abs(box.Right - row.Box.Right) > pad ||
                 !box.IntersectsWith(row.Box)) return "";
-            return Select(candidate with { Box = box });
+            return Select(candidate);
         }
 
         // Resampling can close an apostrophe or split a letter into punctuation.
@@ -307,17 +325,75 @@ internal static class SystemOcr
             BitmapAlphaMode.Ignore);
     }
 
-    private static async Task RemoveChineseAsync(List<Row> captions, SoftwareBitmap band, CancellationToken cancellation)
+    private static async Task<Row[]> RemoveChineseAsync(List<Row> captions, SoftwareBitmap band,
+        CancellationToken cancellation, bool includeUnpaired = false, bool web = false)
     {
         // English-only OCR can turn a separate Chinese subtitle into plausible Latin words.
-        if (captions.Count > 0 && OcrEngine.TryCreateFromLanguage(new Language("zh-Hans-CN")) is { } chinese)
+        if ((captions.Count > 0 || includeUnpaired) && OcrEngine.TryCreateFromLanguage(new Language("zh-Hans-CN")) is { } chinese)
         {
             // A stray Han glyph in an otherwise Latin line is not evidence of a Chinese subtitle.
-            var han = (await RecognizeAsync(chinese, band, cancellation))
-                .Where(r => Subtitles.IsChineseRow(r.Text)).ToArray();
+            var rows = await RecognizeAsync(chinese, band, cancellation);
+            var han = rows.Where(r => Subtitles.IsChineseRow(r.Text)).ToArray();
+            if (web && han.Length != 0) SeparateBilingual(captions, rows, han, band.PixelWidth);
             captions.RemoveAll(r => han.Any(h => Math.Abs(h.Y - r.Y) < r.Box.Height * 0.55 &&
                 h.Box.IntersectsWith(r.Box)));
+            return han;
         }
+        return [];
+    }
+
+    // English OCR sometimes spans both baselines. A second pass must resolve both
+    // rows inside the original box before we narrow the protected English region.
+    internal static void SeparateBilingual(List<Row> captions, List<Row> rows, Row[] han, int width)
+    {
+        for (int i = 0; i < captions.Count; i++)
+        {
+            var merged = captions[i];
+            bool Inside(Row row) => row.Box.Height < merged.Box.Height * .8 &&
+                merged.Box.Contains(row.X, row.Y) && Math.Abs(merged.X - row.X) < width * .05;
+            if (han.Where(Inside).ToArray() is not [var translation]) continue;
+            var english = rows.Where(row => Inside(row) &&
+                Math.Abs(row.Y - translation.Y) >= Math.Max(row.Box.Height, translation.Box.Height) * .7 &&
+                Subtitles.EnglishRow(row.Text).Length != 0).ToArray();
+            if (english is [var line]) captions[i] = line;
+        }
+    }
+
+    private static async Task<Row?> ScaleLineAsync(OcrEngine english, BitmapSource source, double scale,
+        CancellationToken cancellation)
+    {
+        var scaled = new TransformedBitmap(source, new ScaleTransform(scale, scale));
+        var bytes = new byte[scaled.PixelWidth * scaled.PixelHeight];
+        scaled.CopyPixels(bytes, scaled.PixelWidth, 0);
+        using var bitmap = SoftwareBitmap.CreateCopyFromBuffer(bytes.AsBuffer(), BitmapPixelFormat.Gray8,
+            scaled.PixelWidth, scaled.PixelHeight, BitmapAlphaMode.Ignore);
+        var lines = await RecognizeAsync(english, bitmap, cancellation);
+        if (lines is not [var candidate]) return null;
+        var box = candidate.Box;
+        box.Scale(1 / scale, 1 / scale);
+        return candidate with { Box = box };
+    }
+
+    private static async Task<string> ReadSmallLineAsync(OcrEngine english, ReadOnlyMemory<byte> pixels, int width,
+        int height, Row row, CancellationToken cancellation)
+    {
+        var box = Rect.Intersect(Rect.Inflate(row.Box, 6, 3), new Rect(0, 0, width, height));
+        int w = (int)box.Width, h = (int)box.Height;
+        if (4 * w > OcrEngine.MaxImageDimension) return row.Text;
+        var crop = new byte[w * h];
+        for (int y = 0; y < h; y++)
+            pixels.Span.Slice(((int)box.Top + y) * width + (int)box.Left, w).CopyTo(crop.AsSpan(y * w));
+        var source = BitmapSource.Create(w, h, 96, 96, PixelFormats.Gray8, null, crop, w);
+        source.Freeze();
+        static string Stem(string value) => value.TrimEnd('.', ',', '?', '!');
+        string original = Stem(row.Text);
+        if (await ScaleLineAsync(english, source, 3, cancellation) is not { } first) return row.Text;
+        string text = Stem(first.Text);
+        if (text == original || text.Length < original.Length || Subtitles.EnglishRow(text) != text ||
+            !text.Where(c => !char.IsLetter(c)).SequenceEqual(original.Where(c => !char.IsLetter(c)))) return row.Text;
+        // Scaling can change the last punctuation mark. Preserve it and all observed digits.
+        return await ScaleLineAsync(english, source, 4, cancellation) is { } second && Stem(second.Text) == text
+            ? text + row.Text[original.Length..] : row.Text;
     }
 
     private static async Task<List<Row>> RecognizeAsync(OcrEngine engine, SoftwareBitmap bitmap, CancellationToken cancellation,

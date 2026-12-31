@@ -11,13 +11,33 @@
 | 首次启动与离线体验 | 无密钥时体验 [固定例句](scene.json)，点 call、返回短语、试听和分别收藏。退出示例后单词本干净。仅本地跟看时禁止发送字幕 | Mac 0.8.6 可用，运行 bash scripts/tool.sh screenshots 查看 welcome、offline、offline-word、services、connect 和 connect-local。Windows 待对齐，保留发送文字授权 |
 | 已保存的模型连接 | Kimi 和 Magpie 分行显示当前模型与目录检测状态。点行切换，编辑另开，添加不同地址的自定义接口后仍可切回。切换时停止旧服务的提取 | Mac 0.8.6 可运行截图检查 connections-dark、connections-narrow、connection-editor。Windows 待对齐，切换服务须保留其文字授权规则 |
 | 多模型 API | 配置后完成精读、查词、跟看；取消和恢复行为可验证 | [Windows PR #33](https://github.com/WhatsFish/LineLens/pull/33) 随 [0.8.0](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.8.0) 发布；[分项检查](#多模型-api)九类服务模拟通过，真实服务待测。DeepSeek 首译优化已在两端源码对齐 |
-| 中文字幕遮罩（实验） | 单独按 ⌥3 开关，检查与同窗跟看共用、停止跟看后继续遮挡、再次按键清除。在跟看中点「遮中文」，检查中英上下两种排列、长短句、纯英文、手动框选、窗口移动、停止后清除 | macOS 0.8.6 自动追踪，最后确认后保留至多 300 ms，窗口移动或仅有英文时清除。用 bash scripts/tool.sh mask 检查生成帧和测试窗口。播放器及浏览器实机待测，Windows 待评估 |
+| 中文字幕遮罩（实验） | 单独按 ⌥3 / Alt+3 开关，检查与同窗跟看共用、停止跟看后继续遮挡、再次按键清除。在跟看中点「遮中文」，检查中英上下两种排列、长短句、纯英文、手动框选、窗口移动、停止后清除 | macOS 0.8.6 自动追踪，最后确认后保留至多 300 ms，窗口移动或仅有英文时清除。用 bash scripts/tool.sh mask 检查生成帧和测试窗口。Windows 源码用 `--mask`，独立安装版与 Store 未发布；[实测和待测](#windows-遮中文) |
 | 网页双语与取句失败 | 对照深底白字、红底黄字、长句拆段、双语合框和去字幕的网页。检查标题、播放量误收及失败后恢复 | Mac 0.8.6 [空状态](macos/0.8.6/reading-empty.png) · [双语样例](macos/0.8.6/web-before.png)。Windows 内置与系统 OCR 分别复核 |
 | 同步失败恢复 | 从单词本直接重试读取凭据，失效时更新令牌，断开后清状态 | Mac 0.8.6 [重试](macos/0.8.6/notebook-retry.png)。Windows 墨墨窗口已有立即同步，单词本入口待核对 |
 | 字幕识别与上下文 | 同一段 A+B → B+C 只记一次 B，历史点读只发送当时前文 | [跨端样例](../PROJECT_MEMORY.md#反复出现的问题)，分别记录 OCR 后端和测试输入 |
 | 学习与收藏 | 原句保留 looked up to、wonders，收藏为 look up to、wonder；重复点击与查词返回可复用 | [Windows 源码 PR #34](https://github.com/WhatsFish/LineLens/pull/34)：`--notebook-ui` 停止后在[小结](https://github.com/user-attachments/assets/0301f3b3-4dfc-44a2-a75e-1e65e2852eaa)收藏两项，核对原句和词形，无额外请求；`--cards` 验证词位缓存。待 Mac 同例复核 |
 | 同句同词的独立收藏 | It was cold, and she got cold feet. [流式中收藏第一个 cold](https://github.com/user-attachments/assets/64b7af2f-b0c2-4c54-8ec9-87a845c82b78)，点[第二个 cold](https://github.com/user-attachments/assets/225bd734-eaf9-4295-8381-eb2a4059471a)，两个星标和补全互不影响 | [Windows 源码 db20285](https://github.com/WhatsFish/LineLens/tree/db202851f10b375d46afebf7e5e8cbcbe374ae6e/windows) 的 `--notebook-ui`、`--notebook`：重开 SQLite 和 v1 合并均保留[两个义项](https://github.com/user-attachments/assets/ccd71e23-9803-42e7-a4e1-b2122c9e38f9)，同步仍为一个词。旧条目对应首个词位；Mac 0.8.0 Build 50 已按词位区分收藏，离线检查覆盖重开、重复导入、独立删除和墨墨去重，双机互导待验 |
 | 同步和数据兼容 | 升级保留旧收藏，墨墨令牌失效仍可本地收藏，续期后补同步且不重复 | [墨墨与单词本](../windows/README.md#单词本与墨墨)，分别验证本地保存和远端结果 |
+
+### Windows 视频回归 · [#42](https://github.com/WhatsFish/LineLens/issues/42)
+
+394e848 → [Windows PR #43](https://github.com/WhatsFish/LineLens/pull/43)，未发安装版或 Store。Ryzen 7 7800X3D，`--ocr-eval create` 的 development 30 个 1280×720 场景，PNG 与视频解码 BGRA 各 3 轮。预热后从传入位图到返回英文（不含解码、WGC），每后端 180 帧。内置 PP-OCRv6 Tiny/Small 整句严格相等 126/126 → 126/126，系统 60/126 → 60/126，均误收 0/54 → 0/54；中位数/P95 分别 30.46/68.59 → 32.46/72.31 ms、29.95/62.84 → 31.91/65.61 ms。进程 CPU 每帧 87.50 → 93.49、40.10 → 43.66 ms，托管分配 67508 → 67728、1159450 → 1159789 B（不含常驻模型）。单轮对照，未见提速，系统仍有长句和滚屏误读。
+
+另用 `--ocr` 与 `--ocr-eval system` 跑同帧网页（左侧红底黑边黄字、右侧推荐、下方标题/频道/播放量）。720p 和 360p 上下换位及 360p 紧邻双语共 6 帧，内置 6/6；系统在加入局部复读前 4/6（英文在上时 you 误读为 yau、au），之后 6/6，均保留 last train.，两种分辨率去字幕各 0/2 误收。中/英候选中心 y（原窗像素，720p 目标 448/494）内置 451/495.5、系统 450.5/498.5。系统合框缩窄用模拟行框验证，只有同一帧第二次识别同时定位中英才采用；无中文语言包不要求系统定位，不猜测未分行的混合文本。
+
+`--watch-ui`、`--cards-ui` 私有桌面 WPF 客户区渲染，[空帧及双窗截图](https://github.com/WhatsFish/LineLens/pull/43#issuecomment-8232868921)：216 → 81 DIP，再取成功同窗 317 DIP，失败和恢复均 WPF Active；固定场景 100/150% 模拟双窗不相交。两后端分别回放去字幕网页 → 热键精读并跟看 → 去字幕 → 历史点读，各新增历史 1、模拟提取 1、精读 1，空白和复用均不增加请求。`FollowCheck` 验证 A+B → B+C 保留同一个 B 及其前文。`--live`、`--video` 因非交互桌面 WGC 返回窗口过小，真实浏览器、系统前台焦点与剪贴板待交互桌面验证。
+
+### Windows 遮中文
+
+**署名与对白重叠** · [#45 自制双排列对照](https://github.com/WhatsFish/LineLens/pull/45#issuecomment-8245468325)，`6d5be48` → `cacd949`，Windows 11 26200 / Ryzen 7 7800X3D，源码未发布。`--mask` 生成 1280×540 黑边场景，轮换侧边校对、居中演员名、同时出现、消失、无对白和空白。两种排列各跑无提示和连续提示；内置和系统在播放器模式各由覆盖 16/20、无对白误收文字 8/16，改善至完整英文且覆盖中文 20/20，误收和误遮均 0/16；网页模式修后同样通过。各 36 次位图到返回（中位/P95 ms），内置播放器 50.2/106.7 → 52.2/74.3，系统 32.3/49.8 → 30.5/51.0；网页修后分别 64.3/90.0、30.9/43.1。不含取帧和桌面显示。署名与中文共用的像素会同时被遮，孤立人名与短对白仍可能混淆。
+
+[Windows PR #45](https://github.com/WhatsFish/LineLens/pull/45) · [原始对照、双行字幕与冲突恢复](https://github.com/WhatsFish/LineLens/pull/45#issuecomment-8233448690) · [就绪条与跟看按下、开关、固定换句](https://github.com/WhatsFish/LineLens/pull/45#issuecomment-8244775431)。仅源码，生成帧合成与 WPF 客户区离屏渲染，不是实机播放器截图。
+
+基于 [#43](https://github.com/WhatsFish/LineLens/pull/43) `44ffccb`。`--controls-ui`、`--watch-ui`、默认 Checks：旧双键、第三键单独回退及均冲突后手动选窗；独立模式回放网页双语帧，两套后端各新增历史、模拟提取和精读请求均为 0。`--mask`：两后端分别通过上述 6 个舞台场景的英文保护与中文定位；另测短、长、换位、换行、舞台、纯英文、空白和仅网页，均定位 5/5、误收 0/2，整句内置 6/6、系统 5/6（Let's → Letts）。隔离桌面验证非激活、穿透样式、失权模拟、迟到与比例映射。
+
+对照 [Mac #47](https://github.com/WhatsFish/LineLens/pull/47) 与[补充验收](https://github.com/WhatsFish/LineLens/issues/42#issuecomment-8244381495)。Windows 私有桌面 `70814c6`：设置固定框至不透明 HWND 0.59 ms（单次，不含鼠标事件）。模拟帧提供器共调用 1 次；换句、空白、缩放、隐藏和恢复后均未增加。Esc 保留，快捷键恢复，同窗跟看读英文、停止后独立遮挡保留。模拟前台身份，实际前置自制窗口后请求等待 10 ms 采样，普通层遮罩落后 12/12，固定浮置 0/12；覆盖对话框与移除后重新浮置通过。
+
+Windows 11 26200 / Ryzen 7 7800X3D，`d5cece7` → `70814c6`，内置 PP-OCRv6 Tiny/Small。1280×720 短、长、换位循环，各 24 次，中位数/P95（ms）。同一合成换句到 HWND 更新观测 102.1/206.5 → 45.8/78.2，采样开始到更新 80.9/159.6 → 33.7/45.5。热开关至首次可见 132.7 → 51.2（单次）；新版本冷加载 201.8，加载后首张纹理 96.7。内存 BGRA 复制至完整纹理 51.8/59.4 → 42.1/49.1，追踪 48.6/55.7 → 28.2/36.7；系统完整纹理 30.7/34.3 → 31.1/35.2。新版本另测复制至原生窗口提交 32.7/47.4。空白后阻塞可见至隐藏 252.1 ms、纯英文入队至隐藏 0.2 ms（单次注入，不含 OCR）。`--live`、`--video` 在非交互桌面 WGC 返回窗口过小；真实取帧到显示、露字与残留、托盘、鼠标穿透、全屏浏览器与播放器、混合 DPI 多屏留给 [#42](https://github.com/WhatsFish/LineLens/issues/42) 交互桌面复测。
 
 ## 多模型 API
 
@@ -77,7 +97,7 @@ Windows 列依据[使用指南和测试入口](../windows/README.md)。实现记
 | P0 | AI 提取授权和撤回 | `--controls-ui` [设置（同步主线后 db20285）](https://github.com/user-attachments/assets/480ba801-2b32-4e0f-a64b-aba20d045e4e)：切换接收方重置授权，撤回清空停止后的队列，迟到回复与重启均不恢复 | 保留 Windows 独立授权；公开 0.7.1 预览版不含该授权 |
 | P1 | [设置分区与返回精读](macos/0.8.6/settings.png) | Windows 源码 `--models-ui`：492 × 610 主窗 Magpie / English 首连，WPF 96、120、144 DPI；`--controls-ui`：深浅主题、模型入口、改键、Tab、Esc、未保存提示、取消测试与下载、模拟升级；`--cards-ui`：诊断末项及返回保留精读位置 | 对齐 Mac 同窗导航与主题，Windows 已应用的改键等不回滚。0.8.5 仍为模态，新导航未发布；独立桌面验证，未改系统缩放或复测 Mac |
 | P1 | 就绪条展开回主页、关闭、改键 | `--watch-ui` [就绪条](https://github.com/user-attachments/assets/90c5b354-8482-45e5-9da5-b9296d9d9608)：就绪恢复单词本，箭头回精读，× 后按键仍可用；改键与冲突回退通过 | 模拟注册，未占用全局热键；源码版可恢复最小化的设置或展开返回精读 |
-| P1 | [就绪条](macos/0.8.6/standby.png)精读与跟看 | Windows `--watch-ui` 检查非激活样式、无目标重试与不复用旧窗口。交互桌面以独立 `--source` 播放自制字幕，系统鼠标输入分别点击两项，对照 Ctrl+Shift+Alt+7/8 | Mac 两项为平面快捷操作。Windows 源码实测四次均取到样例 WGC 字幕，未弹主页；跟看保持视频前台，精读卡获焦。鼠标精读 Esc 一次返回，组合键精读后首次 Esc 未收起，原因待核。Windows 0.8.5 已发布 |
+| P1 | [就绪条](macos/0.8.6/standby.png)精读、跟看与遮中文 | Windows `--watch-ui` 检查三项非激活样式、无目标重试与不复用旧窗口。交互桌面以独立 `--source` 播放自制字幕，系统鼠标输入分别点击原两项，对照 Ctrl+Shift+Alt+7/8 | Mac 三项为平面快捷操作。Windows 0.8.5 已发布前两项，四次均取到样例 WGC 字幕，未弹主页；跟看保持视频前台，精读卡获焦。鼠标精读 Esc 一次返回，组合键精读后首次 Esc 未收起，原因待核。第三项仅源码，待实机验证 |
 | P1 | 读音与音标位置 | `--notebook-ui` 核对英美入口、短语与详情；en-US 本地内存合成成功，未安装的 en-GB 禁用 | 未外放，英式合成、听感和中断待实机复核 |
 | 平台独立 | macOS 0.8.0 用 Sparkle；设置中可手动检查、关闭自动检查 | Windows 0.8.5 预览版从联合正式版与 Windows 预发布中按数字选最高可安装版本，跳过 Mac 单发、草稿及其他预览；离线模拟 0.9.10、0.10.2、0.11.0 与分页。仅 ZIP 时不执行，损坏包不退出，验证通过才交给安装向导；跟看中拒绝升级。商店版只打开 Store | 公开 Windows 0.8.0 ZIP 无此入口。待下一次补丁用已发布客户端核对系统提示、退出、设置与单词本保留，另测商店包 |
 | 独立安装 | macOS 沿用 DMG 和 Sparkle | [Windows 0.8.5 预发布](https://github.com/WhatsFish/LineLens/releases/tag/windows-v0.8.5) · 原版向导默认简中、切换英文后取消；重定向身份、路径及快捷方式实测双语新装、0.7.1 升级、占用与降级拦截、卸载。发行 DLL 在私有桌面显示 abf3765f44，重读测试设置和 SQLite 收藏；升级、卸载后摘要不变 | 发行 DLL 注入 0.8.0 版本号，实连 GitHub 下载验包，在系统启动前截停；0.8.5 不自更新。待下一补丁实测完整系统交接，另测缺 VC++ 的干净环境 |

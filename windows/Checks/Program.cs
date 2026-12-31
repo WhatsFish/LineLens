@@ -70,7 +70,7 @@ internal static class Program
         }
         if (args.Length == 0) return 0;
         if (args is not (["--models-ui"] or ["--models-ui", _]
-            or ["--ocr"] or ["--ocr-eval", "create" or "system" or "tiny" or "en" or "small", _, "development" or "holdout"]
+            or ["--mask"] or ["--mask", _] or ["--ocr"] or ["--ocr-eval", "create" or "system" or "tiny" or "en" or "small", _, "development" or "holdout"]
             or ["--live"] or ["--live", _] or ["--video"] or ["--browser", "chrome" or "edge"]
             or ["--notebook-ui" or "--watch-ui" or "--controls-ui"] or ["--notebook-ui" or "--watch-ui" or "--controls-ui", _]
             or ["--study"] or ["--study", _] or ["--image" or "--image-prefix", _, _] or ["--magpie"] or ["--discover"]
@@ -78,7 +78,7 @@ internal static class Program
             or ["--magpie" or "--words" or "--follow" or "--learning-ui" or "--density" or "--cards-ui", _] or ["--tray" or "--tray-local"]))
         {
             Console.Error.WriteLine("Models: --models | --models-ui [screenshot directory] | --study-fixture chat|responses new.jsonl | --study-eval new.jsonl [preset-id model-id] (live model)");
-            Console.Error.WriteLine("Checks [--ocr | --ocr-eval create|system|tiny|en|small directory development|holdout | --live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --image-prefix file.png prefix | --magpie [screenshot directory] | --discover | --words [screenshot directory] | --follow [screenshot directory] | --tray | --tray-local | --learning | --learning-ui [screenshot directory] | --learning-ui-local | --density [screenshot directory] | --cards | --cards-ui [screenshot directory] | --notebook | --notebook-ui [screenshot directory] | --maimemo | --watch-ui [screenshot directory] | --controls-ui [screenshot directory] | --home-ready | --study-replay existing.jsonl | --study-eval new.jsonl (live model)]");
+            Console.Error.WriteLine("Checks [--ocr | --mask [screenshot directory] | --ocr-eval create|system|tiny|en|small directory development|holdout | --live [screenshot.png] | --video | --browser chrome|edge | --study [screenshot.png] | --image file.png expected | --image-prefix file.png prefix | --magpie [screenshot directory] | --discover | --words [screenshot directory] | --follow [screenshot directory] | --tray | --tray-local | --learning | --learning-ui [screenshot directory] | --learning-ui-local | --density [screenshot directory] | --cards | --cards-ui [screenshot directory] | --notebook | --notebook-ui [screenshot directory] | --maimemo | --watch-ui [screenshot directory] | --controls-ui [screenshot directory] | --home-ready | --study-replay existing.jsonl | --study-eval new.jsonl (live model)]");
             return 2;
         }
 
@@ -90,6 +90,7 @@ internal static class Program
             {
                 "--models-ui" => ModelSettingsCheck.RunAsync(args.ElementAtOrDefault(1)),
                 "--ocr" => OcrCheck.CheckBundledAsync(),
+                "--mask" => MaskCheck.RunAsync(args.ElementAtOrDefault(1)),
                 "--ocr-eval" => OcrCheck.RunAsync(args[1], args[2], args[3] == "holdout"),
                 "--video" => VideoCheck.PlayAsync(),
                 "--browser" => BrowserCheck.PlayAsync(args[1]),
@@ -152,6 +153,15 @@ internal static class Program
         Expect("", Read(Line("Subscribe", 165), Line("A walk in the park", 130), Line("App | Video", 90)));
         Expect("Turn around!", Read(Line("Turn around!", 130), Line("Other words", 10)));
         Expect("Save me!", Read(Line("Save me!", 130)));
+        var spoken = new Row("We should take the bridge.", new Rect(225, 430, 550, 32));
+        var translationRow = new Row("我们应该走桥上。", new Rect(290, 380, 420, 42));
+        var leftCredit = new Row("校对", new Rect(219, 320, 62, 38));
+        var mask = SubtitleMask.Locate([spoken, translationRow, leftCredit], spoken.Text, 1000, 560);
+        if (mask == null || mask.Value.Y * 560 < leftCredit.Box.Bottom)
+            throw new InvalidOperationException("Unrelated side credit extended the wrapped subtitle");
+        List<Row> splitDialogue = [new("Maybe", new Rect(455, 398, 90, 32)), spoken];
+        if (Subtitles.RemoveCredits(splitDialogue, [translationRow with { Box = new Rect(290, 470, 420, 42) }], 1000, 600, 0))
+            throw new InvalidOperationException("Short English lead-in was removed as a credit");
         Row[] page = [Line("A walk in the park", 540, 230), Line("Subscribe", 600, 230), Line("Up next", 310, 720)];
         static string Web(params Row[] rows) => Subtitles.Select(rows, 1000, 800, "A walk in the park - Browser", web: true);
         Expect("", Web(page));
@@ -170,7 +180,20 @@ internal static class Program
         Expect(sentence.Text, Read(sentence, lead with { Text = "Settings" }));
         Expect(sentence.Text, Read(sentence, lead with { Box = new Rect(100, 100, 90, 20) }));
         Expect(sentence.Text, Read(sentence, lead with { Box = new Rect(170, 119, 90, 20) }));
-        Expect(sentence.Text, Web(sentence, lead));
+        Expect("Wait -- Did we leave the light on?", Web(sentence, lead));
+        Expect("", Web(Line("1.2M views 2 days ago", 520), Line("42K subscribers", 575)));
+        Expect("Let's call it a day.", Web(Line("今天收工吧。\nLet's call it a day.", 315)));
+        Expect("No!", Web(Line("No!\n不！", 315)));
+        Expect("", Web(Line("我的频道 Channel", 315)));
+        var combined = new Row("L3t5 Go", new Rect(150, 280, 360, 50));
+        var translation = Line("现在走吧。", 280, 230);
+        var separate = Line("Let's go.", 306, 230);
+        List<Row> merged = [combined];
+        SystemOcr.SeparateBilingual(merged, [translation, separate], [translation], 1000);
+        if (merged.Single() != separate) throw new InvalidOperationException("English protection still spans both lines");
+        merged = [combined];
+        SystemOcr.SeparateBilingual(merged, [translation, Line("Outside", 340, 230)], [translation], 1000);
+        if (merged.Single() != combined) throw new InvalidOperationException("Unrelated line used as English evidence");
         byte[] strokes = new byte[60 * 20];
         var hyphen = new Rect(12, 8, 10, 4);
         for (int y = 9; y <= 10; y++)

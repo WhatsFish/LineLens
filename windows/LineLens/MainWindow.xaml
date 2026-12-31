@@ -168,7 +168,7 @@
                                 <MenuItem x:Name="Sample" Click="ShowSample" Header="打开示例"/>
                                 <Separator/>
                                 <MenuItem x:Name="SystemReader" IsCheckable="True" Click="ChangeReader"
-                                          Header="使用系统 OCR（本次运行）" ToolTip="默认使用内置离线识别。停止跟看后可切换。"/>
+                                          Header="使用系统 OCR（本次运行）" ToolTip="默认使用内置离线识别。停止跟看和字幕遮挡后可切换。"/>
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>
@@ -218,6 +218,17 @@
                             <TextBlock x:Name="FollowHint"/>
                         </Border>
                         <Button x:Name="FollowError" Visibility="Collapsed" Style="{StaticResource Link}" Foreground="{DynamicResource Warning}"
+                                Content="不可用 · 改键" Click="Configure" HorizontalAlignment="Right"/>
+                    </DockPanel>
+                    <DockPanel Margin="0,16,0,0">
+                        <Button x:Name="MaskToggle" Style="{StaticResource Link}" Content="遮中文 · 选择窗口"
+                                Click="ToggleMask" ToolTip="仅在本机遮挡中文字幕，不会自动开始跟看"/>
+                        <Button Style="{StaticResource Link}" Click="MaskOptions" Content="⌄" Padding="8,0"
+                                AutomationProperties.Name="字幕遮挡方式"/>
+                        <Border x:Name="MaskKey" DockPanel.Dock="Right" Style="{StaticResource Keycap}" Visibility="Collapsed">
+                            <TextBlock x:Name="MaskHint"/>
+                        </Border>
+                        <Button x:Name="MaskError" Visibility="Collapsed" Style="{StaticResource Link}" Foreground="{DynamicResource Warning}"
                                 Content="不可用 · 改键" Click="Configure" HorizontalAlignment="Right"/>
                     </DockPanel>
                     <TextBlock x:Name="GuideText"

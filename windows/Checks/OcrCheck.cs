@@ -19,7 +19,7 @@ internal static class OcrCheck
 {
     private const int Width = 1280, Height = 720;
     private const string Title = "A walk over the river - Browser";
-    private record Scene(string Id, string Text, string Background = "night", int Size = 30,
+    internal record Scene(string Id, string Text, string Background = "night", int Size = 30,
         string Translation = "", bool Web = false, bool Below = false, bool Negative = false)
     {
         public string Truth => Negative ? "" : Text.Replace('\n', ' ');
@@ -81,7 +81,7 @@ internal static class OcrCheck
         new("badge", "", "badge")
     ];
 
-    private static BitmapSource Draw(Scene scene, bool holdout, int index)
+    internal static BitmapSource Draw(Scene scene, bool holdout, int index)
     {
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen())
@@ -110,10 +110,15 @@ internal static class OcrCheck
                     size, Brushes.White, 1);
                 var glyphs = text.BuildGeometry(new Point(left ? x : x - text.Width / 2, y - text.Height / 2));
                 dc.DrawGeometry(null, new Pen(Brushes.Black, Math.Max(2, size * 0.13)), glyphs);
-                dc.DrawGeometry(Brushes.White, null, glyphs);
+                dc.DrawGeometry(scene.Background == "stage" && y < 540 && x < 880 ? Brushes.Yellow : Brushes.White, null, glyphs);
             }
             if (scene.Web)
             {
+                if (scene.Background == "stage")
+                {
+                    dc.DrawRectangle(Brushes.Firebrick, null, new Rect(0, 0, 880, 542));
+                    Line("1.2M views 2 days ago", 438, 650, 20);
+                }
                 dc.DrawRectangle(Brushes.Black, null, new Rect(0, 542, Width, 178));
                 Line("A walk over the river", 65, 589, 26, true);
                 Line("River Films", 65, 651, 20, true);
@@ -126,13 +131,16 @@ internal static class OcrCheck
                 dc.DrawRectangle((index & (1 << bit)) != 0 ? Brushes.White : Brushes.Black, null, new Rect(32 * bit, 0, 32, 32));
             int center = scene.Web ? 438 : 640;
             int bottom = scene.Web ? 494 : 647;
-            if (scene.Translation.Length > 0)
-                Line(scene.Translation, center, bottom - (scene.Below ? 0 : 46), 36);
+            int spacing = scene.Id == "tight" ? 32 : 46;
+            var translation = scene.Translation.Split('\n');
+            for (int i = 0; i < translation.Length; i++)
+                if (translation[i].Length > 0)
+                    Line(translation[i], center, bottom - (scene.Below ? 0 : spacing) - (translation.Length - 1 - i) * spacing, 36);
             var lines = scene.Text.Split('\n');
             for (int i = 0; i < lines.Length; i++)
                 if (lines[i].Length > 0)
                     Line(lines[i], scene.Id == "left" ? 240 : center,
-                        bottom - (lines.Length - 1 - i) * (scene.Size + 8) - (scene.Below ? 46 : 0),
+                        bottom - (lines.Length - 1 - i) * (scene.Size + 8) - (scene.Below ? spacing : 0),
                         scene.Size, scene.Id == "left");
         }
         var bitmap = new RenderTargetBitmap(Width, Height, 96, 96, PixelFormats.Pbgra32);
@@ -182,6 +190,7 @@ internal static class OcrCheck
     public static async Task CheckBundledAsync()
     {
         await OutlinedCheck.RunAsync();
+        await CheckStageAsync(false);
         var buffer = new byte[Width * Height * 4];
         async Task<string> ReadAsync(Scene scene, CancellationToken token)
         {
@@ -228,6 +237,43 @@ internal static class OcrCheck
         Console.WriteLine("PASS bundled OCR: fragments, web captions, distractions, two lines and rolling history");
     }
 
+    internal const string StageLine = "You should have told us before you took the last train.";
+
+    internal static async Task<string> StageAsync(bool system, bool blank, bool below, CancellationToken token,
+        List<Row>? rows = null, bool small = false, bool tight = false)
+    {
+        var scene = new Scene(tight ? "tight" : "stage", blank ? "" : StageLine, "stage", 28, blank ? "" : "你应该早点告诉我们。",
+            Web: true, Below: below);
+        BitmapSource bitmap = Draw(scene, false, 0);
+        if (small) bitmap = new TransformedBitmap(bitmap, new ScaleTransform(.5, .5));
+        int width = bitmap.PixelWidth, height = bitmap.PixelHeight;
+        var bytes = new byte[width * height * 4];
+        bitmap.CopyPixels(bytes, width * 4, 0);
+        using var frame = SoftwareBitmap.CreateCopyFromBuffer(bytes.AsBuffer(), BitmapPixelFormat.Bgra8,
+            width, height, BitmapAlphaMode.Ignore);
+        return await Task.Run(() => CaptionOcr.ReadAsync(frame, Title, true, system, token, rows), token);
+    }
+
+    private static async Task CheckStageAsync(bool system)
+    {
+        foreach (var (blank, below, small, tight) in new[] { (false, false, false, false), (false, true, false, false),
+                     (false, false, true, false), (false, true, true, false), (true, false, false, false), (true, false, true, false),
+                     (false, false, true, true), (false, true, true, true) })
+        {
+            var rows = new List<Row>();
+            string text = await StageAsync(system, blank, below, default, rows, small, tight);
+            double scale = small ? .5 : 1;
+            int top = tight ? 462 : 448;
+            bool chinese = rows.Any(r => Math.Abs(r.Y / scale - (below ? 494 : top)) < 15 && Subtitles.IsChineseRow(r.Text));
+            bool english = rows.Any(r => Math.Abs(r.Y / scale - (below ? top : 494)) < 15 && r.Text.Contains("train"));
+            Console.WriteLine($"Stage system={system}, blank={blank}, below={below}, small={small}, tight={tight}: " +
+                $"<{text}> Chinese={chinese}, English={english}");
+            if (blank || !system || chinese)
+                StudyCheck.Require(text == (blank ? "" : StageLine), "Stage text mismatch");
+            if (!blank && !system) StudyCheck.Require(chinese && english, "Incorrect frame coordinates");
+        }
+    }
+
     private static async Task<SoftwareBitmap> LoadAsync(string path, string encoding)
     {
         if (encoding == "bgra")
@@ -254,6 +300,7 @@ internal static class OcrCheck
             : Task.FromResult(model.Read(image, Title, web, default));
         await ReadAsync(warm, false);
         Console.WriteLine($"First frame incl. load: {Stopwatch.GetElapsedTime(init).TotalMilliseconds:F2} ms");
+        if (mode is "system" or "small") await CheckStageAsync(mode == "system");
         using var process = Process.GetCurrentProcess();
         TimeSpan cpu = TimeSpan.Zero;
         long allocated = 0;

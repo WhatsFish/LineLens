@@ -81,6 +81,9 @@ internal static class ControlsCheck
             await UpdateCheck.UiAsync(folder.FullName, directory);
             Require(main.ShortcutLabel.Text == "Alt+1" && main.FollowHint.Text == "Alt+2" &&
                 main.Follow.Extraction.Enabled && !File.Exists(settingsFile), "Unexpected initial defaults");
+            registered[VideoChord.Mask]();
+            Require(main.Follow.IndependentMask && main.Follow.MaskTarget == target && !main.Follow.Live,
+                "Mask shortcut started follow or missed foreground");
             registered[VideoChord.Follow]();
             try { main.EnsureIdleForUpdate(); throw new InvalidOperationException("Update interrupted follow"); }
             catch (InvalidDataException) { Require(main.Follow.Live, "Follow stopped on upgrade"); }
@@ -91,16 +94,23 @@ internal static class ControlsCheck
             await Configure(main, mock);
             await Caption("Not even after saving.");
             Require(!main.Follow.Learning.Enabled && mock.Batches.IsEmpty, "Settings silently enabled extraction");
-            await Stop();
+            main.OnFollowShortcut(null);
+            Require(main.Follow.MaskTarget == target, "Stopped independent mask with follow");
+            registered[VideoChord.Mask]();
+            Require(main.Follow.MaskTarget == null, "Repeated shortcut did not stop mask");
+            panel.Close();
             await CloseMain();
             store.Save(null);
             main = Create(mock.Address);
             registered[VideoChord.Follow]();
+            Click(main.FollowPanel!.MaskToggle);
+            Require(main.Follow.MaskTarget == target && !main.Follow.IndependentMask, "Temporary mask not scoped to follow");
             await Until(() => main.ModelName.Text.Contains(model.Model), "discovery");
             await Caption("Not after discovery either.");
             Require(!main.Follow.Learning.Enabled && !main.Follow.Learning.Used && mock.Batches.IsEmpty,
                 "Discovery activated a session started offline");
             await Stop();
+            Require(main.Follow.MaskTarget == null, "Temporary mask survived follow");
             registered[VideoChord.Follow]();
             await Caption("The discovered service has no permission.");
             Require(!main.Follow.Learning.Used && mock.Batches.IsEmpty, "Hotkey treated discovery as authorization");
@@ -330,11 +340,11 @@ internal static class ControlsCheck
             blocked.Add(VideoChord.Follow);
             main = Create();
             Require(main.ShortcutLabel.Text == "Ctrl+1" && main.FollowHint.Text == "Ctrl+2" &&
-                registered.Keys.ToHashSet().SetEquals([VideoChord.AlternateStudy, VideoChord.AlternateFollow]), "Mixed fallback labels");
+                registered.Keys.ToHashSet().SetEquals([VideoChord.AlternateStudy, VideoChord.AlternateFollow, VideoChord.Mask]), "Mixed fallback labels");
             Click(main.Settings);
             var settings = main.Preferences!;
             settings.Shortcuts.IsExpanded = true;
-            await Until(() => settings.ShortcutRows.Children.Count == 2, "two video actions only");
+            await Until(() => settings.ShortcutRows.Children.Count == 3, "three video actions");
             var firstRow = (StackPanel)settings.ShortcutRows.Children[0];
             var modifiers = (ComboBox)firstRow.Children[1];
             var key = (ComboBox)firstRow.Children[2];
@@ -354,14 +364,21 @@ internal static class ControlsCheck
             Require(main.ShortcutLabel.Text == "Ctrl+5" && main.FollowHint.Text == "Ctrl+2", "Fallback partner lost on restart");
             await CloseMain();
             File.Delete(Path.Combine(folder.FullName, "shortcuts.json"));
-            blocked.UnionWith([VideoChord.Follow, VideoChord.AlternateStudy]);
+            blocked.UnionWith([VideoChord.Follow, VideoChord.AlternateStudy, VideoChord.Mask, VideoChord.AlternateMask]);
             main = Create();
             Require(registered.Count == 0 && main.ShortcutError.IsVisible && main.FollowError.IsVisible &&
                 main.ShortcutLabel.Text == "" && main.FollowHint.Text == "" && main.FollowToggle.IsEnabled, "Conflict labels");
-            foreach (var entry in new[] { main.ShortcutError, main.FollowError })
+            Require(main.MaskError.IsVisible && main.MaskToggle.IsEnabled, "Manual mask unavailable after conflicts");
+            Click(main.MaskToggle);
+            var maskMenu = main.MaskToggle.ContextMenu;
+            Click(maskMenu.Items.OfType<MenuItem>().Single());
+            maskMenu.IsOpen = false;
+            Require(main.Follow.MaskTarget == target && !main.Follow.Live, "Conflicts blocked mask picker");
+            Click(main.MaskToggle);
+            foreach (var entry in new[] { main.ShortcutError, main.FollowError, main.MaskError })
             {
                 Click(entry);
-                await Until(() => main.Preferences is { Shortcuts.IsExpanded: true, ShortcutRows.Children.Count: 2 },
+                await Until(() => main.Preferences is { Shortcuts.IsExpanded: true, ShortcutRows.Children.Count: 3 },
                     "Conflict action did not open shortcut settings");
                 Click(main.ReturnToStudy);
             }

@@ -13,14 +13,13 @@
                 <ResourceDictionary Source="Overlay.xaml"/>
             </ResourceDictionary.MergedDictionaries>
             <SolidColorBrush x:Key="ReviewSurface" Color="#212833"/>
-            <Style x:Key="Tab" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Style x:Key="Tab" TargetType="Button" BasedOn="{StaticResource PlaybackAction}">
                 <Setter Property="Background" Value="Transparent"/>
                 <Setter Property="Padding" Value="9,4"/>
                 <Setter Property="Foreground" Value="{StaticResource Secondary}"/>
                 <Style.Triggers>
                     <Trigger Property="Tag" Value="Selected">
                         <Setter Property="Foreground" Value="{StaticResource Mint}"/>
-                        <Setter Property="Background" Value="#254940"/>
                         <Setter Property="FontWeight" Value="SemiBold"/>
                     </Trigger>
                 </Style.Triggers>
@@ -40,7 +39,7 @@
                                     <Setter TargetName="Highlight" Property="Background" Value="#14FFFFFF"/>
                                 </Trigger>
                                 <Trigger Property="IsPressed" Value="True">
-                                    <Setter TargetName="Highlight" Property="Background" Value="#2868E4BD"/>
+                                    <Setter TargetName="Highlight" Property="TextElement.Foreground" Value="{StaticResource Cyan}"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -57,10 +56,10 @@
             </Grid.RowDefinitions>
             <StackPanel x:Name="Controls">
                 <DockPanel>
-                    <Button DockPanel.Dock="Right" x:Name="Dismiss" Click="ClosePanel" Content="×"
+                    <Button DockPanel.Dock="Right" x:Name="Dismiss" Click="ClosePanel" Content="×" Style="{StaticResource PlaybackAction}"
                             FontSize="16" Padding="7,1" Background="Transparent" Margin="3,0,0,0"
                             ToolTip="停止跟看并取消未完成的提取" AutomationProperties.Name="关闭跟看"/>
-                    <Button DockPanel.Dock="Right" x:Name="Stop" Content="停止" Click="StopOrClose"
+                    <Button DockPanel.Dock="Right" x:Name="Stop" Content="停止" Click="StopOrClose" Style="{StaticResource PlaybackAction}"
                             Padding="10,4" Margin="8,0,0,0"/>
                         <CheckBox DockPanel.Dock="Right" x:Name="OptIn" Content="AI 提取" Click="ToggleExtraction"
                                   Foreground="{StaticResource Ink}" VerticalContentAlignment="Center"
@@ -71,13 +70,20 @@
                                         <Border x:Name="Track" Width="29" Height="17" CornerRadius="9" Background="#576474">
                                             <Ellipse x:Name="Dot" Margin="2" Width="13" Height="13" HorizontalAlignment="Left" Fill="White"/>
                                         </Border>
-                                        <ContentPresenter VerticalAlignment="Center" Margin="6,0,0,0"/>
+                                        <ContentPresenter x:Name="Label" VerticalAlignment="Center" Margin="6,0,0,0"/>
                                     </StackPanel>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsChecked" Value="True">
+                                            <Setter TargetName="Label" Property="TextElement.Foreground" Value="{StaticResource Mint}"/>
                                             <Setter TargetName="Track" Property="Background" Value="{StaticResource Mint}"/>
                                             <Setter TargetName="Dot" Property="HorizontalAlignment" Value="Right"/>
                                             <Setter TargetName="Dot" Property="Fill" Value="#102F2B"/>
+                                        </Trigger>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Label" Property="Opacity" Value="0.86"/>
+                                        </Trigger>
+                                        <Trigger Property="IsPressed" Value="True">
+                                            <Setter TargetName="Label" Property="TextElement.Foreground" Value="{StaticResource Cyan}"/>
                                         </Trigger>
                                         <Trigger Property="IsEnabled" Value="False">
                                             <Setter Property="Opacity" Value="0.55"/>
@@ -115,6 +121,16 @@
                         </DockPanel>
                     </Border>
                 </StackPanel>
+                <TextBlock x:Name="LearningHint" FontSize="12" Foreground="{StaticResource Secondary}"
+                           TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Style.Triggers>
+                                <Trigger Property="Text" Value=""><Setter Property="Height" Value="0"/></Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
                 <Grid x:Name="Actions" Margin="0,3,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
@@ -123,9 +139,21 @@
                     </Grid.ColumnDefinitions>
                     <Button x:Name="CopyReview" Content="复制小结" Click="CopySummary" Padding="10,5"
                             Style="{StaticResource Primary}" Visibility="Collapsed"/>
-                    <TextBlock x:Name="LearningHint" Grid.ColumnSpan="2" FontSize="12" VerticalAlignment="Center"
-                               Foreground="{StaticResource Secondary}" TextWrapping="Wrap" Margin="0,0,6,0"
-                               AutomationProperties.LiveSetting="Polite"/>
+                    <StackPanel x:Name="MaskActions" Orientation="Horizontal">
+                        <Button x:Name="MaskToggle" Click="ToggleMask" Style="{StaticResource PlaybackAction}" Padding="4,4"/>
+                        <Button x:Name="MaskOptions" Content="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                FontSize="11" Click="ShowMaskMenu" Style="{StaticResource PlaybackAction}" Padding="5,4"
+                                Foreground="{Binding Foreground, ElementName=MaskToggle}" ToolTip="自动识别或框选固定区域"
+                                AutomationProperties.Name="字幕遮挡方式">
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem x:Name="SelectAuto" Header="自动识别中文行" Click="AutomaticMask"/>
+                                    <MenuItem x:Name="SelectFixed" Header="框选固定区域…" Click="ManualMask"/>
+                                    <MenuItem Header="关闭遮罩" Click="StopMask"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                    </StackPanel>
                     <Border Grid.Column="2" CornerRadius="10" Background="#10FFFFFF" Padding="2">
                         <StackPanel Orientation="Horizontal">
                             <Button x:Name="ReviewButton" Style="{StaticResource Tab}" Click="ToggleReview" Visibility="Collapsed">

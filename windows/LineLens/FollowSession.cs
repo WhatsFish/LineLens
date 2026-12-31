@@ -1,7 +1,9 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Windows.Threading;
 
 namespace LineLens;
 
@@ -47,7 +49,8 @@ internal sealed class ExtractionPreference
     }
 }
 
-internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<string>>? read = null, string? dataFolder = null)
+internal sealed partial class FollowSession(Func<VideoWindow, CancellationToken, Task<string>>? read = null,
+    string? dataFolder = null, Func<VideoWindow, CancellationToken, Task<CaptionFrame>>? readFrame = null)
 {
     private CancellationTokenSource? monitor;
     private int manualFrame;
@@ -56,7 +59,7 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
     public ExtractionPreference Extraction { get; } = new(dataFolder);
     public bool UseSystemOcr { get; set; }
     public VideoWindow? Target { get; private set; }
-    public bool Live => monitor != null;
+    public bool Live { get; private set; }
     public string Status { get; private set; } = "";
     public Task Completion { get; private set; } = Task.CompletedTask;
     public event Action? Changed;
@@ -72,22 +75,29 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
     {
         Learning.Reset(read == null ? target.Validate : null);
         Stop();
+        CancelSelection();
+        ChangeSource(target);
         History.Clear();
         Target = target;
-        monitor = new CancellationTokenSource();
+        Live = true;
         Status = "正在识别字幕…";
         // Sample the preference and model only at the start of a new, empty session.
         if (Extraction.Enabled && model is { AllowText: true }) Learning.Enable(model, null);
-        Completion = PollAsync(target, monitor, Completion);
+        Observe();
         Changed?.Invoke();
     }
 
     public void Stop(string? reason = null)
     {
-        if (monitor == null) return;
-        var previous = monitor;
-        monitor = null;
-        previous.Cancel();
+        if (!Live) return;
+        Live = false;
+        CancelSelection();
+        if (!IndependentMask || reason != null)
+        {
+            if (MaskTarget != null) StopMask(forget: true);
+            else Observe();
+        }
+        else if (ManualBox != null && texture != null) Observe();
         History.Record("", DateTimeOffset.Now);
         Status = reason ?? "已停止跟看";
         if (reason == null) Learning.Finish();
@@ -127,6 +137,16 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
         Changed?.Invoke();
     }
 
+    private void Observe()
+    {
+        monitor?.Cancel();
+        monitor = null;
+        if (!Live && ManualBox != null && texture != null) return;
+        if ((Live ? Target : MaskTarget) is not { } target) return;
+        monitor = new CancellationTokenSource();
+        Completion = PollAsync(target, monitor, Completion);
+    }
+
     private async Task PollAsync(VideoWindow target, CancellationTokenSource owner, Task draining)
     {
         var token = owner.Token;
@@ -140,11 +160,34 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
             while (!token.IsCancellationRequested)
             {
                 int startedAt = manualFrame;
+                long started = Stopwatch.GetTimestamp();
+                bool following = Live;
                 string text = "", status;
                 bool available = false;
                 try
                 {
-                    text = read == null ? await capture.ReadCaptionAsync(token) : await read(target, token);
+                    bool fixedSnapshot = ManualBox != null && texture == null;
+                    bool mask = MaskTarget != null && (ManualBox == null || fixedSnapshot);
+                    var bounds = mask ? MaskOverlay.Bounds(target) : default;
+                    var dispatcher = mask && following && !fixedSnapshot ? Dispatcher.CurrentDispatcher : null;
+                    bool displayed = false;
+                    Task Publish(CaptionFrame tracked)
+                    {
+                        return dispatcher!.InvokeAsync(() =>
+                        {
+                            if (owner != monitor || token.IsCancellationRequested) return;
+                            PresentMask(bounds, tracked);
+                            displayed = true;
+                        }, DispatcherPriority.Render, token).Task;
+                    }
+                    var frame = readFrame != null ? await readFrame(target, token) :
+                        read != null ? new CaptionFrame(await read(target, token)) :
+                        await capture.ReadFrameAsync(token, mask, following, ManualBox, Hint(started),
+                            dispatcher == null ? null : Publish);
+                    token.ThrowIfCancellationRequested();
+                    if (mask && frame.Fresh && !displayed) PresentMask(bounds, frame);
+                    if (!Live && fixedSnapshot) return;
+                    text = frame.Text;
                     available = true;
                     failures = 0;
                     status = text.Length == 0 ? "等待英文字幕…" : "跟看中";
@@ -152,6 +195,8 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
                 catch (TargetUnavailableException ex)
                 {
                     if (owner != monitor) return;
+                    if (!ex.Hidden || ManualBox == null) StopMask(ex.Message);
+                    else if (!Live) return;
                     if (ex.Closed) { Stop("视频窗口已关闭"); return; }
                     status = ex.Message;
                 }
@@ -160,20 +205,33 @@ internal sealed class FollowSession(Func<VideoWindow, CancellationToken, Task<st
                     or OperationCanceledException)
                 {
                     if (owner != monitor) return;
-                    if (++failures >= 3 || ex is NotSupportedException or UnauthorizedAccessException)
+                    if (++failures >= 3 || ex is NotSupportedException or UnauthorizedAccessException || ex.HResult == unchecked((int)0x80070005))
                     {
                         Stop($"跟看已停止：{ex.Message}");
+                        StopMask(ex.Message);
+                        return;
+                    }
+                    if (ManualBox == null) ClearTile();
+                    else if (!Live)
+                    {
+                        MaskFailed?.Invoke("未能生成马赛克，保留不透明遮挡。");
                         return;
                     }
                     status = "暂时无法取帧，正在重试…";
                 }
                 token.ThrowIfCancellationRequested();
                 // Do not roll back a newer manual observation with an older in-flight poll.
-                if (!available || startedAt == manualFrame) Record(text, status, available);
-                await Task.Delay(available ? 430 : 1000, token);
+                if (following && Live && (!available || startedAt == manualFrame)) Record(text, status, available);
+                int delay = !available ? 1000 : MaskTarget == null || ManualBox != null ? 430 :
+                    (int)Math.Max(20, 60 - Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                await Task.Delay(delay, token);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        finally { owner.Dispose(); }
+        finally
+        {
+            if (monitor == owner) monitor = null;
+            owner.Dispose();
+        }
     }
 }

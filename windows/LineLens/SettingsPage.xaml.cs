@@ -178,9 +178,9 @@ public partial class SettingsPage : UserControl, IDisposable
     {
         RevealSection(sender, e);
         if (Window.GetWindow(this) is not MainWindow { Bindings: { } keys } main || ShortcutRows.Children.Count > 0) return;
-        foreach (bool reading in new[] { true, false })
+        foreach (var action in Enum.GetValues<VideoAction>())
         {
-            var chord = reading ? keys.Study : keys.Follow;
+            var chord = keys.Chord(action);
             var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
             var choices = VideoChord.Options.Where(pair => pair.Key is 1 or 2 || pair.Key == chord.Modifiers)
                 .Select(pair => pair.Value).ToArray();
@@ -195,21 +195,22 @@ public partial class SettingsPage : UserControl, IDisposable
                 {
                     var candidate = new VideoChord(VideoChord.Options.Single(pair => Equals(pair.Value, modifiers.SelectedItem)).Key,
                         (char)key.SelectedItem);
-                    keys.Change(reading, candidate);
+                    keys.Change(action, candidate);
                     main.UpdateShortcuts();
                     ShortcutStatus.SetResourceReference(ForegroundProperty, "Accent");
                     ShortcutStatus.Text = $"已应用 {candidate}";
                 }
                 catch (StudyException ex)
                 {
-                    var current = reading ? keys.Study : keys.Follow;
+                    var current = keys.Chord(action);
                     modifiers.SelectedItem = VideoChord.Options[current.Modifiers];
                     key.SelectedItem = current.Key;
                     ShortcutStatus.SetResourceReference(ForegroundProperty, "Warning");
                     ShortcutStatus.Text = ex.Message;
                 }
             };
-            row.Children.Add(new TextBlock { Text = reading ? "暂停精读" : "切换跟看", Width = 80, VerticalAlignment = VerticalAlignment.Center });
+            var label = action switch { VideoAction.Study => "暂停精读", VideoAction.Follow => "切换跟看", _ => "遮中文" };
+            row.Children.Add(new TextBlock { Text = label, Width = 80, VerticalAlignment = VerticalAlignment.Center });
             row.Children.Add(modifiers);
             row.Children.Add(key);
             row.Children.Add(apply);

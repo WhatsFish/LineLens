@@ -172,6 +172,13 @@ internal static class FollowCheck
         Require(extras + missing + wrong + unstable == 0, "Unstable adjacent screen revisions");
         var replay = new CaptionHistory();
         replay.Record(screen, time);
+        var overlap = replay.Current;
+        const string third = "Please hurry.";
+        replay.Record(second + " " + third, time.AddMilliseconds(450));
+        Require(replay.Lines.Select(c => c.Text).SequenceEqual([first, second, third]) &&
+            replay.Lines[1] == overlap && replay.Context(overlap!) == first, "A+B → B+C duplicated or replaced B");
+        replay.Clear();
+        replay.Record(screen, time);
         var originalTail = replay.Current;
         replay.Record(first, time.AddMilliseconds(450));
         replay.Record(screen, time.AddMilliseconds(900));

@@ -141,7 +141,14 @@ public partial class ReadingWindow : Window
         UpdateLayout();
         var area = Overlay.WorkArea(this);
         double width = Math.Min(388, area.Width - 16);
-        var height = ready ? FitContent(width, area.Height - 16) : Cancel.IsVisible ? 244 : 216;
+        double height;
+        if (ready) height = FitContent(width, area.Height - 16);
+        else if (Paste.IsVisible)
+        {
+            Surface.Measure(new Size(width, double.PositiveInfinity));
+            height = Math.Ceiling(Surface.DesiredSize.Height);
+        }
+        else height = Cancel.IsVisible ? 244 : 216;
         var frame = Overlay.Frame(this, width, height);
         Width = frame.Width;
         Left = frame.Left;
@@ -168,6 +175,10 @@ public partial class ReadingWindow : Window
         Original.Text = line.Length == 0 ? "等待画面中的英文字幕" : line;
         Title = word ? "LineLens · 本句词义" : "LineLens · 随看精读";
         Activity.Text = message;
+        bool empty = !busy && !ready && line.Length == 0;
+        Paste.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        ContentArea.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        Activity.MaxHeight = empty ? Math.Max(80, SystemParameters.WorkArea.Height / 2) : 40;
         StatusArea.Visibility = busy || error || !canCopy || message.StartsWith("已复制") ? Visibility.Visible : Visibility.Collapsed;
         Activity.Foreground = (Brush)FindResource(error ? "Amber" : busy ? "Ink" : "Secondary");
         Previous.Visibility = hasPrevious ? Visibility.Visible : Visibility.Collapsed;
