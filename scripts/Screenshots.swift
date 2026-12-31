@@ -44,9 +44,18 @@ import SwiftUI
             try png.write(to: destination.appending(path: name + ".png"), options: .atomic)
         }
         let home = StudyView(state: state)
-        state.onboarding = true
+        state.localMode = true
         state.setupPage = .welcome
         try render("welcome", 520, 680, home)
+        state.setupPage = nil
+        state.line = ""
+        try render("local-home", 465, 540, home)
+        state.startLocalExample()
+        try render("local-first", 465, 540, home)
+        state.lookup(LookupWords.tokens(in: state.line).first { $0.word == scene.word }!)
+        try render("local-word", 465, 540, home, dark: true)
+        state.line = ""
+        state.line = scene.line
         let lesson = try Controller.sampleLesson()
         state.setupPage = .sample(lesson)
         try render("offline-loading", 520, 680, home, dark: true)
@@ -63,7 +72,7 @@ import SwiftUI
         try render("connect", 520, 680, home)
         state.setupPage = .connect(.magpie, ["English"])
         try render("connect-local", 465, 540, home, dark: true)
-        state.onboarding = false
+        state.localMode = false
         state.setupPage = nil
         try render("home", 520, 680, home)
         try render("standby", 400, 60, StandbyView(state: state))

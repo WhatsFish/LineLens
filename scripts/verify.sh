@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 catalog="$PWD/shared/models.json"
+resources="$PWD/shared"
 scene="$PWD/design/scene.json"
 icons="$PWD/shared/provider-icons"
 export LINELENS_OUT="$PWD/.build/dist"
@@ -21,6 +22,9 @@ trap 'hdiutil detach "$mount"; rmdir "$mount"' EXIT
 codesign --verify --deep --strict "$mount/LineLens.app"
 diff -qr "$icons" "$mount/LineLens.app/Contents/Resources/provider-icons"
 cmp "$scene" "$mount/LineLens.app/Contents/Resources/scene.json"
+for file in ECDICT.sqlite ECDICT-LICENSE.txt; do
+    cmp "$resources/$file" "$mount/LineLens.app/Contents/Resources/$file"
+done
 cmp "$catalog" "$mount/LineLens.app/Contents/Resources/models.json"
 test -x "$mount/LineLens.app/Contents/Frameworks/Sparkle.framework/Sparkle"
 test "$(readlink "$mount/Applications")" = /Applications

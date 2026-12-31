@@ -28,9 +28,9 @@ framework="$app/Contents/Frameworks/Sparkle.framework"
 mkdir -p "$app/Contents/Frameworks"
 ditto "$sdk/Sparkle.framework" "$framework"
 ditto shared/provider-icons "$app/Contents/Resources/provider-icons"
-cp shared/models.json design/scene.json shared/models.dev-LICENSE.txt "$app/Contents/Resources/"
+cp shared/ECDICT.sqlite shared/ECDICT-LICENSE.txt shared/models.json design/scene.json shared/models.dev-LICENSE.txt "$app/Contents/Resources/"
 cp "$sdk/LICENSE" "$app/Contents/Resources/Sparkle-LICENSE.txt"
-swiftc -F "$sdk" -Xlinker -rpath -Xlinker '@executable_path/../Frameworks' -swift-version 5 -target arm64-apple-macos14.0 -module-cache-path "$cache" Engine.swift Follow.swift SubtitleMask.swift App.swift FirstRun.swift Study.swift Pronunciation.swift Notebook.swift NotebookView.swift MaiMemo.swift Settings.swift Service.swift -o "$app/Contents/MacOS/LineLens"
+swiftc -F "$sdk" -Xlinker -rpath -Xlinker '@executable_path/../Frameworks' -swift-version 5 -target arm64-apple-macos14.0 -module-cache-path "$cache" Engine.swift Follow.swift SubtitleMask.swift App.swift FirstRun.swift LocalStudy.swift Study.swift Pronunciation.swift Notebook.swift NotebookView.swift MaiMemo.swift Settings.swift Service.swift -o "$app/Contents/MacOS/LineLens"
 swift -module-cache-path "$cache" Icon.swift "$staging/base.png"
 for size in 16 32 128 256 512; do
     sips -z "$size" "$size" "$staging/base.png" --out "$icons/icon_${size}x${size}.png" >/dev/null

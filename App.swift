@@ -125,7 +125,7 @@ private final class ReadingPanel: StudyPanel {
     @Published var notice = ""
     @Published private(set) var activity: String?
     var busy: Bool { activity != nil }
-    var readingReady: Bool { wordMode || (!answer.isEmpty && (!busy || answer.contains("\n"))) }
+    var readingReady: Bool { localSentence || wordMode || (!answer.isEmpty && (!busy || answer.contains("\n"))) }
     @Published private(set) var checkingAccess = false
     var tracking: Bool { follow.live }
     @Published var accessDenied = false
@@ -195,18 +195,25 @@ private final class ReadingPanel: StudyPanel {
         }
     }
     @Published var settings = false
-    @Published var onboarding = false
+    @Published var localMode = false
     enum SetupPage {
         case welcome, sample(Controller), services, connect(Provider, [String])
     }
     @Published var setupPage: SetupPage?
     private(set) var returnToWelcome = false
 
-    func activate(_ connection: Service, replacing previous: Service? = nil, keyChanged: Bool = false) {
+    func activate(_ connection: Service, replacing previous: Service? = nil, keyChanged: Bool = false, defaults: UserDefaults = .standard) {
         if connection != service || keyChanged { follow.setExtraction(false) }
-        connection.save(replacing: previous)
+        connection.save(defaults: defaults, replacing: previous)
+        defaults.removeObject(forKey: "preferLocalStudy")
         service = connection
-        onboarding = false
+        if localMode {
+            cancel()
+            resetCards()
+            answer = ""
+        }
+        localMode = false
+        follow.canExtract = true
         notice = ""
     }
 
@@ -216,15 +223,40 @@ private final class ReadingPanel: StudyPanel {
     }
 
     func prepareLaunch(defaults: UserDefaults) {
-        onboarding = defaults.string(forKey: "provider") == nil && defaults.dictionary(forKey: "modelCache") == nil
+        let unconfigured = defaults.string(forKey: "provider") == nil && defaults.dictionary(forKey: "modelCache") == nil
             && defaults.string(forKey: "model") == nil
-        setupPage = onboarding && !defaults.bool(forKey: "localFollowOnly") ? .welcome : nil
+        let prefersLocal = defaults.bool(forKey: "preferLocalStudy")
+        localMode = unconfigured || prefersLocal
+        setupPage = unconfigured && !prefersLocal && !defaults.bool(forKey: "localFollowOnly") ? .welcome : nil
     }
 
-    func useLocalFollow(defaults: UserDefaults = .standard) {
-        defaults.set(true, forKey: "localFollowOnly")
+    func useLocalMode(defaults: UserDefaults = .standard) {
+        defaults.set(true, forKey: "preferLocalStudy")
+        if !localMode {
+            follow.setExtraction(false)
+            cancel()
+            resetCards()
+            notice = ""
+            answer = ""
+            localMode = true
+            follow.canExtract = false
+        }
         setupPage = nil
-        settings = false
+    }
+
+    private(set) var localExample: StudyScene?
+
+    func startLocalExample() {
+        guard localMode, line.isEmpty, !busy else { return }
+        do {
+            let scene = try StudyScene.load()
+            line = scene.line
+            notice = ""
+            localExample = scene
+            sentenceCard = LearningCard(translation: scene.translation, topics: [], sections: [])
+            card = sentenceCard
+            answer = scene.translation
+        } catch { notice = error.localizedDescription }
     }
 
     func connectModel() {
@@ -232,12 +264,29 @@ private final class ReadingPanel: StudyPanel {
         switch setupPage {
         case .connect, .services: return
         case .welcome, .sample:
-            returnToWelcome = true
+            if !localMode || !Service.saved().isEmpty {
+                setupPage = nil
+                settings = true
+                return
+            }
+            if case .welcome = setupPage { returnToWelcome = true }
+            else { returnToWelcome = sampleFromWelcome }
             setupPage = .services
         case nil:
-            if onboarding { browseServices() }
+            if localMode && Service.saved().isEmpty { browseServices() }
             else { settings = true }
         }
+    }
+
+    private(set) var sampleFromWelcome = false
+    func previewAI() {
+        if case .welcome = setupPage { sampleFromWelcome = true }
+        else { sampleFromWelcome = false }
+        do {
+            let lesson = try Controller.sampleLesson()
+            if localExample != nil, let selectedWord { lesson.lookup(selectedWord) }
+            setupPage = .sample(lesson)
+        } catch { notice = error.localizedDescription }
     }
 
     @objc func openWelcome() {
@@ -337,7 +386,39 @@ private final class ReadingPanel: StudyPanel {
         return lesson
     }
 
+    @Published private(set) var translationRequest: UUID?
+    private(set) var localPhrase: NotebookEntry?
+    var localSentence: Bool { localMode && sentenceCard != nil }
+    var localTranslation: String { sentenceCard?.translation ?? "" }
+    @Published private(set) var inReadingPanel = false
+
+    private func beginLocalReading() {
+        activity = nil
+        sentenceCard = LearningCard(translation: "", topics: [], sections: [])
+        card = sentenceCard
+        translationRequest = UUID()
+    }
+
+    func translationUnavailable(_ request: UUID) {
+        guard request == translationRequest else { return }
+        translationRequest = nil
+    }
+
+    func finishTranslation(_ text: String, request: UUID) {
+        guard localSentence, request == translationRequest else { return }
+        translationRequest = nil
+        sentenceCard = LearningCard(translation: text, topics: [], sections: [])
+        localPhrase?.translation = text
+        if !wordMode {
+            card = sentenceCard
+            answer = text
+        }
+    }
+
     private func resetCards() {
+        translationRequest = nil
+        localExample = nil
+        localPhrase = nil
         PronunciationPlayer.shared.stop()
         card = nil
         sentenceCard = nil
@@ -413,6 +494,12 @@ private final class ReadingPanel: StudyPanel {
         selectedWord = nil
         lookupParent = nil
         notice = ""
+        if localSentence {
+            card = sentenceCard
+            answer = localTranslation
+            localPhrase = nil
+            return
+        }
         activeTopic = parent.active
         card = parent.card
         answer = parent.answer
@@ -650,6 +737,7 @@ private final class ReadingPanel: StudyPanel {
         }
         resizeReading(presenting: true)
         NSApp.activate(ignoringOtherApps: true)
+        inReadingPanel = true
         reading.makeKeyAndOrderFront(nil)
         follow.avoidOverlap(with: reading)
         if let origin, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
@@ -687,6 +775,7 @@ private final class ReadingPanel: StudyPanel {
         follow.avoidOverlap(with: reading)
     }
     @objc func show() {
+        inReadingPanel = false
         standby?.orderOut(nil)
         reading.orderOut(nil)
         if let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid() { previousApp = app }
@@ -864,13 +953,12 @@ private final class ReadingPanel: StudyPanel {
         settings = false
         line = caption.text
         selected = caption
-        if onboarding { connectModel(); show(); return }
         submit()
         presentReading()
     }
     @Published private(set) var timings: [StudyTiming] = []
     private func beginTiming(_ mode: String) {
-        let label = mode + " · " + service.model + (service.fastStudy ? " · low" : "")
+        let label = localMode ? mode + " · 本机" : mode + " · " + service.model + (service.fastStudy ? " · low" : "")
         needsRetry = false
         timings.insert(StudyTiming(label: label), at: 0)
         timings = Array(timings.prefix(10))
@@ -908,7 +996,6 @@ private final class ReadingPanel: StudyPanel {
         activity = nil
     }
     func readLine() {
-        if onboarding { connectModel(); show(); return }
         guard let pid = frontPID() else { return }
         cancel()
         setupPage = nil
@@ -944,21 +1031,20 @@ private final class ReadingPanel: StudyPanel {
         }
     }
     func submit() {
-        if onboarding { connectModel(); return }
         cancel()
         resetCards()
         beginTiming("文本精读")
         answer = ""
         notice = ""
-        activity = "正在分析台词…"
+        activity = localMode ? "正在准备本地查词…" : "正在分析台词…"
         operation = Task { await analyze() }
     }
 
     func lookup(_ target: LookupWords.Target) {
-        if onboarding { connectModel(); return }
         guard LookupWords.tokens(in: line).contains(target), selectedWord != target || needsRetry else { return }
         if sampleStage != .complete { sampleStage = .complete }
-        if !wordMode && (busy || !answer.isEmpty) {
+        if localMode && !localSentence { beginLocalReading() }
+        if !wordMode && (localSentence || busy || !answer.isEmpty) {
             // Keep the actual page, including any streamed sections, across sibling lookups.
             lookupParent = LookupParent(card: card, answer: answer, active: activeTopic, topic: displayedTopic,
                                         entry: currentEntry, needsRetry: busy || needsRetry)
@@ -968,6 +1054,14 @@ private final class ReadingPanel: StudyPanel {
         activeTopic = nil
         notice = ""
         needsRetry = false
+        if localMode {
+            let dictionary = OfflineDictionary.shared
+            card = dictionary.lookup(target, in: line)
+            localPhrase = dictionary.phrase(target, in: line, translation: localTranslation)
+            answer = card?.topics.first?.meaning ?? ""
+            if card == nil { notice = "离线词典未收录「\(target.word)」。" }
+            return
+        }
         if let saved = cachedWords[target] {
             display(saved, streaming: false)
             return
@@ -1011,7 +1105,7 @@ private final class ReadingPanel: StudyPanel {
 
     private func analyze(focus: String = "", topic: LearningCard.Topic? = nil) async {
         guard !Task.isCancelled else { return }
-        if onboarding { activity = nil; connectModel(); show(); return }
+        if localMode { beginLocalReading(); return }
         if topic == nil {
             answer = ""
             card = nil

@@ -29,7 +29,6 @@ struct StudyScene: Decodable {
 struct FirstRunView: View {
     @ObservedObject var state: Controller
     let page: Controller.SetupPage
-    @State private var sampleError = ""
 
     var body: some View {
         switch page {
@@ -54,34 +53,43 @@ struct FirstRunView: View {
     private var welcome: some View {
         VStack(spacing: 0) {
             Spacer()
-            Image(nsImage: NSApplication.shared.applicationIconImage)
-                .resizable().frame(width: 92, height: 92).accessibilityHidden(true)
-            Text("LineLens").font(.system(size: 32, weight: .bold, design: .rounded))
-            Text("看懂台词，学会地道表达。").font(.title3).foregroundStyle(.secondary).padding(.top, 8)
-            Spacer().frame(height: 44)
-            VStack(spacing: 12) {
+            Image(nsImage: NSApplication.shared.applicationIconImage).resizable().frame(width: 76, height: 76)
+            Text("LineLens").font(.system(size: 30, weight: .bold, design: .rounded))
+            Text("看剧时遇到生词，点一下就能查。")
+                .font(.title3).foregroundStyle(.secondary).padding(.top, 6)
+            VStack(spacing: 14) {
                 Button {
-                    do { state.setupPage = .sample(try Controller.sampleLesson()) }
-                    catch { sampleError = error.localizedDescription }
+                    if state.localMode {
+                        state.useLocalMode()
+                        state.startLocalExample()
+                    }
+                    else { state.setupPage = nil }
                 } label: {
-                    Label("先体验一句台词", systemImage: "play.fill")
-                        .frame(maxWidth: .infinity, minHeight: 46).foregroundStyle(.white)
+                    Label(state.localMode ? "开始本地查词" : "返回主页", systemImage: "book")
+                        .font(.headline).frame(maxWidth: .infinity, minHeight: 44).foregroundStyle(.white)
                         .background(Color(red: 0.02, green: 0.43, blue: 0.41), in: Capsule())
                 }.buttonStyle(.plain).keyboardShortcut(.defaultAction)
-                Button { state.connectModel() } label: {
-                    Label("连接 AI 模型", systemImage: "sparkles").frame(maxWidth: .infinity, minHeight: 32)
-                }.buttonStyle(.bordered)
-                if !sampleError.isEmpty { Text(sampleError).foregroundStyle(.orange) }
-            }.font(.headline).controlSize(.large).frame(maxWidth: 300)
-            if state.onboarding {
-                Button("仅本地跟看") {
-                    state.useLocalFollow()
-                    Task { await state.chooseWindow() }
-                }.buttonStyle(.plain).foregroundStyle(.secondary).padding(.top, 24)
-            } else {
-                Button("返回主页") { state.setupPage = nil }
-                    .buttonStyle(.plain).foregroundStyle(.secondary).padding(.top, 24)
-            }
+                if state.localMode {
+                    Text("直接查词、听发音，收藏后可连接墨墨复习")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                Divider().padding(.vertical, 6)
+                Button(action: state.previewAI) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "sparkles").font(.title2).foregroundStyle(.tint)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("体验 AI 精读").font(.headline)
+                            Text("结合前文讲解台词，跟看时自动提取重点。")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                    }.padding(14).background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+                }.buttonStyle(.plain)
+                Button(state.localMode ? "已有模型？连接 AI" : "管理模型") { state.connectModel() }
+                    .buttonStyle(.plain).foregroundStyle(.tint)
+                if !state.notice.isEmpty { Text(state.notice).foregroundStyle(.orange).lineLimit(2) }
+            }.padding(.top, 28).frame(maxWidth: 342)
             Spacer()
         }.frame(maxWidth: .infinity)
             .onExitCommand { state.setupPage = nil }
@@ -108,7 +116,11 @@ private struct ServiceChoices: View {
                 Button { state.setupPage = state.returnToWelcome ? .welcome : nil } label: {
                     Label("返回", systemImage: "chevron.left")
                 }.buttonStyle(.plain).foregroundStyle(.tint).keyboardShortcut(.cancelAction)
-                Text(state.settings && !state.onboarding ? "添加服务" : "连接 AI 模型").font(.title.bold())
+                Text(state.settings ? "添加服务" : "连接 AI 模型").font(.title.bold())
+                if state.localMode {
+                    Text("精读会把台词和前文发给所选模型。跟看时也可以自动提取值得学的表达。")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text("本机服务").font(.headline).foregroundStyle(.secondary)

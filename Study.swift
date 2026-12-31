@@ -71,7 +71,7 @@ struct StandbyView: View {
                 }
             }.help(state.shortcutError.isEmpty ? "打开 LineLens" : state.shortcutError)
             Divider().frame(height: 16)
-            Button(action: state.readLine) { Text("精读 \(state.shortcut(.read).label)") }
+            Button(action: state.readLine) { Text("\(state.localMode ? "查词" : "精读") \(state.shortcut(.read).label)") }
             Button(action: state.toggleTracking) {
                 Text("跟看 \(state.shortcut(.follow).label)")
             }.disabled(state.finding)
@@ -222,6 +222,7 @@ private struct LookupText: NSViewRepresentable {
 struct StudyView: View {
     @ObservedObject var state: Controller
     @ObservedObject private var follow: FollowSession
+    @ObservedObject private var book: Notebook
     @State private var reviewing = false
     @FocusState private var editingLine: Bool
     @State private var showEditor = false
@@ -236,6 +237,7 @@ struct StudyView: View {
         self.compact = compact
         self.state = state
         self.follow = state.follow
+        self.book = state.notebook
     }
     let headings = ["本句用法", "搭配与例句", "语境与译意", "词形与用法", "构词与词源", "近义与反义", "同根词", "其他难词", "搭配与用法", "关键结构"]
     @Environment(\.colorScheme) private var scheme
@@ -272,7 +274,7 @@ struct StudyView: View {
     private var sourceText: some View {
         let hits = LookupWords.tokens(in: state.line).map { LookupWords.Hit(range: $0.range, target: $0) }
         // A space and a newline occupy the same UTF-16 offset, so word hits stay aligned.
-        let text = sampleOwner == nil ? state.line : state.line.replacingOccurrences(of: ". ", with: ".\n")
+        let text = sampleOwner == nil && state.localExample == nil ? state.line : state.line.replacingOccurrences(of: ". ", with: ".\n")
         return LookupText(text: text, hits: hits, selection: state.selectedWord, lookup: lookUp)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -349,7 +351,25 @@ struct StudyView: View {
     }
 
     @ViewBuilder private var studyHeader: some View {
-        if let card = state.lookupParent?.card ?? state.card { overview(card) }
+        if state.localSentence {
+            if !state.localTranslation.isEmpty {
+                translation(state.localTranslation)
+            } else if #available(macOS 15, *), let request = state.translationRequest {
+                if compact == state.inReadingPanel {
+                    LocalTranslation(state: state, request: request).id(request)
+                }
+            } else if !state.wordMode {
+                Text("点英文单词查看离线释义").foregroundStyle(.secondary)
+            }
+            if let phrase = state.localPhrase {
+                HStack {
+                    Text(phrase.expression).bold()
+                    Text(phrase.meaning)
+                    Spacer()
+                    BookmarkButton(book: state.notebook, entry: phrase, original: phrase.expression)
+                }
+            }
+        } else if let card = state.lookupParent?.card ?? state.card { overview(card) }
         if let topic = state.expressionTopic {
             HStack(alignment: .top, spacing: 6) {
                 LookupText(text: topic.label, meaning: topic.meaning, hits: topic.lookupHits(in: state.line),
@@ -483,7 +503,7 @@ struct StudyView: View {
                     if state.canRestoreSentence {
                         backButton
                     }
-                    if !state.busy && (state.needsRetry || state.answer.isEmpty) && !state.line.isEmpty {
+                    if !state.busy && (state.needsRetry || (!state.localSentence && state.answer.isEmpty)) && !state.line.isEmpty {
                         Button("重试") { state.retryStudy() }
                     }
                     if state.line.isEmpty {
@@ -499,7 +519,10 @@ struct StudyView: View {
                     Spacer(minLength: 0)
                     Menu {
                         lookup
-                        Button("查看原句与完整精读") { state.openStudy() }
+                        if state.localMode {
+                            Button("打开单词本") { state.openStudy(); state.showingNotebook = true }
+                        }
+                        Button(state.localMode ? "在主页查看" : "查看原句与完整精读") { state.openStudy() }
                         if !state.answer.isEmpty {
                             Button("复制笔记") { copyNotes() }
                         }
@@ -525,7 +548,7 @@ struct StudyView: View {
         let notes: String
         if let card = state.card, let topic = state.displayedTopic {
             let sections = card.sections.flatMap { [$0.title] + $0.rows }
-            notes = ([state.lookupParent?.card?.translation ?? card.translation, topic.label, topic.meaning] + sections)
+            notes = ([state.localSentence ? state.localTranslation : state.lookupParent?.card?.translation ?? card.translation, topic.label, topic.meaning] + sections)
                 .filter { !$0.isEmpty }.joined(separator: "\n")
         } else { notes = state.answer }
         NSPasteboard.general.setString(state.line + "\n\n" + notes, forType: .string)
@@ -535,11 +558,11 @@ struct StudyView: View {
     private func sampleLesson(owner: Controller) -> some View {
         VStack(spacing: 0) {
             HStack {
-                Button { owner.setupPage = .welcome } label: {
+                Button { owner.setupPage = owner.sampleFromWelcome ? .welcome : nil } label: {
                     Label("返回", systemImage: "chevron.left")
                 }.keyboardShortcut(.cancelAction)
                 Spacer()
-                Text("离线示例").foregroundStyle(.secondary)
+                Text("AI 精读示例 · 离线演示").foregroundStyle(.secondary)
             }.padding(.horizontal, 20).padding(.vertical, 16)
             Divider()
             ScrollView {
@@ -567,7 +590,15 @@ struct StudyView: View {
             HStack {
                 Text("示例收藏仅在本次体验中保留").font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("连接 AI 模型") { owner.connectModel() }.buttonStyle(.borderedProminent).controlSize(.large)
+                if owner.localMode {
+                    Button("本地查词") {
+                        owner.useLocalMode()
+                        owner.startLocalExample()
+                    }
+                    Button("连接 AI") { owner.connectModel() }.buttonStyle(.borderedProminent)
+                } else {
+                    Button("返回主页") { owner.setupPage = nil }
+                }
             }.padding(16)
         }
         .task(id: state.sampleStage != .complete) {
@@ -603,7 +634,7 @@ struct StudyView: View {
                 Spacer()
                 if state.showingNotebook {
                     Button { state.showingNotebook = false } label: {
-                        Label("返回精读", systemImage: "chevron.left")
+                        Label(state.localMode ? "返回查词" : "返回精读", systemImage: "chevron.left")
                     }.keyboardShortcut(.cancelAction)
                 } else {
                     if !state.settings {
@@ -621,7 +652,7 @@ struct StudyView: View {
                             .disabled(state.finding || state.busy)
                     }
                     Button { state.settings.toggle() } label: {
-                        Label(state.settings ? "返回精读" : "设置", systemImage: state.settings ? "chevron.left" : "gearshape")
+                        Label(state.settings ? (state.localMode ? "返回查词" : "返回精读") : "设置", systemImage: state.settings ? "chevron.left" : "gearshape")
                     }.disabled(state.busy)
                 }
             }.padding(.horizontal, 20).padding(.vertical, 10)
@@ -643,15 +674,15 @@ struct StudyView: View {
                     HStack {
                         Text("英文台词").font(.headline)
                         Spacer()
-                        Button { state.connectModel() } label: {
+                        Button { state.settings = true } label: {
                             HStack {
-                                Text(state.onboarding ? "连接模型" : state.service.model).lineLimit(1)
+                                Text(state.localMode ? "本地查词" : state.service.model).lineLimit(1)
                                 Image(systemName: "chevron.down")
                             }
                         }.buttonStyle(.plain).foregroundStyle(accent).disabled(state.busy)
                     }
                     Group {
-                        if showEditor || (!state.busy && !state.wordMode && state.answer.isEmpty) {
+                        if showEditor || (!state.busy && !state.wordMode && !state.localSentence && state.answer.isEmpty) {
                             TextField("粘贴英文台词，或在视频窗口按 \(state.shortcut(.read).label)", text: $state.line, axis: .vertical)
                                 .font(.system(size: 18, weight: .medium, design: .serif)).lineLimit(2...6)
                                 .textFieldStyle(.plain).disabled(state.busy).focused($editingLine)
@@ -667,6 +698,29 @@ struct StudyView: View {
                             }
                         }
                     }.padding(14).background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
+                    if let example = state.localExample {
+                        if book.entries.contains(where: { $0.sentence == example.line }) {
+                            Button { state.showingNotebook = true } label: {
+                                Label("已收藏，去单词本查看", systemImage: "star.fill")
+                            }.buttonStyle(.plain).foregroundStyle(accent)
+                        } else if !state.wordMode {
+                            Text("点一下 \(example.word)，看看它和整段短语的意思。")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                        HStack {
+                            if state.canRestoreSentence { backButton }
+                            Button(action: state.previewAI) {
+                                Label(state.wordMode ? "看 AI 语境释义" : "看 AI 如何讲解这句", systemImage: "sparkles")
+                            }.buttonStyle(.plain).foregroundStyle(accent)
+                            Spacer()
+                            Button("换成我的台词") { state.line = ""; editingLine = true }
+                                .buttonStyle(.plain).foregroundStyle(.secondary)
+                        }
+                        if !state.wordMode {
+                            Text("看视频时，暂停后按 \(state.shortcut(.read).label) 即可查当前台词。")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
                     if state.selected != nil && !state.preceding.isEmpty {
                         HStack {
                             Button { reviewing = true } label: { Label("回看前文", systemImage: "clock.arrow.circlepath") }
@@ -674,7 +728,7 @@ struct StudyView: View {
                                 Button("上一句") { state.study(previous) }
                             }
                             Spacer()
-                            Text("已结合前 \(min(8, state.preceding.count)) 句").font(.caption).foregroundStyle(.secondary)
+                            if !state.localMode { Text("已结合前 \(min(8, state.preceding.count)) 句").font(.caption).foregroundStyle(.secondary) }
                         }.controlSize(.small)
                     }
                     if let activity = state.activity {
@@ -682,13 +736,13 @@ struct StudyView: View {
                             if state.canRestoreSentence { backButton }
                             StudyProgress(label: activity, waiting: state.answer.isEmpty, cancel: state.cancel)
                         }
-                    } else {
+                    } else if state.localExample == nil {
                         HStack {
                             if state.needsRetry && !state.line.isEmpty { Button("重试") { state.retryStudy() } }
                             if state.canRestoreSentence {
                                 backButton
-                            } else if state.answer.isEmpty || state.wordMode {
-                                Button("精读整句") { state.submit() }
+                            } else if !state.localSentence && (state.answer.isEmpty || state.wordMode) {
+                                Button(state.localMode ? "查看台词" : "精读整句") { state.submit() }
                                     .buttonStyle(.borderedProminent).tint(accent)
                                     .keyboardShortcut(.return, modifiers: .command)
                                     .disabled(state.line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -696,7 +750,11 @@ struct StudyView: View {
                             lookup
                             Spacer()
                             if state.line.isEmpty {
-                                Button("试一句") { state.line = "I am asking you to take a few ounces of lukewarm coffee" }
+                                Button("试一句") {
+                                    if state.localMode {
+                                        state.startLocalExample()
+                                    } else { state.line = "I am asking you to take a few ounces of lukewarm coffee" }
+                                }
                                     .buttonStyle(.plain).foregroundStyle(accent)
                             }
                         }
@@ -706,13 +764,21 @@ struct StudyView: View {
                     if state.accessDenied { ScreenPermissionControls(state: state) }
                     if !state.busy { Divider() }
                     studyHeader
-                    if state.answer.isEmpty && !state.busy && !state.wordMode {
+                    if !state.localSentence && state.answer.isEmpty && !state.busy && !state.wordMode {
                         Text("看视频时").font(.headline)
                         ForEach(VideoAction.allCases, id: \.self) { action in
                             ShortcutRow(state: state, action: action)
                         }
-                        Text(state.onboarding ? "当前仅在本机识别字幕。连接模型后可精读和提取重点。" : "点字幕可精读。「AI 提取」会将字幕发送给所选模型，消耗模型额度，可在跟看窗口关闭。")
-                            .font(.callout).foregroundStyle(.secondary).lineSpacing(3)
+                        if state.localMode {
+                            Text("暂停视频后按 \(state.shortcut(.read).label)，点击英文单词听发音、查释义。点 ☆ 保存单词和原句，在单词本里连接墨墨。")
+                                .font(.callout).foregroundStyle(.secondary).lineSpacing(3)
+                            Button(action: state.previewAI) {
+                                Label("看看 AI 如何结合前文讲解台词", systemImage: "sparkles")
+                            }.buttonStyle(.plain).foregroundStyle(accent)
+                        } else {
+                            Text("点字幕可精读。「AI 提取」会将字幕发送给所选模型，消耗模型额度，可在跟看窗口关闭。")
+                                .font(.callout).foregroundStyle(.secondary).lineSpacing(3)
+                        }
                     } else if let card = state.card {
                         detail(card)
                     } else if !state.answer.isEmpty {
@@ -869,8 +935,8 @@ private struct WindowPicker: View {
                     Label(state.finding ? "刷新中…" : "刷新", systemImage: "arrow.clockwise")
                 }.disabled(state.finding)
             }
-            if state.onboarding {
-                Label("仅在本机识别字幕", systemImage: "macwindow").foregroundStyle(.secondary)
+            if state.localMode {
+                Label("在本机记录字幕，点历史台词可查词", systemImage: "macwindow").foregroundStyle(.secondary)
             } else {
                 HStack {
                     Toggle("AI 提取", isOn: $extract).toggleStyle(.switch).controlSize(.small)

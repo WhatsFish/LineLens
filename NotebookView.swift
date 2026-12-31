@@ -101,7 +101,7 @@ struct NotebookView: View {
             if results.isEmpty {
                 Group {
                     if book.entries.isEmpty {
-                        ContentUnavailableView("还没有收藏", systemImage: "star", description: Text("精读或查词时，点释义旁的 ☆ 保存当前知识点和原句。"))
+                        ContentUnavailableView("还没有收藏", systemImage: "star", description: Text("点台词中的单词，再点释义旁的 ☆，就能把它和原句一起保存在这里。"))
                     } else {
                         ContentUnavailableView("没有匹配的收藏", systemImage: "magnifyingglass", description: Text("换个关键词或类型试试。"))
                     }
@@ -121,6 +121,9 @@ struct NotebookView: View {
                 if selecting {
                     Button("全选") { selection = Set(results.map(\.id)) }
                     Button("删除 \(scope.count)", role: .destructive) { deleting = true }.disabled(scope.isEmpty)
+                } else if !sync.connected && !sync.verifying && sync.message.isEmpty && !book.entries.isEmpty {
+                    Text("连接墨墨，将收藏的生词加入学习计划。")
+                        .font(.callout).foregroundStyle(.secondary).lineLimit(2)
                 } else if sync.needsUnlock && !sync.busy {
                     Text("钥匙串未授权").font(.callout).foregroundStyle(.secondary)
                     Button("立即同步") { sync.syncNow() }

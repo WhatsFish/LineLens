@@ -320,6 +320,7 @@ enum FollowError: Error { case closed, changed, hidden }
         setMask(.off)
     }
     private weak var controller: Controller?
+    @Published var canExtract = false
     #if LINELENS_SCREENSHOTS
     func preview(_ captions: [Caption]) {
         lines = captions
@@ -395,7 +396,8 @@ enum FollowError: Error { case closed, changed, hidden }
         stream = CaptionStream()
         lines = []; expanded = true; source = target
         self.controller = controller
-        setExtraction(!controller.onboarding && (UserDefaults.standard.object(forKey: Self.extractionKey) as? Bool ?? true))
+        canExtract = !controller.localMode
+        setExtraction(canExtract && (UserDefaults.standard.object(forKey: Self.extractionKey) as? Bool ?? true))
         status = "正在识别字幕…"
         present(controller: controller)
         controller.updateIcon()
@@ -509,7 +511,7 @@ enum FollowError: Error { case closed, changed, hidden }
     }
     func explain(_ caption: Caption) { controller?.study(caption) }
     func chooseExtraction(_ enabled: Bool) {
-        if enabled, let controller, controller.onboarding {
+        if enabled, let controller, controller.localMode {
             controller.connectModel()
             controller.show()
             return
@@ -546,7 +548,7 @@ enum FollowError: Error { case closed, changed, hidden }
         processPending()
     }
     private func processPending() {
-        guard extracting, worker == nil, lines.contains(where: \.pending), let controller, !controller.onboarding else { return }
+        guard extracting, worker == nil, lines.contains(where: \.pending), let controller, !controller.localMode else { return }
         let service = controller.service
         worker = Task {
             defer {
@@ -671,12 +673,14 @@ struct FollowView: View {
                 if let source = session.source { Text(source.name).foregroundStyle(.secondary).lineLimit(1).help(source.label) }
                 Spacer()
                 if session.live {
-                    Toggle(isOn: Binding(get: { session.extracting }, set: session.chooseExtraction)) {
-                        Label("AI 提取", systemImage: "sparkles").font(.caption.weight(.medium))
+                    if session.canExtract {
+                        Toggle(isOn: Binding(get: { session.extracting }, set: session.chooseExtraction)) {
+                            Label("AI 提取", systemImage: "sparkles").font(.caption.weight(.medium))
+                        }
+                        .toggleStyle(.button).controlSize(.small).fixedSize()
+                        .foregroundStyle(session.extracting ? Color.mint : .secondary)
+                        .help("自动将字幕发送给所选模型，提取学习重点，会消耗模型额度。")
                     }
-                    .toggleStyle(.button).controlSize(.small).fixedSize()
-                    .foregroundStyle(session.extracting ? Color.mint : .secondary)
-                    .help("自动将字幕发送给所选模型，提取学习重点，会消耗模型额度。")
                     Button("停止") { session.stop() }.buttonStyle(.bordered).fixedSize()
                 } else {
                     Button("收起") { session.hide() }

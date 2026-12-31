@@ -102,7 +102,7 @@ private struct ModelConnections: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
-                Text("模型与连接").font(.title2.bold())
+                Text("学习方式").font(.title2.bold())
                 Spacer()
                 Button { revision += 1 } label: {
                     Image(systemName: "arrow.clockwise")
@@ -113,14 +113,33 @@ private struct ModelConnections: View {
                     }.foregroundStyle(.tint)
                 }
             }.buttonStyle(.plain)
+            Button {
+                revision = 0
+                local = [:]
+                state.useLocalMode()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "book.closed").font(.title2).frame(width: 34)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("本地查词").font(.headline)
+                        Text("点词、发音、收藏和墨墨同步").font(.callout).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if state.localMode { Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint) }
+                }.padding(12).background(Color.teal.opacity(state.localMode ? 0.12 : 0.03), in: RoundedRectangle(cornerRadius: 12))
+            }.buttonStyle(.plain).accessibilityAddTraits(state.localMode ? .isSelected : [])
             if services.isEmpty {
-                Button("连接 AI 模型") { state.browseServices() }.buttonStyle(.borderedProminent)
+                HStack {
+                    Label("AI 精读与跟看重点", systemImage: "sparkles").font(.headline)
+                    Spacer()
+                    Button("连接模型") { state.browseServices() }
+                }
             } else {
                 VStack(spacing: 0) {
                     ForEach(services) { service in
                         if service.id != services.first?.id { Divider().padding(.leading, 55) }
-                        ConnectionRow(service: service, active: !state.onboarding && state.service.id == service.id,
-                                      refresh: revision, select: { select(service) }, edit: { editing = service })
+                        ConnectionRow(service: service, active: !state.localMode && state.service.id == service.id,
+                                      refresh: revision, checkStatus: !state.localMode || revision > 0, select: { select(service) }, edit: { editing = service })
                     }
                 }
                 .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 14))
@@ -137,14 +156,15 @@ private struct ModelConnections: View {
         .controlSize(.regular)
         .sheet(item: $editing, onDismiss: {
             services = Self.profiles(state)
-            revision += 1
+            if !state.localMode { revision += 1 }
         }) { service in
             ScrollView {
                 ServiceEditor(state: state, editing: service).padding(24)
             }.frame(width: 470, height: 490)
         }
         #if !LINELENS_SCREENSHOTS
-        .task(id: revision) {
+        .task(id: state.localMode && revision == 0 ? -1 : revision) {
+            guard !state.localMode || revision > 0 else { return }
             let configured = Set(services.map(\.provider))
             let discovered = await Service.discoverLocal(excluding: configured)
             if !Task.isCancelled { local = discovered }
@@ -158,7 +178,7 @@ private struct ModelConnections: View {
         return [Service(provider: kimi, address: kimi.address, model: "kimi-k3.2-flash", chat: true), state.service]
         #else
         var services = Service.saved()
-        guard !state.onboarding else { return [] }
+        guard !state.localMode else { return services }
         if !services.contains(where: { $0.id == state.service.id }) {
             services.insert(state.service, at: 0)
         }
@@ -167,7 +187,7 @@ private struct ModelConnections: View {
     }
 
     private func select(_ service: Service) {
-        guard service != state.service else { return }
+        guard state.localMode || service != state.service else { return }
         state.activate(service)
     }
 }
@@ -176,6 +196,7 @@ private struct ConnectionRow: View {
     let service: Service
     let active: Bool
     let refresh: Int
+    let checkStatus: Bool
     let select: () -> Void
     let edit: () -> Void
     #if LINELENS_SCREENSHOTS
@@ -188,7 +209,7 @@ private struct ConnectionRow: View {
     var body: some View {
         HStack(spacing: 10) {
             Button {
-                if status == .needsKey || status == .locked || status == .denied { edit() }
+                if checkStatus && (status == .needsKey || status == .locked || status == .denied) { edit() }
                 else { select() }
             } label: {
                 HStack(spacing: 10) {
@@ -207,9 +228,10 @@ private struct ConnectionRow: View {
                     }
                     Spacer(minLength: 0)
                     HStack(spacing: 5) {
-                        if status == .checking { ProgressView().controlSize(.mini) }
+                        if !checkStatus { Text("已保存").font(.caption).foregroundStyle(.secondary) }
+                        else if status == .checking { ProgressView().controlSize(.mini) }
                         else { Circle().fill(status == .connected ? Color.green : Color.secondary).frame(width: 6, height: 6) }
-                        Text(status.rawValue).font(.caption).foregroundStyle(.secondary)
+                        if checkStatus { Text(status.rawValue).font(.caption).foregroundStyle(.secondary) }
                     }.fixedSize().help(status.hint)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
@@ -222,7 +244,8 @@ private struct ConnectionRow: View {
         .background(active ? Color.teal.opacity(0.12) : Color.primary.opacity(hovered ? 0.04 : 0),
                     in: RoundedRectangle(cornerRadius: 12))
         .onHover { hovered = $0 }
-        .task(id: refresh) {
+        .task(id: checkStatus ? refresh : -1) {
+            guard checkStatus else { return }
             #if !LINELENS_SCREENSHOTS
             status = .checking
             let result = await service.connectionStatus()
@@ -405,7 +428,7 @@ struct ServiceEditor: View {
                 HStack {
                     Button("测试精读") { fetch(test: true) }.disabled(!valid || loading)
                     Spacer()
-                    Button(editing?.account == state.service.account ? "保存设置" : "保存并使用") {
+                    Button(!state.localMode && editing?.account == state.service.account ? "保存设置" : "保存并使用") {
                         do { try save() } catch { message = error.localizedDescription }
                     }.buttonStyle(.borderedProminent).disabled(!valid || loading)
                 }
@@ -423,7 +446,7 @@ struct ServiceEditor: View {
             guard (try? draft.url()) != nil else { message = "请填写完整地址，远程服务使用 HTTPS。"; return }
             if draft.provider == .custom, editing?.account != draft.account,
                Service.saved().contains(where: { $0.account == draft.account }) {
-                message = "这个接口已添加，请在模型与连接中编辑。"
+                message = "这个接口已添加，请在学习方式中编辑。"
                 return
             }
             do {
@@ -461,7 +484,7 @@ struct ServiceEditor: View {
             defer { if !Task.isCancelled { loading = false } }
             do {
                 if !test {
-                    let ids = try await initial.models(key: token, cache: !guided && !state.onboarding)
+                    let ids = try await initial.models(key: token, cache: !guided && !state.localMode)
                     try Task.checkCancellation()
                     guard initial.account == draft.account, token == cleanKey else { return }
                     models = ids
@@ -529,7 +552,7 @@ struct ShortcutRow: View {
 
     var body: some View {
         HStack {
-            Text(action.title)
+            Text(state.localMode && action == .read ? "暂停查词" : action.title)
             Spacer()
             Button(state.shortcut(action).label) {
                 error = ""
@@ -539,7 +562,7 @@ struct ShortcutRow: View {
             .help("更改快捷键")
             .popover(isPresented: $editing) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(action.title).font(.headline)
+                    Text(state.localMode && action == .read ? "暂停查词" : action.title).font(.headline)
                     HStack {
                         Picker("修饰键", selection: $draft.modifiers) {
                             ForEach(VideoShortcut.modifiersList, id: \.self) { Text(VideoShortcut.symbols($0)).tag($0) }
