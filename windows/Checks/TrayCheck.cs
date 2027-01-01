@@ -55,7 +55,7 @@ internal static class TrayCheck
             bool IconPresent() => Shell_NotifyIconGetRect(ref id, out _) >= 0;
             await Until(IconPresent, "Shell notification entry");
             var menu = tray.Menu.Items.OfType<MenuItem>().ToArray();
-            Require(menu.Length == 3, "Tray menu actions");
+            Require(menu.Length == 4 && Equals(menu[1].Header, "入门体验…"), "Tray menu actions");
             const char f24 = (char)0x87;
             var source = Program.Target(video);
             if (registerShortcut) main.BindStudyShortcut(new VideoChord(7, f24), () => source);

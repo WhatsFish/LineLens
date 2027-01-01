@@ -32,13 +32,16 @@ public partial class MainWindow : Window
     internal SettingsPage? Preferences => SettingsHost.Content as SettingsPage;
     internal System.Net.Http.HttpClient? SettingsTransport { get; init; }
     internal FirstRun? Tour => TourHost.Content as FirstRun;
-    private bool Configuring => Preferences != null || Tour != null;
+    internal OfflineLesson? Preview => LessonHost.Content as OfflineLesson;
+    private bool Configuring => Preferences != null || Tour != null || Preview != null;
+    private bool LocalMode => PermissionCandidate() == null;
     private UIElement? settingsOrigin;
-    private bool? tourReturnMode;
+    internal Func<bool, Task<string?>> VideoCheck { get; init; } = CaptionOcr.VideoIssueAsync;
     private double readingOffset;
     private bool quitting;
     private AppUpdates? updates;
     internal TrayIcon? Tray { get; private set; }
+    private bool showTray;
     internal StudyTimings Timings { get; } = new();
 
     [STAThread]
@@ -88,14 +91,36 @@ public partial class MainWindow : Window
 
     internal void EnableTray()
     {
+        showTray = store.TrayVisible;
         Application.Current.SessionEnding += SessionEnding;
-        Loaded += (_, _) => Tray ??= new TrayIcon((HwndSource)PresentationSource.FromVisual(this),
+        Loaded += (_, _) =>
+        {
+            Tray ??= new TrayIcon((HwndSource)PresentationSource.FromVisual(this),
             RestoreWindow, Quit, () =>
             {
                 if (!IsVisible) RestoreWindow();
                 ShowError("无法显示托盘图标，关闭主窗口将退出 LineLens。");
-            }, PopulateMaskMenu);
+            }, PopulateMaskMenu, () =>
+            {
+                RestoreWindow();
+                if (!Configuring && operation == null) ShowTour(SetupStep.Welcome);
+            });
+            RefreshTray();
+        };
+        IsVisibleChanged += (_, _) => RefreshTray();
+        StateChanged += (_, _) => RefreshTray();
+        Follow.Changed += RefreshTray;
+        Follow.MaskChanged += RefreshTray;
     }
+
+    internal void UpdateTrayPreference()
+    {
+        showTray = store.TrayVisible;
+        RefreshTray();
+    }
+
+    private void RefreshTray() => Tray?.SetVisible(showTray || !IsVisible ||
+        WindowState == WindowState.Minimized || Follow.Live || Follow.MaskTarget != null);
 
     private void SessionEnding(object sender, SessionEndingCancelEventArgs e) => quitting = true;
 
@@ -117,14 +142,25 @@ public partial class MainWindow : Window
 
     internal MainWindow(SettingsStore store, Func<VideoWindow?>? foreground, string? magpieAddress = null,
         Action<string>? writeNotes = null, Func<IReadOnlyList<VideoWindow>>? availableWindows = null,
-        string? dataFolder = null, Func<VideoChord, Action, IDisposable>? register = null, FollowSession? follow = null)
+        string? dataFolder = null, Func<VideoChord, Action, IDisposable>? register = null, FollowSession? follow = null,
+        System.Net.Http.HttpMessageHandler? memoHandler = null)
     {
         Follow = follow ?? new FollowSession(dataFolder: dataFolder);
         Book = new Notebook(dataFolder == null ? null : Path.Combine(dataFolder, "Notebook.sqlite"));
-        Memo = new MaiMemoSync(Book, dataFolder);
+        Memo = new MaiMemoSync(Book, dataFolder, memoHandler);
+        async void ResumeMemo(object? sender, EventArgs args)
+        {
+            if (IsLoaded) await Memo.OnActivatedAsync();
+        }
+        if (Application.Current is { } app)
+        {
+            app.Activated += ResumeMemo;
+            Closed += (_, _) => app.Activated -= ResumeMemo;
+        }
         Closed += (_, _) => Memo.Dispose();
         Loaded += async (_, _) =>
         {
+            Memo.StartRecovery();
             try { await Book.InitializeAsync(); }
             catch (StudyException ex) { ShowError(ex.Message); }
         };
@@ -140,7 +176,8 @@ public partial class MainWindow : Window
             if (Configuring && e.Key == Key.Escape && !e.IsRepeat)
             {
                 e.Handled = true;
-                BackFromSettings(this, e);
+                if (Tour != null) Tour.Back();
+                else BackFromSettings(this, e);
             }
         };
         var theme = new Windows.UI.ViewManagement.UISettings();
@@ -152,6 +189,7 @@ public partial class MainWindow : Window
         Closed += (_, _) => theme.ColorValuesChanged -= ColorsChanged;
         SourceLine.Lookup += LookupWord;
         BindCard(Answer);
+        Book.Changed += UpdateExample;
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         SizeChanged += (_, e) => Result.MaxLines = e.NewSize.Height < 680 ? 3 : 5;
         ResetWindowMenu();
@@ -174,7 +212,6 @@ public partial class MainWindow : Window
         }
         catch (StudyException ex) { ShowError(ex.Message); }
         UpdateModel();
-        UpdateFollowControls();
         Follow.MaskChanged += () =>
         {
             MaskToggle.Content = Follow.MaskTarget == null ? "遮中文 · 选择窗口" : "停止遮挡";
@@ -212,18 +249,25 @@ public partial class MainWindow : Window
 
     internal void ApplyTheme(bool dark)
     {
-        Resources["Paper"] = dark ? new SolidColorBrush(Color.FromRgb(41, 48, 59)) : Brushes.White;
-        Resources["Ink"] = dark ? Brushes.WhiteSmoke : new SolidColorBrush(Color.FromRgb(37, 38, 38));
-        Resources["Secondary"] = dark ? Brushes.LightGray : new SolidColorBrush(Color.FromRgb(97, 105, 107));
-        Resources["Accent"] = dark ? Brushes.Turquoise : new SolidColorBrush(Color.FromRgb(6, 110, 105));
-        Resources["Divider"] = dark ? Brushes.DimGray : new SolidColorBrush(Color.FromRgb(226, 229, 229));
-        Resources["LineSurface"] = dark ? new SolidColorBrush(Color.FromRgb(46, 64, 73)) : new SolidColorBrush(Color.FromRgb(233, 244, 243));
-        Resources["ButtonSurface"] = dark ? new SolidColorBrush(Color.FromRgb(59, 65, 75)) : new SolidColorBrush(Color.FromRgb(239, 239, 239));
-        Resources["Warning"] = dark ? Brushes.LightSalmon : Brushes.Firebrick;
+        ApplyPalette(Resources, dark);
+        notebookWindow?.ApplyTheme(dark);
         Answer.DarkTheme = dark;
-        if (Tour != null) Tour.Card.DarkTheme = dark;
+        Tour?.ApplyTheme(dark);
+        if (Preview != null) Preview.Card.DarkTheme = dark;
         Preferences?.ApplyTheme(dark);
         ApplyCaption();
+    }
+
+    internal static void ApplyPalette(ResourceDictionary resources, bool dark)
+    {
+        resources["Paper"] = dark ? new SolidColorBrush(Color.FromRgb(41, 48, 59)) : Brushes.White;
+        resources["Ink"] = dark ? Brushes.WhiteSmoke : new SolidColorBrush(Color.FromRgb(37, 38, 38));
+        resources["Secondary"] = dark ? Brushes.LightGray : new SolidColorBrush(Color.FromRgb(97, 105, 107));
+        resources["Accent"] = dark ? Brushes.Turquoise : new SolidColorBrush(Color.FromRgb(6, 110, 105));
+        resources["Divider"] = dark ? Brushes.DimGray : new SolidColorBrush(Color.FromRgb(226, 229, 229));
+        resources["LineSurface"] = dark ? new SolidColorBrush(Color.FromRgb(46, 64, 73)) : new SolidColorBrush(Color.FromRgb(233, 244, 243));
+        resources["ButtonSurface"] = dark ? new SolidColorBrush(Color.FromRgb(59, 65, 75)) : new SolidColorBrush(Color.FromRgb(239, 239, 239));
+        resources["Warning"] = dark ? Brushes.LightSalmon : Brushes.Firebrick;
     }
 
     private void ApplyCaption()
@@ -256,6 +300,7 @@ public partial class MainWindow : Window
         if (notebookWindow == null)
         {
             notebookWindow = new NotebookWindow(Book, Memo) { Owner = this };
+            notebookWindow.ApplyTheme(Answer.DarkTheme);
             notebookWindow.Closed += (_, _) => { notebookWindow = null; returnToNotebook = false; };
             notebookWindow.StateChanged += (_, _) =>
             {
@@ -288,7 +333,11 @@ public partial class MainWindow : Window
         nearby = found;
         FollowPanel?.RefreshLearning();
         if (settings == null)
+        {
             ModelButton.ToolTip = nearby.Length > 0 ? $"已检测到 {nearby.Length} 个本机服务" : "打开模型设置";
+            UpdateActions();
+            UpdateFollowControls();
+        }
     }
 
     private async Task DiscoverAsync(string address)
@@ -309,7 +358,7 @@ public partial class MainWindow : Window
         catch (StudyException ex)
         {
             if (current.IsCancellationRequested) return;
-            ModelName.Text = "连接模型";
+            ModelName.Text = "本地查词";
             ConnectionError.Text = $"Magpie 未连接。{ex.Message}";
             ConnectionError.Visibility = Visibility.Visible;
         }
@@ -334,6 +383,8 @@ public partial class MainWindow : Window
         ShortcutError.Visibility = error == 0 ? Visibility.Collapsed : Visibility.Visible;
         Placeholder.Text = error == 0 ? $"粘贴英文台词，或在视频窗口按 {ShortcutLabel.Text}"
             : "粘贴英文台词，或点「本地取句」识别字幕";
+        UpdateFollowControls();
+        UpdateExample();
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -350,7 +401,7 @@ public partial class MainWindow : Window
             LeaveSettings(false);
         }
         standbyHidden = true;
-        if (Tour != null) CloseTour();
+        if (Preview != null) CloseLesson();
         Standby?.Hide();
         CloseReading();
         notebookWindow?.Close();
@@ -368,9 +419,11 @@ public partial class MainWindow : Window
             return;
         }
         quitting = true;
+        if (Tour != null) CloseTour();
         Standby?.Close();
         Application.Current.SessionEnding -= SessionEnding;
         Tray?.Dispose();
+        Tray = null;
         shortcut?.Dispose();
         Bindings?.Dispose();
         discovery?.Cancel();
@@ -407,9 +460,9 @@ public partial class MainWindow : Window
 
     internal bool HandleShortcut(Key key, ModifierKeys modifiers)
     {
-        if (Tour is { } tour && key == Key.Escape)
+        if (Preview != null && key == Key.Escape)
         {
-            tour.Back();
+            CloseLesson();
             return true;
         }
         if (Configuring) return false;
@@ -448,38 +501,24 @@ public partial class MainWindow : Window
 
     internal void StartOnboarding()
     {
-        if (!store.Exists) ShowTour(returning: false);
+        try
+        {
+            var step = store.ResumeStep();
+            if (!store.Exists || step != SetupStep.Welcome) ShowTour(step);
+        }
+        catch (StudyException ex) { ShowError(ex.Message); }
     }
 
-    private void OpenTour(object sender, RoutedEventArgs e) => ShowTour(returning: true);
+    private void OpenTour(object sender, RoutedEventArgs e) => ShowTour(SetupStep.Welcome);
 
-    private void ShowTour(bool returning)
+    private void ShowTour(SetupStep step)
     {
+        if (Configuring || operation != null) return;
         ClearPermission();
-        var tour = new FirstRun(returning, hasModel: settings != null);
-        tour.Card.DarkTheme = Answer.DarkTheme;
+        discovery?.Cancel();
+        var tour = new FirstRun(this, store, settings, step);
         tour.Exit += CloseTour;
-        tour.Connect += () =>
-        {
-            CloseTour();
-            tourReturnMode = returning;
-            Configure(TourButton, new());
-        };
-        tour.Local += () =>
-        {
-            try
-            {
-                var saved = store.Read();
-                if (settings != null || saved.Active != null)
-                    throw new StudyException("已有模型连接。请返回主页，在跟看选窗时关闭「AI 提取」。");
-                if (!saved.LocalOnly) store.Write(saved with { LocalOnly = true });
-            }
-            catch (StudyException ex) { tour.Error.Text = ex.Message; return; }
-            UpdateNearby([]);
-            CloseTour();
-            Notice("只在电脑上识别字幕，不调用 AI。");
-            if (!Follow.Live) ShowFollowPicker();
-        };
+        tour.Selected += ApplyConnection;
         Home.Visibility = Visibility.Collapsed;
         TourHost.Content = tour;
         TourHost.Visibility = Visibility.Visible;
@@ -503,10 +542,11 @@ public partial class MainWindow : Window
             Notice("未发送文字。");
         }
         settingsOrigin = sender as UIElement;
-        SettingsBackLabel.Text = tourReturnMode.HasValue ? "返回入门" : "返回精读";
+        SettingsBackLabel.Text = LocalMode ? "返回查词" : "返回精读";
         readingOffset = Page.VerticalOffset;
         discovery?.Cancel();
         var page = new SettingsPage(store, settings, models, Timings, SettingsTransport, nearby);
+        page.Memo.Bind(Memo);
         page.Discovered += UpdateNearby;
         page.ApplyTheme(Answer.DarkTheme);
         page.Resources[typeof(Button)] = Resources[typeof(Button)];
@@ -536,14 +576,7 @@ public partial class MainWindow : Window
         Page.Visibility = ReadingFooter.Visibility = ReadingActions.Visibility = Visibility.Visible;
         if (saved)
         {
-            CancelOperation();
-            Follow.Learning.Disable();
-            discovery?.Cancel();
-            models = page.Models;
-            settings = page.Value;
-            discoveredSelection = false;
-            ClearContext();
-            UpdateModel();
+            ApplyConnection(page.Value, page.Models);
             if (settings is { AllowText: true } && page.FirstLesson is { } lesson && Result.Text.Length == 0)
             {
                 SetLine(Tutor.Sample);
@@ -551,7 +584,7 @@ public partial class MainWindow : Window
                 DisplayCard();
                 Notice("已启用模型。", showOnHome: false);
             }
-            else Notice(settings == null ? "未选择模型，仅本地识别。" : !settings.AllowText ? "已保存，仅本地识别。"
+            else Notice(settings == null ? "" : !settings.AllowText ? "已保存，仅本地识别。"
                 : Follow.Live ? "已保存。在跟看浮窗打开「AI 提取」即可从当前句开始。" : "已启用模型。");
         }
         UpdateLayout();
@@ -559,8 +592,19 @@ public partial class MainWindow : Window
         else Settings.Focus();
         if (!saved) Page.ScrollToVerticalOffset(readingOffset);
         settingsOrigin = null;
-        if (!saved && tourReturnMode is bool returning) ShowTour(returning);
-        tourReturnMode = null;
+    }
+
+    private void ApplyConnection(ModelSettings? value, string[] ids)
+    {
+        CancelOperation();
+        Follow.Learning.Disable();
+        discovery?.Cancel();
+        models = ids;
+        settings = value;
+        discoveredSelection = false;
+        if (value == null) UpdateNearby([]);
+        ClearContext();
+        UpdateModel();
     }
 
     private void UpdateModel()
@@ -568,9 +612,10 @@ public partial class MainWindow : Window
         ConnectionError.Visibility = Visibility.Collapsed;
         string? provider = settings == null ? null : ModelPreset.Resolve(settings.Provider, settings.PresetId)?.Name
             ?? (settings.Provider == Provider.Custom ? "兼容服务" : settings.Provider.ToString());
-        ModelName.Text = settings == null ? "连接模型" : settings.AllowText ? settings.Model : $"仅本地 · {settings.Model}";
+        if (settings != null) ModelName.Text = settings.AllowText ? settings.Model : $"仅本地 · {settings.Model}";
         ModelButton.ToolTip = settings == null ? "打开模型设置" : $"{provider} · {settings.Model}";
         FollowPanel?.RefreshLearning();
+        UpdateFollowControls();
         if (operation != null) return;
         ClearAnswer();
     }
@@ -627,9 +672,65 @@ public partial class MainWindow : Window
 
     private void FillExample(object sender, RoutedEventArgs e)
     {
+        if (LocalMode)
+        {
+            Result.Text = StudyLesson.Line;
+            studySession = StudySession.LocalSentence(StudyLesson.Line, example: true);
+            DisplayCard();
+            SourceLine.Focus();
+            return;
+        }
         Result.Text = "I am asking you to take a few ounces of lukewarm coffee";
         Result.Focus();
         Result.CaretIndex = Result.Text.Length;
+    }
+
+    private void ReplaceExample(object sender, RoutedEventArgs e)
+    {
+        Result.Clear();
+        Result.Focus();
+    }
+
+    private async void PreviewLesson(object sender, RoutedEventArgs e)
+    {
+        if (Configuring || operation != null) return;
+        var lesson = new OfflineLesson();
+        lesson.Card.DarkTheme = Answer.DarkTheme;
+        lesson.Exit += CloseLesson;
+        lesson.Connect += () => { CloseLesson(); Configure(ModelButton, new()); };
+        LessonHost.Content = lesson;
+        Home.Visibility = Visibility.Collapsed;
+        LessonHost.Visibility = Visibility.Visible;
+        await lesson.PlayAsync(!SystemParameters.ClientAreaAnimation, studySession?.Example == true ? studySession.Selection : null);
+    }
+
+    private void CloseLesson()
+    {
+        Preview?.Stop();
+        LessonHost.Content = null;
+        LessonHost.Visibility = Visibility.Collapsed;
+        Home.Visibility = Visibility.Visible;
+        (studySession?.Example == true ? PreviewExample : PreviewGuide).Focus();
+    }
+
+    private void UpdateExample()
+    {
+        bool example = studySession?.Example == true;
+        bool word = studySession?.Selection != null;
+        ReplaceLine.Visibility = PreviewExample.Visibility = example ? Visibility.Visible : Visibility.Collapsed;
+        ExampleShortcut.Visibility = example && !word && StudyKey.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        if (!example)
+        {
+            ExampleInfo.Visibility = Visibility.Collapsed;
+            return;
+        }
+        bool saved = Book.Entries.Any(entry => entry.Sentence == StudyLesson.Line);
+        ExampleInfo.Visibility = saved || !word ? Visibility.Visible : Visibility.Collapsed;
+        ExampleSaved.Visibility = saved ? Visibility.Visible : Visibility.Collapsed;
+        ExampleTip.Visibility = !saved && !word ? Visibility.Visible : Visibility.Collapsed;
+        ExampleTip.Text = $"点一下 {StudyLesson.Word}，看看它和整段短语的意思。";
+        PreviewExample.Content = word ? "✧  看 AI 语境释义" : "✧  看 AI 如何讲解这句";
+        ExampleShortcut.Text = $"看视频时，暂停后按 {ShortcutLabel.Text} 即可查当前台词。";
     }
 
     private void ShowSample(object sender, RoutedEventArgs e)
@@ -698,10 +799,16 @@ public partial class MainWindow : Window
         bool canRestore = studySession?.CanRestore == true;
         bool hasSentence = studySession?.HasSentence == true;
         Study.IsEnabled = idle && hasLine && !hasSentence;
-        Study.Content = studySession is { Retry: true, Request.IsSentence: true } ? "重试精读" : "精读整句";
+        bool local = LocalMode;
+        if (settings == null) ModelName.Text = local ? "本地查词" : "连接模型";
+        ReadLabel.Text = local ? "暂停查词" : "暂停后精读英文字幕";
+        PreviewGuide.Visibility = local ? Visibility.Visible : Visibility.Collapsed;
+        SourceButton.Visibility = studySession?.Example == true ? Visibility.Collapsed : Visibility.Visible;
+        UpdateExample();
+        Study.Content = local ? "查看台词" : studySession is { Retry: true, Request.IsSentence: true } ? "重试精读" : "精读整句";
         Study.Visibility = hasSentence || awaitingPermission != null ? Visibility.Collapsed : Visibility.Visible;
         Lookup.IsEnabled = idle && hasLine && WordLookup.Candidates(Result.Text).Any();
-        Lookup.Visibility = Lookup.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+        Lookup.Visibility = Lookup.IsEnabled && studySession?.Example != true ? Visibility.Visible : Visibility.Collapsed;
         TryLine.Visibility = hasLine ? Visibility.Collapsed : Visibility.Visible;
         Back.Visibility = canRestore ? Visibility.Visible : Visibility.Collapsed;
         PendingBack.Visibility = !idle && canRestore ? Visibility.Visible : Visibility.Collapsed;
@@ -849,7 +956,17 @@ public partial class MainWindow : Window
             }
             if (!study) return;
             service ??= PermissionCandidate();
-            if (service == null) throw new StudyException("请先连接模型，再重试。");
+            if (service == null)
+            {
+                var source = Result.Text.Trim();
+                if (source.Length == 0) throw new StudyException("请先输入英文台词。");
+                if (studySession?.Local != true || request.IsSentence)
+                    studySession = StudySession.LocalSentence(source);
+                Notice("");
+                if (request.WordIndex is int index && !studySession.LookupLocal(new(request.Word, index)))
+                    ShowError($"离线词典未收录「{request.Word}」。");
+                return;
+            }
             if (!service.AllowText)
             {
                 AskPermission(service, request);
@@ -890,7 +1007,7 @@ public partial class MainWindow : Window
         {
             if (operation != current || token.IsCancellationRequested) return;
             Timings.Finish("失败");
-            studySession?.Interrupt();
+            if (studySession?.Local != true) studySession?.Interrupt();
             ShowError(ex switch
             {
                 StudyException => ex.Message,

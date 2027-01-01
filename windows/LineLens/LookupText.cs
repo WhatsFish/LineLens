@@ -43,7 +43,7 @@ public sealed class LookupText : RichTextBox
             words.Clear();
             term.Inlines.Clear();
             string text = topic?.Label ?? line;
-            term.FontSize = topic == null ? FontSize : 20;
+            term.FontSize = topic == null || line.Length == 0 ? FontSize : 20;
             int start = 0;
             foreach (var hit in WordLookup.Hits(line, topic))
             {

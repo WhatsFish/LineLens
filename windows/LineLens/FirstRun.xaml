@@ -1,56 +1,142 @@
 <UserControl x:Class="LineLens.FirstRun" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:LineLens"
-             Foreground="{DynamicResource Ink}">
-    <Grid>
-        <Button x:Name="ReturnHome" Content="‹  返回主页" Click="GoBack" Margin="16,12"
-                HorizontalAlignment="Left" VerticalAlignment="Top" Background="Transparent"
-                Foreground="{DynamicResource Secondary}"/>
-        <StackPanel x:Name="Welcome" Width="300" VerticalAlignment="Center">
-            <Image Source="/LineLens;component/Icon.png" Width="92"/>
-            <TextBlock Text="LineLens" FontWeight="Bold" FontSize="32" HorizontalAlignment="Center"/>
-            <TextBlock Text="看懂台词，学会地道表达。" FontSize="17" Foreground="{DynamicResource Secondary}"
-                       HorizontalAlignment="Center" Margin="0,8,0,44"/>
-            <Button x:Name="TrySample" Content="▶  先体验一句台词" Background="#066E69" Foreground="White"
-                    FontSize="16" Height="46" FontWeight="SemiBold" Click="Play"/>
-            <Button x:Name="ConnectModel" Content="连接 AI 模型" Margin="0,12" Height="42" Click="ChooseModel"/>
-            <Button x:Name="LocalFollow" Background="Transparent" Click="ChooseLocal"
-                    Margin="0,10,0,0" HorizontalAlignment="Center" Foreground="{DynamicResource Secondary}"
-                    AutomationProperties.Name="暂不连接，直接跟看字幕" AutomationProperties.HelpText="只在电脑上识别字幕，不调用 AI。">
-                <StackPanel>
-                    <TextBlock Text="暂不连接，直接跟看字幕" HorizontalAlignment="Center" TextDecorations="Underline"/>
-                    <TextBlock Text="只在电脑上识别字幕，不调用 AI" FontSize="12" Margin="0,5,0,0"/>
-                </StackPanel>
-            </Button>
-            <TextBlock x:Name="Error" TextWrapping="Wrap" Foreground="{DynamicResource Warning}"/>
-        </StackPanel>
-        <DockPanel x:Name="Lesson" Visibility="Collapsed">
-            <DockPanel DockPanel.Dock="Top" Margin="20,14">
-                <Button Content="‹  返回" Click="GoBack"/>
-                <TextBlock Text="离线示例" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource Secondary}"/>
-            </DockPanel>
-            <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0" Padding="18,14">
-                <DockPanel>
-                    <Button Content="连接 AI 模型" DockPanel.Dock="Right" Click="ChooseModel"/>
-                    <TextBlock Text="示例收藏仅在本次体验中保留" Foreground="{DynamicResource Secondary}" VerticalAlignment="Center"/>
-                </DockPanel>
-            </Border>
-            <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Margin="20,0,20,18">
-                    <Border Padding="14" CornerRadius="12" Background="{DynamicResource LineSurface}">
-                        <local:LookupText x:Name="Source" FontSize="20" FontWeight="SemiBold" Background="Transparent"
-                                          Foreground="{DynamicResource Ink}" BorderThickness="0" AutomationProperties.Name="英文原句，点词查义"/>
-                    </Border>
-                    <DockPanel Margin="0,14">
-                        <Button x:Name="ReturnPhrase" Content="返回短语" Click="ShowPhrase"/>
-                        <TextBlock x:Name="Tip" Text="点英文单词，看看它在这句话里的意思。" Foreground="{DynamicResource Secondary}"/>
-                    </DockPanel>
-                    <DockPanel x:Name="Waiting">
-                        <Button Content="跳过" Click="ShowPhrase" DockPanel.Dock="Right"/>
-                        <TextBlock Text="正在分析台词…" VerticalAlignment="Center" Foreground="{DynamicResource Accent}"/>
-                    </DockPanel>
-                    <local:StudyView x:Name="Card" Foreground="{DynamicResource Ink}"/>
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Foreground="{DynamicResource Ink}" FontSize="13">
+    <UserControl.Resources>
+        <Geometry x:Key="Sparkles">M15,6 L18,14 26,17 18,20 15,29 12,20 4,17 12,14 Z M6,0 L7,4 11,5 7,6 6,10 5,6 1,5 5,4 Z M23,1 L24,4 27,5 24,6 23,9 22,6 19,5 22,4 Z</Geometry>
+        <Style x:Key="Primary" TargetType="Button">
+            <Setter Property="MinWidth" Value="114"/>
+            <Setter Property="MinHeight" Value="38"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="#066E69" CornerRadius="19" Padding="24,4">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value=".7"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Note" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource Secondary}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="LineHeight" Value="19"/>
+        </Style>
+        <Style x:Key="Feature" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons"/>
+            <Setter Property="FontSize" Value="20"/>
+            <Setter Property="Width" Value="41"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+        </Style>
+    </UserControl.Resources>
+    <DockPanel>
+        <TextBlock DockPanel.Dock="Bottom" x:Name="Error" TextWrapping="Wrap" Foreground="{DynamicResource Warning}"
+                   Visibility="Collapsed" Margin="30,0,30,12" AutomationProperties.LiveSetting="Polite"/>
+        <Grid>
+            <ScrollViewer x:Name="Welcome" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="24">
+                    <Image Source="/LineLens;component/Icon.png" Width="78"/>
+                    <TextBlock Text="欢迎使用 LineLens" FontSize="26" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,12,0,8"/>
+                    <TextBlock Text="把喜欢的台词，变成学得会的英语。" Style="{StaticResource Note}" FontSize="15" HorizontalAlignment="Center"/>
+                    <StackPanel Margin="0,34" HorizontalAlignment="Center">
+                        <DockPanel>
+                            <Path Data="{StaticResource Sparkles}" Fill="{DynamicResource Accent}" Stretch="Uniform" Width="20" Height="20" Margin="0,0,21,0"/>
+                            <StackPanel>
+                                <TextBlock Text="AI 精读" FontWeight="Bold"/>
+                                <TextBlock Text="结合上下文，读懂台词里的词义和语气。" Style="{StaticResource Note}" Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <DockPanel Margin="0,21">
+                            <TextBlock Text="&#xE7F0;" Style="{StaticResource Feature}"/>
+                            <StackPanel>
+                                <TextBlock Text="字幕跟看" FontWeight="Bold"/>
+                                <TextBlock Text="边看边积累，自动挑出值得学的表达。" Style="{StaticResource Note}" Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </DockPanel>
+                        <DockPanel>
+                            <TextBlock Text="&#xE734;" Style="{StaticResource Feature}"/>
+                            <StackPanel>
+                                <TextBlock Text="收藏与复习" FontWeight="Bold"/>
+                                <TextBlock Text="保存单词和原句，也可以同步到墨墨。" Style="{StaticResource Note}" Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </StackPanel>
+                    <Button x:Name="ConnectModel" Content="开始设置" Style="{StaticResource Primary}" Click="Start"/>
+                    <Button x:Name="ReturnHome" Background="Transparent" Foreground="{DynamicResource Secondary}"
+                            Margin="0,9,0,0" HorizontalAlignment="Center" Click="Finish"/>
                 </StackPanel>
             </ScrollViewer>
-        </DockPanel>
-    </Grid>
+            <DockPanel x:Name="Flow">
+                <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1" Padding="30,38,30,18">
+                    <Grid x:Name="Progress"/>
+                </Border>
+                <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0" Height="76" Padding="30,0">
+                    <DockPanel x:Name="Actions" VerticalAlignment="Center">
+                        <Button x:Name="Previous" Content="‹  上一步" Background="Transparent" Padding="0,5" Click="GoBack"/>
+                        <Button x:Name="Next" DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="Continue"/>
+                        <Button x:Name="Skip" HorizontalAlignment="Right" Padding="0,5" Background="Transparent" Click="SkipStep"/>
+                    </DockPanel>
+                </Border>
+                <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="Body" MaxWidth="470">
+                        <StackPanel x:Name="Heading">
+                            <StackPanel x:Name="TitleRow">
+                                <Path x:Name="Sparkle" Data="{StaticResource Sparkles}" Fill="{DynamicResource Accent}" Stretch="Uniform"
+                                      Height="{Binding FontSize, ElementName=Glyph}" HorizontalAlignment="Left"/>
+                                <TextBlock x:Name="Glyph" FontFamily="Segoe Fluent Icons" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="Title" FontWeight="Bold"/>
+                            </StackPanel>
+                            <TextBlock x:Name="Subtitle" Style="{StaticResource Note}"/>
+                        </StackPanel>
+                        <StackPanel x:Name="Choices">
+                            <DockPanel>
+                                <Button x:Name="Detect" DockPanel.Dock="Right" Background="Transparent" Padding="0"
+                                        Foreground="{DynamicResource Accent}" Click="Scan"/>
+                                <TextBlock Text="本机服务" FontWeight="Bold"/>
+                            </DockPanel>
+                            <StackPanel x:Name="Detected"/>
+                            <TextBlock x:Name="EmptyList" Text="暂未检测到运行中的本机模型" Style="{StaticResource Note}"/>
+                            <TextBlock x:Name="KeyTitle" Text="使用 API Key" FontWeight="Bold"/>
+                            <UniformGrid x:Name="Cloud" Columns="2" Margin="-4,0"/>
+                            <Button x:Name="Manual" Content="手动配置本机服务或自定义接口 ﹀" Padding="0,4"
+                                    HorizontalAlignment="Left" Foreground="{DynamicResource Accent}" Click="OpenManual" Background="Transparent"/>
+                        </StackPanel>
+                        <Button x:Name="Change" Content="更换模型" HorizontalAlignment="Left" Click="ChangeModel"/>
+                        <ContentControl x:Name="EditorHost" HorizontalContentAlignment="Stretch" Focusable="False"/>
+                        <StackPanel x:Name="Verified">
+                            <TextBlock x:Name="Sentence" FontFamily="{DynamicResource Serif}" FontSize="19" FontWeight="Bold" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="Translation" FontSize="15" TextWrapping="Wrap" Margin="0,18"/>
+                            <Border Height="1" Background="{DynamicResource Divider}"/>
+                            <StackPanel x:Name="Topics"/>
+                        </StackPanel>
+                        <StackPanel x:Name="MemoPanel">
+                            <StackPanel x:Name="Login">
+                                <Button Content="↗  前往墨墨获取个人令牌" Foreground="{DynamicResource Accent}" HorizontalAlignment="Left"
+                                        Background="Transparent" Padding="0,4" Click="OpenToken"/>
+                                <Grid Margin="0,16">
+                                    <PasswordBox x:Name="Token" AutomationProperties.Name="个人令牌" PasswordChanged="TokenChanged"/>
+                                    <TextBlock x:Name="Hint" Text="粘贴个人令牌（Token）" Margin="10,0" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource Secondary}" IsHitTestVisible="False"/>
+                                </Grid>
+                                <TextBlock x:Name="Instruction" Style="{StaticResource Note}" FontSize="12" Margin="0,0,0,18"/>
+                            </StackPanel>
+                            <local:PreferenceSwitch xmlns:local="clr-namespace:LineLens" x:Name="Automatic" Content="自动同步收藏到墨墨"
+                                                    HorizontalAlignment="Left" IsChecked="True" Click="ToggleAutomatic"/>
+                            <TextBlock Style="{StaticResource Note}" FontSize="12" Margin="0,18,0,0"
+                                       Text="同步会发送已有和新收藏的词汇、短语及搭配，原句留在本机。取消收藏只影响本机。"/>
+                        </StackPanel>
+                        <TextBlock x:Name="Status" Style="{StaticResource Note}" AutomationProperties.LiveSetting="Polite"/>
+                        <StackPanel x:Name="Ready"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+        </Grid>
+    </DockPanel>
 </UserControl>

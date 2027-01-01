@@ -2,22 +2,27 @@
 
 [Mac 0.9.4 Build 60 截图](README.md) · [0.9.0 以来的变化](https://github.com/WhatsFish/LineLens/compare/stable-0.9.0...stable-0.9.4)
 
-Windows 0.9.0 后待复核：分步设置、跳过和重启恢复；本地查词、点词浮窗与离线示例隔离；单词本、设置、引导三处墨墨恢复。按 [#50](https://github.com/WhatsFish/LineLens/issues/50) 复核权限状态和次要偏好的层级。模拟凭据不可读时显示暂停，静默恢复后继续待同步队列，授权重试不依赖待同步数量，关闭自动同步后仅手动补交。下表保留 0.9.0 验收记录。
+Windows 0.9.0 后待复核：分步设置、跳过和重启恢复；单词本、设置、引导三处墨墨恢复。按 [#50](https://github.com/WhatsFish/LineLens/issues/50) 复核权限状态和次要偏好的层级。模拟凭据不可读时显示暂停，静默恢复后继续待同步队列，授权重试不依赖待同步数量，关闭自动同步后仅手动补交。下表保留 0.9.0 验收记录。
 
 [0.9.0 联合发布](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.9.0) · [Mac 0.8.6 Build 55 参考图](README.md) · [Windows 实机验收](https://github.com/WhatsFish/LineLens/issues/42#issuecomment-8247566435) · [安装和升级验证](https://github.com/WhatsFish/LineLens/actions/runs/52921754359)
 
 ## 功能同步
 
+**Windows · 首次设置（[#50](https://github.com/WhatsFish/LineLens/issues/50)，未发布）**：[PR #53 · 22 组对照图](https://github.com/WhatsFish/LineLens/pull/53#issuecomment-8273534042)，`393757e` 对照 Mac Build 60 `203620e` 的步骤和 [01–05 截图](README.md)。`--tour-ui` 以临时 DPAPI 文件重开主窗：欢迎零探测，模型页三路匿名回环；自定义验证中返回取消，Magpie / English 首次 401 后手动重试，双击仅一次生成，SSE 首译先于尾段，验证只用 [turn down](lesson.json)，草稿不变。切本地再切回保留授权；墨墨跳过、同账号续期、手动模式锁定重读无提交。模拟窗口取帧不可用改为粘贴，恢复后冲突回退 Ctrl+1、Ctrl+2，遮挡 Alt+3。视频组件状态在快捷键前，默认收起排障，独立托盘偏好在墨墨后。
+
+Windows 11 Pro 26200 x64，Ryzen 7 7800X3D，私有桌面 WPF 客户区 520×680（96 DPI）及最小窗口 492×610 DIP（模拟 144 DPI）。Release 默认 Checks、`--tour-ui`、`--models-ui`、`--controls-ui`、`--notebook-ui`、`--maimemo`、`--cards-ui`、`--watch-ui` 通过。未测实体托盘、系统缩放切换、真实热键与 WGC、线上账号、安装升级或 Store；独立版仍为 0.9.0。实际本地查词与离线示例需和 [#52](https://github.com/WhatsFish/LineLens/pull/52) 联调，不提供 Mac 翻译包入口。
+
 以用户完成任务为单位，Mac 和 Windows 都可以先实现。新增功能或修改既有行为时，发起端更新相关行，写出另一端能直接复现的输入、结果和失败路径。接手端在原行回填 PR、验证方式和版本。每次联合发布对照上次各端标签复查范围。
 
 | 能力 | 两端共同验收 | 当前差异或证据入口 |
 |---|---|---|
+| 本地查词与离线演示 | 无模型点「试一句」→ [turn down](lesson.json)，点 turn，分别收藏词和短语。预览 AI 语境释义，切换 turn down、perks、I was about to、won me over，临时星标不写入单词本。跟看历史点词、返回整句，长句可滚动，AI 提取禁用 | Mac 0.9.4 Build 60 沿用 [0.9.3 local、offline](README.md)。Windows #50 源码未发布：`--tour-ui` 隔离桌面浅深色、窄窗、模拟 150%，检查词形、未收录、真实收藏重启后模拟墨墨核对与补交。`--notebook-ui` 美音内存合成，英音未安装。独立 ZIP 和商店 MSIX 核对 94,527 条 ECDICT 与许可。普通台词无系统整句翻译或下载入口；实机混合 DPI、扬声器、商店安装待测 |
 | 首次启动与离线体验 | 无密钥时体验 [固定例句](scene.json)，点 call、返回短语、试听和分别收藏。退出示例后单词本干净。跳过模型连接后不发送字幕 | Mac 0.8.6 对照 welcome、offline、offline-word、services、connect 和 connect-local。Windows [新版引导](https://github.com/WhatsFish/LineLens/pull/46#issuecomment-8244613276) 只突出体验和连接；「暂不连接，直接跟看字幕」说明不调用 AI，重启有效。已有模型重入时隐藏跳过链接，配置文件不变。[示例](https://github.com/WhatsFish/LineLens/pull/46#issuecomment-8233711096) · `--tour-ui` 隔离桌面验证深浅窄窗、所有词位、减少动画、零模型请求、真实收藏及待同步词形零增量。`--models-ui` 首验复用，`--controls-ui` 检查授权，`--notebook-ui` 英语美音内存合成。独立版已随 0.9.0 发布，商店待验，混合 DPI 与扬声器待测 |
 | 已保存的模型连接 | Kimi 和 Magpie 分行显示当前模型。点行切换，编辑另开，添加不同地址的自定义接口后仍可切回。切换时停止旧服务的提取 | Mac 0.8.6 对照 connections-dark、connections-narrow、connection-editor。Windows 按用户反馈仅保留选中勾，不再显示目录绿点和图例；匿名本机服务自动入列。`--models-ui` 验证四项同存、独立授权、首验复用，详见[本批证据](#windows-多连接复测)。独立版已随 0.9.0 发布，商店待验 |
 | 多模型 API | 配置后完成精读、查词、跟看；取消和恢复行为可验证 | [Windows PR #33](https://github.com/WhatsFish/LineLens/pull/33) 随 [0.8.0](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.8.0) 发布；[分项检查](#多模型-api)九类服务模拟通过，真实服务待测。DeepSeek 首译优化已在两端源码对齐 |
 | 中文字幕遮罩（实验） | 单独按 ⌥3 / Alt+3 开关，检查与同窗跟看共用、停止跟看后继续遮挡、再次按键清除。在跟看中点「遮中文」，检查中英上下两种排列、长短句、纯英文、手动框选、窗口移动、停止后清除 | macOS 0.8.6 自动追踪，最后确认后保留至多 300 ms，窗口移动或仅有英文时清除。用 bash scripts/tool.sh mask 检查生成帧和测试窗口。Windows 源码用 `--mask`，独立版已随 0.9.0 发布，商店待验；[实测和待测](#windows-遮中文) |
 | 网页双语与取句失败 | 对照深底白字、红底黄字、长句拆段、双语合框和去字幕的网页。检查标题、播放量误收及失败后恢复 | Mac 0.8.6 [空状态](macos/0.8.6/reading-empty.png) · [双语样例](macos/0.8.6/web-before.png)。Windows 内置与系统 OCR 分别复核 |
-| 同步失败恢复 | 从单词本直接重试读取凭据，失效时更新令牌，断开后清状态 | Mac 0.8.6 [重试](macos/0.8.6/notebook-retry.png)。Windows [PR #46 前后图](https://github.com/WhatsFish/LineLens/pull/46#issuecomment-8233711096) · `--tour-ui` 锁定凭据零请求，解锁连点两次仅一次查询，模拟 401 换令牌补交一次；`--maimemo` 复核重启、部分写入和断开。真实账号待测，独立版已随 0.9.0 发布，商店待验 |
+| 同步失败恢复 | 单词本、设置共用开关、去重数与单一主操作。无待同步也能恢复凭据，手动不自动补交；只核对不写远端，断开保留收藏 | Mac 0.9.4 [设置](macos/0.9.4/memo-settings-locked.png) · [弹窗](macos/0.9.4/memo-sheet-locked.png)。Windows [PR #51 对照图](https://github.com/WhatsFish/LineLens/pull/51#issuecomment-8273245891) · `93f9896`：`--maimemo` 独占锁释放后 3013 ms 完成一次重试（audit/Audit 待同步 1 → 0，两次查询、零添加），持续锁定、空队列前台复查、关闭取消、手动重启、重开开关、网络中断、部分成功再核对通过。`--tour-ui` 旧格式锁定零请求、解锁连点只查一次、401 更新后只加一次；私有桌面 WPF 浅色 96 / 深色窄窗模拟 144 DPI。引导待下一批，真实账号与系统切换待验。独立版仍是 [0.9.0 行为](https://github.com/WhatsFish/LineLens/pull/46#issuecomment-8233711096)，本批未发版、商店未测 |
 | 字幕识别与上下文 | 同一段 A+B → B+C 只记一次 B，历史点读只发送当时前文 | [跨端样例](../PROJECT_MEMORY.md#反复出现的问题)，分别记录 OCR 后端和测试输入 |
 | 学习与收藏 | 原句保留 looked up to、wonders，收藏为 look up to、wonder；重复点击与查词返回可复用 | [Windows 源码 PR #34](https://github.com/WhatsFish/LineLens/pull/34)：`--notebook-ui` 停止后在[小结](https://github.com/user-attachments/assets/0301f3b3-4dfc-44a2-a75e-1e65e2852eaa)收藏两项，核对原句和词形，无额外请求；`--cards` 验证词位缓存。待 Mac 同例复核 |
 | 同句同词的独立收藏 | It was cold, and she got cold feet. [流式中收藏第一个 cold](https://github.com/user-attachments/assets/64b7af2f-b0c2-4c54-8ec9-87a845c82b78)，点[第二个 cold](https://github.com/user-attachments/assets/225bd734-eaf9-4295-8381-eb2a4059471a)，两个星标和补全互不影响 | [Windows 源码 db20285](https://github.com/WhatsFish/LineLens/tree/db202851f10b375d46afebf7e5e8cbcbe374ae6e/windows) 的 `--notebook-ui`、`--notebook`：重开 SQLite 和 v1 合并均保留[两个义项](https://github.com/user-attachments/assets/ccd71e23-9803-42e7-a4e1-b2122c9e38f9)，同步仍为一个词。旧条目对应首个词位；Mac 0.8.0 Build 50 已按词位区分收藏，离线检查覆盖重开、重复导入、独立删除和墨墨去重，双机互导待验 |

@@ -78,10 +78,14 @@ internal sealed class MaiMemoApi(HttpClient client, string token)
 internal sealed class MaiMemoSync : IDisposable
 {
     private sealed record Credential(string Token, bool Automatic, bool Expired = false);
+    internal const string PausedMessage = "Windows 无法读取墨墨凭据，同步已暂停。";
     private readonly Notebook book;
     private readonly HttpClient client;
     private readonly string? file;
     private Credential? credential;
+    private bool? preference;
+    private CancellationTokenSource? accessRetry;
+    private bool recoveryStarted;
     private CancellationTokenSource? active;
     private readonly HashSet<string> unmatched = [];
     private HashSet<string> known = [];
@@ -93,7 +97,10 @@ internal sealed class MaiMemoSync : IDisposable
     public bool Expired => credential?.Expired == true;
     public bool Connected => credential is { Expired: false };
     public bool Automatic => Connected && PreferAutomatic;
-    public bool PreferAutomatic => credential?.Automatic == true;
+    public bool PreferAutomatic => preference == true;
+    public bool PreferenceKnown => preference.HasValue;
+    public int PendingCount => book.Terms.Except(book.Imported).Except(unmatched).Count();
+    public bool Verifying { get; private set; }
     public bool Busy { get; private set; }
     public string Message { get; private set; } = "";
     public event Action? Changed;
@@ -113,59 +120,110 @@ internal sealed class MaiMemoSync : IDisposable
     private void ReadCredential()
     {
         ReadFailed = false;
+        Message = "";
         if (file == null) return;
         try
         {
+            if (preference == null)
+            {
+                try
+                {
+                    preference = JsonSerializer.Deserialize<bool>(ProtectedData.Unprotect(
+                        File.ReadAllBytes(file + ".auto"), null, DataProtectionScope.CurrentUser));
+                }
+                catch (FileNotFoundException) { /* 0.9.0 stored both values in the credential. */ }
+            }
             var data = ProtectedData.Unprotect(File.ReadAllBytes(file), null, DataProtectionScope.CurrentUser);
             try
             {
                 credential = JsonSerializer.Deserialize<Credential>(data) ?? throw new JsonException();
                 if (Expired) Message = new MaiMemoExpired().Message;
                 else if (string.IsNullOrWhiteSpace(credential.Token)) throw new JsonException();
+                if (preference == null) SavePreference(credential.Automatic);
             }
             finally { CryptographicOperations.ZeroMemory(data); }
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             credential = null;
+            preference = null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or JsonException)
         {
             credential = null;
             ReadFailed = true;
-            Message = "Windows 无法读取墨墨凭据。请重试或重新连接。";
+            Message = PausedMessage;
         }
     }
 
-    private void Store(Credential? value)
+    public void StartRecovery()
+    {
+        if (recoveryStarted) return;
+        recoveryStarted = true;
+        if (ReadFailed && preference != false) Completion = RetryOnceAsync();
+    }
+
+    private async Task RetryOnceAsync()
+    {
+        using var retry = new CancellationTokenSource();
+        accessRetry = retry;
+        try { await Task.Delay(TimeSpan.FromSeconds(3), retry.Token); }
+        catch (OperationCanceledException) when (retry.IsCancellationRequested) { return; }
+        finally { if (accessRetry == retry) accessRetry = null; }
+        await CheckAccessAsync();
+    }
+
+    public Task CheckAccessAsync(bool interactive = false)
+    {
+        if (!ReadFailed || Busy) return Task.CompletedTask;
+        if (interactive) accessRetry?.Cancel();
+        ReadCredential();
+        if (!ReadFailed) accessRetry?.Cancel();
+        Changed?.Invoke();
+        return Automatic && PendingCount > 0 ? SyncAsync(false) : Task.CompletedTask;
+    }
+
+    public Task OnActivatedAsync() => preference == false ? Task.CompletedTask : CheckAccessAsync();
+
+    private static void WriteProtected(string path, byte[] bytes)
+    {
+        string temp = path + "." + Guid.NewGuid().ToString("N");
+        try
+        {
+            File.WriteAllBytes(temp, ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser));
+            File.Move(temp, path, true);
+        }
+        finally { CryptographicOperations.ZeroMemory(bytes); File.Delete(temp); }
+    }
+
+    private void SavePreference(bool value)
+    {
+        if (file != null) WriteProtected(file + ".auto", JsonSerializer.SerializeToUtf8Bytes(value));
+        preference = value;
+    }
+
+    private void Store(Credential value)
     {
         if (file != null)
         {
-            if (value == null) File.Delete(file);
-            else
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-                var bytes = JsonSerializer.SerializeToUtf8Bytes(value);
-                string temp = file + "." + Guid.NewGuid().ToString("N");
-                try
-                {
-                    File.WriteAllBytes(temp, ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser));
-                    File.Move(temp, file, true);
-                }
-                finally { CryptographicOperations.ZeroMemory(bytes); File.Delete(temp); }
-            }
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            // The separate preference is authoritative. A missing copy must not opt a new token in.
+            if (preference != value.Automatic) SavePreference(value.Automatic);
+            WriteProtected(file, JsonSerializer.SerializeToUtf8Bytes(value with { Automatic = false }));
         }
+        preference = value.Automatic;
         credential = value;
         ReadFailed = false;
     }
 
-    public string Status(NotebookEntry item) => !Connected || !item.Eligible ? "" :
+    public string Status(NotebookEntry item) => !(Connected || ReadFailed || Expired) || !item.Eligible ? "" :
         book.Imported.Contains(item.Term) ? "已在墨墨学习计划" :
-        unmatched.Contains(item.Term) ? "仅本地 · 墨墨词库未匹配" : "墨墨待确认";
+        unmatched.Contains(item.Term) ? "仅本地 · 墨墨词库未匹配" : "已收藏 · 墨墨待确认";
 
     private void OnNotebookChanged()
     {
         var terms = book.Terms.ToHashSet();
+        Changed?.Invoke();
         if (known.SetEquals(terms)) return;
         known = terms;
         if (!Automatic || !known.Except(book.Imported).Except(unmatched).Any()) return;
@@ -183,50 +241,72 @@ internal sealed class MaiMemoSync : IDisposable
         }, delayed: true);
     }
 
-    public Task ConnectAsync(string raw, bool automatic) => RunAsync(async ct =>
+    public async Task<bool> ConnectAsync(string raw, bool automatic)
+    {
+        bool saved = false;
+        await RunAsync(async ct =>
+        {
+            await VerifyAndStoreAsync(raw, automatic, ct);
+            saved = true;
+        }, verifying: true);
+        return saved;
+    }
+
+    private async Task VerifyAndStoreAsync(string raw, bool automatic, CancellationToken ct)
     {
         string token = raw.Trim();
         if (token.Length == 0 || token.Any(c => c is < '!' or > '~')) throw new StudyException("请粘贴有效的墨墨个人令牌。");
         try { await new MaiMemoApi(client, token).Verify(ct); }
         catch (MaiMemoExpired ex) { throw new StudyException(ex.Message); }
         ct.ThrowIfCancellationRequested();
-        if (!Expired && !Connected) await book.ReconcileAsync(book.Imported, []);
+        if (!Expired && !Connected && !ReadFailed) await book.ReconcileAsync(book.Imported, []);
         ct.ThrowIfCancellationRequested();
         Store(new(token, automatic));
+        accessRetry?.Cancel();
         unmatched.Clear();
         Message = "已连接墨墨。";
         rerun = automatic;
-    });
+    }
 
-    public Task SetAutomaticAsync(bool value)
+    public async Task SetAutomaticAsync(bool value)
     {
-        if (!value) active?.Cancel();
-        return RunAsync(_ =>
+        if (Verifying) return;
+        if (!value)
         {
-            if (credential is { Expired: false }) Store(credential with { Automatic = value });
-            rerun = value;
-            Message = value ? "已启用自动同步。" : "已关闭自动同步。";
+            accessRetry?.Cancel();
+            active?.Cancel();
+        }
+        await RunAsync(_ =>
+        {
+            if (credential != null || ReadFailed) SavePreference(value);
+            rerun = Automatic && PendingCount > 0;
+            if (Connected) Message = "";
             return Task.CompletedTask;
         });
+        if (value && PreferAutomatic) await CheckAccessAsync();
     }
 
     public Task DisconnectAsync()
     {
+        accessRetry?.Cancel();
         active?.Cancel();
         return RunAsync(async _ =>
         {
-            Store(null);
+            if (file != null) File.Delete(file);
+            credential = null;
+            ReadFailed = false;
+            preference = null;
             unmatched.Clear();
             nextBatch = default;
             backoff = 60;
             await book.ReconcileAsync(book.Imported, []);
+            if (file != null) File.Delete(file + ".auto");
             Message = "已断开墨墨连接，本地收藏不变。";
         });
     }
 
     public Task SyncAsync(bool checkOnly) => RunAsync(async ct =>
     {
-        if (ReadFailed) ReadCredential();
         if (ReadFailed || Expired) return;
         unmatched.Clear();
         await Sync(checkOnly, ct);
@@ -239,6 +319,7 @@ internal sealed class MaiMemoSync : IDisposable
         Changed?.Invoke();
         var api = new MaiMemoApi(client, credential.Token);
         var terms = book.Terms.Where(t => checkOnly || !book.Imported.Contains(t) && !unmatched.Contains(t)).ToArray();
+        if (terms.Length == 0) { Message = ""; return; }
         int failed = 0;
         foreach (var batch in terms.Chunk(500))
         {
@@ -268,13 +349,14 @@ internal sealed class MaiMemoSync : IDisposable
         partial = failed > 0;
     }
 
-    private async Task RunAsync(Func<CancellationToken, Task> action, bool delayed = false, bool checkOnly = false)
+    private async Task RunAsync(Func<CancellationToken, Task> action, bool delayed = false, bool checkOnly = false, bool verifying = false)
     {
         if (Busy && active is { IsCancellationRequested: false }) return;
         active?.Cancel();
         using var owner = new CancellationTokenSource();
         active = owner;
         Busy = !delayed;
+        Verifying = verifying;
         rerun = false;
         partial = false;
         int retry = 0;
@@ -305,7 +387,7 @@ internal sealed class MaiMemoSync : IDisposable
                 HttpRequestException or OperationCanceledException => "墨墨连接中断，请稍后重试。",
                 _ => "无法保存墨墨连接，请检查本地权限。"
             };
-            if (!checkOnly && Automatic && ex is MaiMemoTransient or HttpRequestException or OperationCanceledException)
+            if (!verifying && !checkOnly && Automatic && ex is MaiMemoTransient or HttpRequestException or OperationCanceledException)
             {
                 retry = backoff;
                 backoff = Math.Min(1800, backoff * 2);
@@ -317,14 +399,16 @@ internal sealed class MaiMemoSync : IDisposable
             {
                 active = null;
                 Busy = false;
+                Verifying = false;
                 Changed?.Invoke();
-                if (Automatic && (retry > 0 || rerun)) Schedule(retry > 0 ? retry : 2);
+                if (Automatic && !checkOnly && (retry > 0 || rerun)) Schedule(retry > 0 ? retry : 2);
             }
         }
     }
 
     public void Dispose()
     {
+        accessRetry?.Cancel();
         book.Changed -= OnNotebookChanged;
         var owner = active;
         active = null;

@@ -184,8 +184,15 @@ internal static class ControlsCheck
                 privacy.Secret.IsKeyboardFocusWithin, "Tab skipped service key");
             Require(privacy.Test.Focus() && privacy.Test.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)) &&
                 privacy.Enable.IsKeyboardFocused && privacy.Enable.IsDefault, "Model keyboard actions");
+            await Until(() => privacy.RecheckVideo.IsEnabled, "video component check");
             Require(privacy.Enable.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)) &&
-                privacy.Memo.IsKeyboardFocused, "Tab skipped sync settings");
+                privacy.RecheckVideo.IsKeyboardFocused, "Tab skipped video settings");
+            foreach (var section in new FrameworkElement[] { privacy.Troubleshooting, privacy.Shortcuts })
+                Require(Keyboard.FocusedElement is UIElement current && current.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)) &&
+                    section.IsKeyboardFocusWithin, "Tab skipped " + section.Name);
+            var lastRow = (StackPanel)privacy.ShortcutRows.Children[^1];
+            Require(lastRow.Children[^1].Focus() && lastRow.Children[^1].MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)) &&
+                privacy.Memo.IsKeyboardFocusWithin, "Tab skipped sync settings");
             privacy.Diagnostics.IsExpanded = true;
             await Until(() => privacy.SettingsScroll.VerticalOffset > 0 && privacy.Entries.IsVisible, "short settings scroll");
             Require(main.ReturnToStudy.Focus() && main.ReturnToStudy.TranslatePoint(new Point(), main).Y <

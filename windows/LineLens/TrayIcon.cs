@@ -16,9 +16,10 @@ internal sealed class TrayIcon : IDisposable
     private readonly Action unavailable;
     private IconData data;
     private bool registered;
+    private bool visible = true;
     internal ContextMenu Menu { get; } = new() { Placement = PlacementMode.MousePoint };
 
-    internal TrayIcon(HwndSource source, Action restore, Action quit, Action unavailable, Action<MenuItem> populateMask)
+    internal TrayIcon(HwndSource source, Action restore, Action quit, Action unavailable, Action<MenuItem> populateMask, Action onboarding)
     {
         this.source = source;
         this.restore = restore;
@@ -28,6 +29,9 @@ internal sealed class TrayIcon : IDisposable
         open.Click += (_, _) => restore();
         exit.Click += (_, _) => quit();
         Menu.Items.Add(open);
+        var tour = new MenuItem { Header = "入门体验…" };
+        tour.Click += (_, _) => onboarding();
+        Menu.Items.Add(tour);
         var mask = new MenuItem { Header = "遮中文" };
         Menu.Opened += (_, _) => populateMask(mask);
         Menu.Closed += (_, _) => mask.Items.Clear();
@@ -44,6 +48,21 @@ internal sealed class TrayIcon : IDisposable
         if (!EnsureRegistered()) unavailable();
     }
 
+    internal void SetVisible(bool value)
+    {
+        if (visible == value) return;
+        visible = value;
+        if (visible)
+        {
+            if (!EnsureRegistered()) unavailable();
+        }
+        else if (registered)
+        {
+            Shell_NotifyIcon(Delete, ref data);
+            registered = false;
+        }
+    }
+
     public bool EnsureRegistered()
     {
         // Borrow the small or large icon owned by the WPF window, including in packaged builds.
@@ -57,7 +76,7 @@ internal sealed class TrayIcon : IDisposable
 
     private nint HandleMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
     {
-        if (message == taskbarCreated && taskbarCreated != 0)
+        if (visible && message == taskbarCreated && taskbarCreated != 0)
         {
             if (!EnsureRegistered()) unavailable();
         }

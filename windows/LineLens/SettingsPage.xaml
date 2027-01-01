@@ -1,4 +1,5 @@
 <UserControl x:Class="LineLens.SettingsPage"
+        xmlns:local="clr-namespace:LineLens"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Background="{DynamicResource Paper}" Foreground="{DynamicResource Ink}" Focusable="False">
@@ -81,9 +82,9 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <ScrollViewer x:Name="SettingsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-            <StackPanel Margin="20,12,20,16">
+            <StackPanel x:Name="Layout" Margin="20,12,20,16">
                 <StackPanel x:Name="Configuration">
-                    <DockPanel Margin="0,4,0,8">
+                    <DockPanel x:Name="Toolbar" Margin="0,4,0,8">
                         <Button x:Name="AddService" DockPanel.Dock="Right" Content="＋ 添加服务" Click="AddConnection"
                                 Padding="6,5,0,5" Background="Transparent" Foreground="{DynamicResource Accent}"/>
                         <Button x:Name="BackToList" DockPanel.Dock="Right" Content="返回列表" Click="ReturnToConnections"
@@ -97,6 +98,16 @@
                     </DockPanel>
                     <StackPanel x:Name="ConnectionList">
                         <TextBlock x:Name="ListError" Style="{StaticResource Status}" Foreground="{DynamicResource Warning}"/>
+                        <Button x:Name="LocalChoice" Click="ChooseLocal" HorizontalContentAlignment="Stretch" Padding="12" Margin="0,0,0,12">
+                            <DockPanel>
+                                <TextBlock x:Name="LocalMark" Text="✓" DockPanel.Dock="Right" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
+                                <TextBlock FontFamily="Segoe Fluent Icons" Text="&#xE82D;" Width="44" FontSize="20" VerticalAlignment="Center"/>
+                                <StackPanel>
+                                    <TextBlock Text="本地查词" FontWeight="Bold"/>
+                                    <TextBlock Text="点词、发音、收藏和墨墨同步" Style="{StaticResource Note}"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Button>
                         <ItemsControl x:Name="Rows">
                             <ItemsControl.Template>
                                 <ControlTemplate TargetType="ItemsControl">
@@ -167,10 +178,11 @@
                     </StackPanel>
                     <StackPanel x:Name="Editor">
                         <DockPanel Margin="0,8,0,0">
-                            <TextBlock Style="{StaticResource Field}" Text="服务"/>
+                            <TextBlock x:Name="ProviderLabel" Style="{StaticResource Field}" Text="服务"/>
                             <Border DockPanel.Dock="Left" Width="28" Height="28" CornerRadius="6" Padding="4" Background="White" Margin="0,0,8,0">
                                 <Image x:Name="ServiceIcon"/>
                             </Border>
+                            <TextBlock x:Name="ProviderTitle" FontSize="23" FontWeight="Bold" Visibility="Collapsed"/>
                             <ComboBox x:Name="Service" AutomationProperties.Name="服务商">
                                 <ComboBoxItem Content="OpenAI · Beta"/>
                                 <ComboBoxItem Content="DeepSeek · Beta"/>
@@ -190,12 +202,12 @@
                             </TextBlock>
                         </StackPanel>
                         <Expander x:Name="Advanced" Header="高级设置" Margin="0,4,0,0">
-                            <StackPanel>
-                                <DockPanel Margin="0,8,0,0">
+                            <StackPanel x:Name="AdvancedFields">
+                                <DockPanel x:Name="AddressField" Margin="0,8,0,0">
                                     <TextBlock Style="{StaticResource Field}" Text="基础地址"/>
                                     <TextBox x:Name="Address" AutomationProperties.Name="API 基础地址" ToolTip="API 基础地址，不含请求路径"/>
                                 </DockPanel>
-                                <DockPanel Margin="0,8,0,0">
+                                <DockPanel x:Name="ProtocolField" Margin="0,8,0,0">
                                     <TextBlock Style="{StaticResource Field}" Text="接口协议"/>
                                     <ComboBox x:Name="Protocol" AutomationProperties.Name="协议">
                                         <ComboBoxItem Content="Chat Completions"/>
@@ -206,8 +218,8 @@
                                           ToolTip="兼容服务不接受流式请求时，可关闭后再试。"/>
                             </StackPanel>
                         </Expander>
-                        <DockPanel Margin="0,8,0,0">
-                            <TextBlock Style="{StaticResource Field}" Text="模型 ID"/>
+                        <DockPanel x:Name="ModelField" Margin="0,8,0,0">
+                            <TextBlock x:Name="ModelLabel" Style="{StaticResource Field}" Text="模型 ID"/>
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition/>
@@ -217,9 +229,9 @@
                                 <Button x:Name="Refresh" Grid.Column="1" Content="刷新列表" Click="RefreshModels" Margin="8,0,0,0"/>
                             </Grid>
                         </DockPanel>
-                        <TextBlock Style="{StaticResource Note}" Margin="0,4,0,0" Visibility="{Binding Visibility, ElementName=KeyPanel}"
+                        <TextBlock x:Name="ModelHelp" Style="{StaticResource Note}" Margin="0,4,0,0" Visibility="{Binding Visibility, ElementName=KeyPanel}"
                                    Text="可选择或手填模型。刷新列表会向所选服务发送已填密钥，不发送台词。"/>
-                        <WrapPanel>
+                        <WrapPanel x:Name="FastPanel">
                             <CheckBox x:Name="FastStudy" Content="快速精读与查词（低推理强度）" IsChecked="True" Margin="0,6,0,0"/>
                         </WrapPanel>
                         <Border Background="{DynamicResource LineSurface}" CornerRadius="8" Padding="12,8" Margin="0,6,0,0">
@@ -234,7 +246,7 @@
                                            Text="原句来自输入或识别。本机服务和网关也可能转发文字，请避开敏感信息。可在选窗或跟看时关闭 AI 提取。停止跟看仍会处理队列，要取消待发字幕请先关闭提取。取消勾选并保存可撤回授权，已发内容无法收回。"/>
                             </StackPanel>
                         </Border>
-                        <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0" Text="测试和首次验证只发送固定例句 I like lukewarm coffee.，可能消耗服务商额度。"/>
+                        <TextBlock x:Name="SampleNote" Style="{StaticResource Note}" Margin="0,8,0,0" Text="测试和首次验证只发送固定例句 I like lukewarm coffee.，可能消耗服务商额度。"/>
                         <TextBlock x:Name="Error" Foreground="{DynamicResource Warning}" Style="{StaticResource Status}"/>
                         <DockPanel Margin="0,10,0,0">
                             <Button x:Name="Remove" Content="移除" Click="Forget" Foreground="{DynamicResource Warning}" Background="Transparent"/>
@@ -243,19 +255,35 @@
                                     Background="{DynamicResource Accent}" Foreground="{DynamicResource Paper}"/>
                         </DockPanel>
                     </StackPanel>
+                </StackPanel>
+                <StackPanel x:Name="Preferences">
                     <Border Style="{StaticResource SectionRule}"/>
                     <DockPanel>
-                        <Button x:Name="Memo" DockPanel.Dock="Right" Content="管理同步" Click="ShowMemo"/>
-                        <TextBlock Style="{StaticResource Heading}" Text="墨墨背单词 · Beta"/>
+                        <Button x:Name="RecheckVideo" Content="重新检测" DockPanel.Dock="Right" Click="CheckVideo"/>
+                        <TextBlock Text="视频取句" FontWeight="Bold" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="VideoStatus" VerticalAlignment="Center" Margin="10,0" Foreground="{DynamicResource Accent}"/>
                     </DockPanel>
+                    <TextBlock x:Name="VideoIssue" Style="{StaticResource Status}" Foreground="{DynamicResource Secondary}"/>
+                    <Expander x:Name="Troubleshooting" Header="取句排查" Margin="0,6,0,0">
+                        <TextBlock Style="{StaticResource Note}" Text="请保持视频窗口可见，确认英文字幕已开启。受保护的画面可能无法取帧。可在「本地取句」切换系统 OCR，或直接粘贴英文台词。"/>
+                    </Expander>
                     <Border Style="{StaticResource SectionRule}"/>
-                    <Expander x:Name="Shortcuts" Header="视频快捷键" Expanded="LoadShortcuts">
+                    <Expander x:Name="Shortcuts" Header="视频快捷键">
                         <StackPanel>
                             <StackPanel x:Name="ShortcutRows"/>
                             <TextBlock x:Name="ShortcutStatus" Style="{StaticResource Status}"/>
                         </StackPanel>
                     </Expander>
+                    <Border Style="{StaticResource SectionRule}"/>
+                    <local:MaiMemoSettings x:Name="Memo"/>
+                    <Border Style="{StaticResource SectionRule}"/>
+                    <DockPanel ToolTip="隐藏主窗口、最小化、跟看或遮挡字幕时会临时显示图标。">
+                        <local:PreferenceSwitch x:Name="ShowTray" DockPanel.Dock="Right" Click="ToggleTray" AutomationProperties.Name="在系统托盘显示 LineLens 图标"/>
+                        <TextBlock Text="在系统托盘显示 LineLens 图标" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <TextBlock x:Name="TrayError" Style="{StaticResource Status}" Foreground="{DynamicResource Warning}"/>
                 </StackPanel>
+                <StackPanel x:Name="About">
                 <Border Style="{StaticResource SectionRule}"/>
                 <DockPanel>
                     <Button x:Name="CheckUpdate" DockPanel.Dock="Right" VerticalAlignment="Center" Click="CheckForUpdate" Content="检查更新…" Visibility="Collapsed"/>
@@ -292,6 +320,7 @@
                         <TextBlock x:Name="Entries" TextWrapping="Wrap" LineHeight="22" Margin="0,12,0,0"/>
                     </StackPanel>
                 </Expander>
+                </StackPanel>
             </StackPanel>
         </ScrollViewer>
         <Border Grid.Row="1" x:Name="DiscardPrompt" Visibility="Collapsed" BorderThickness="0,1,0,0"

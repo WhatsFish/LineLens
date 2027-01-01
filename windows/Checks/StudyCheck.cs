@@ -262,7 +262,7 @@ internal static class StudyCheck
             var panel = Program.Target(main);
             await Task.Delay(400);
             await HotkeyAsync(target!, alternate);
-            await Until(() => main.Status.Text.Contains("请先连接模型") && main.Result.Text.Length > 0, "unconfigured OCR");
+            await Until(() => main.Reading?.Explanation.OfflineHint.IsVisible == true && main.Result.Text.Length > 0, "unconfigured OCR");
             Require(mock.Lines.IsEmpty && main.Result.Text == "We decided to call it a day.", "Unconfigured study");
             Click(main.Reading!.Full);
             await Configure(main, mock);
@@ -378,8 +378,8 @@ internal static class StudyCheck
 
     private static async Task SaveModel(MainWindow main, Action<SettingsPage> configure)
     {
-        if (main.Tour is { } tour) Click(tour.ConnectModel);
-        else Click(main.Settings);
+        main.Tour?.Back();
+        Click(main.Settings);
         var page = main.Preferences!;
         if (page.ConnectionList.Visibility == Visibility.Visible)
         {
