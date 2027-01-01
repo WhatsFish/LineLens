@@ -5,11 +5,11 @@
     <link>https://whatsfish.github.io/LineLens/</link>
     <description>LineLens for macOS</description>
     <item>
-      <title>LineLens 0.9.5</title>
-      <sparkle:version>61</sparkle:version>
-      <sparkle:shortVersionString>0.9.5</sparkle:shortVersionString>
+      <title>LineLens 0.9.6</title>
+      <sparkle:version>62</sparkle:version>
+      <sparkle:shortVersionString>0.9.6</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://github.com/WhatsFish/LineLens/releases/download/stable-0.9.5/LineLens-0.9.5-arm64.dmg" length="8386016" type="application/octet-stream" sparkle:edSignature="7zplelCyVJDoSKeJOXF4au3lSwGzOf2Ek0lAZFsOALTm3w+uKmkeTOTNTKt7DBk+HIrb1vDciN/w7n4UtcBFCg==" />
+      <enclosure url="https://github.com/WhatsFish/LineLens/releases/download/stable-0.9.6/LineLens-0.9.6-arm64.dmg" length="8478906" type="application/octet-stream" sparkle:edSignature="V79lj9GJWKR80teky7AOleinxcj+J0dgj9B8faZxHeYhEWtllVWxYblb0qB2+1n8pQU5/SbsVPzqRM3dlgzjCQ==" />
     </item>
   </channel>
 </rss>
