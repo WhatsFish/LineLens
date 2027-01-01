@@ -10,6 +10,7 @@ internal sealed record CaptionDisplay(string Text, string? Hint, IReadOnlyList<S
 internal sealed class Caption(string text, DateTimeOffset time) : INotifyPropertyChanged
 {
     public string Text { get; private set; } = text;
+    internal CaptionStill? Still { get; set; }
     public CaptionDisplay Display { get; private set; } = new(text, null, []);
     public DateTimeOffset Time { get; } = time;
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -38,6 +39,7 @@ internal sealed class CaptionHistory
 
     public void Clear()
     {
+        ClearStills();
         Current = null;
         blanks = 0;
         previousScreen = [];
@@ -46,7 +48,31 @@ internal sealed class CaptionHistory
 
     public void BreakStream() => previousScreen = [];
 
-    public void Record(string text, DateTimeOffset now, Action<Caption>? reviseEarlier = null)
+    public void ClearStills()
+    {
+        foreach (var caption in Lines.TakeLast(120)) caption.Still = null;
+    }
+
+    public void Record(string text, DateTimeOffset now, Action<Caption>? reviseEarlier = null, CaptionStill? still = null)
+    {
+        int count = Lines.Count;
+        var tail = Lines.LastOrDefault();
+        var prior = tail?.Text;
+        if (still?.Disabled.IsCancellationRequested == true) still = null;
+        Assemble(text, now, caption =>
+        {
+            caption.Still = still;
+            reviseEarlier?.Invoke(caption);
+        });
+        if (tail != null && tail.Text != prior) tail.Still = still;
+        for (int i = count; i < Lines.Count; i++)
+        {
+            Lines[i].Still = still;
+            if (i >= 120) Lines[i - 120].Still = null;
+        }
+    }
+
+    private void Assemble(string text, DateTimeOffset now, Action<Caption>? reviseEarlier)
     {
         text = CaptionStream.Clean(text);
         if (!text.Any(char.IsLetterOrDigit))

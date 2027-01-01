@@ -7,22 +7,24 @@ using System.Windows.Threading;
 
 namespace LineLens;
 
-internal sealed class ExtractionPreference
+internal class LocalPreference
 {
     private readonly string? path;
+    private readonly string label;
     public bool Enabled { get; private set; } = true;
     public string? Error { get; private set; }
 
-    public ExtractionPreference(string? folder)
+    public LocalPreference(string? folder, string file, string label)
     {
+        this.label = label;
         if (folder == null) return;
-        path = Path.Combine(folder, "extraction.json");
+        path = Path.Combine(folder, file);
         try { Enabled = JsonSerializer.Deserialize<bool>(File.ReadAllBytes(path)); }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             Enabled = false;
-            Error = "无法读取 AI 提取偏好，已切换为本地跟看。";
+            Error = $"无法读取 {label}偏好，已关闭。";
         }
     }
 
@@ -44,10 +46,12 @@ internal sealed class ExtractionPreference
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Error = "无法保存 AI 提取偏好，仅本次运行有效。";
+            Error = $"无法保存 {label}偏好，仅本次运行有效。";
         }
     }
 }
+
+internal sealed class ExtractionPreference(string? folder) : LocalPreference(folder, "extraction.json", "AI 提取");
 
 internal sealed partial class FollowSession(Func<VideoWindow, CancellationToken, Task<string>>? read = null,
     string? dataFolder = null, Func<VideoWindow, CancellationToken, Task<CaptionFrame>>? readFrame = null)
@@ -57,6 +61,21 @@ internal sealed partial class FollowSession(Func<VideoWindow, CancellationToken,
     public CaptionHistory History { get; } = new();
     public LearningSession Learning { get; } = new();
     public ExtractionPreference Extraction { get; } = new(dataFolder);
+    private readonly LocalPreference stills = new(dataFolder, "saveCaptionStills.json", "台词画面");
+    private CancellationTokenSource stillLifetime = new();
+    public bool SaveStills => stills.Enabled;
+    public string? StillError => stills.Error;
+    private CancellationToken? StillToken => SaveStills ? stillLifetime.Token : null;
+
+    public void ChooseStills(bool enabled)
+    {
+        stills.Choose(enabled);
+        if (enabled) return;
+        stillLifetime.Cancel();
+        stillLifetime.Dispose();
+        stillLifetime = new();
+        History.ClearStills();
+    }
     public bool UseSystemOcr { get; set; }
     public VideoWindow? Target { get; private set; }
     public bool Live { get; private set; }
@@ -64,11 +83,12 @@ internal sealed partial class FollowSession(Func<VideoWindow, CancellationToken,
     public Task Completion { get; private set; } = Task.CompletedTask;
     public event Action? Changed;
 
-    public async Task<string> ReadOnceAsync(VideoWindow target, CancellationToken token)
+    public async Task<CaptionFrame> ReadOnceAsync(VideoWindow target, CancellationToken token)
     {
-        if (read != null) return await read(target, token);
+        if (readFrame != null) return await readFrame(target, token);
+        if (read != null) return new(await read(target, token));
         using var capture = new WindowCapture(target, UseSystemOcr);
-        return await capture.ReadCaptionAsync(token);
+        return await capture.ReadFrameAsync(token, saveStill: StillToken);
     }
 
     public void Start(VideoWindow target, ModelSettings? model = null)
@@ -105,21 +125,22 @@ internal sealed partial class FollowSession(Func<VideoWindow, CancellationToken,
         Changed?.Invoke();
     }
 
-    public Caption? RecordStudy(VideoWindow target, string text)
+    public Caption? RecordStudy(VideoWindow target, string text, CaptionStill? still = null)
     {
         if (!Live || Target != target || Learning.Paused || !text.Any(char.IsLetterOrDigit)) return null;
         manualFrame++;
-        Record(text, "跟看中", available: true);
+        Record(text, "跟看中", available: true, still);
         return History.Current;
     }
 
-    private void Record(string text, string status, bool available)
+    private void Record(string text, string status, bool available, CaptionStill? still)
     {
         var previous = History.Current;
         int count = History.Lines.Count;
         var tail = History.Lines.LastOrDefault();
         var before = tail?.Text;
-        History.Record(text, DateTimeOffset.Now, revised => Learning.Observe(revised, fullyObserved: false));
+        History.Record(text, DateTimeOffset.Now, revised => Learning.Observe(revised, fullyObserved: false),
+            SaveStills ? still : null);
         if (available)
         {
             if (tail != null && (tail == History.Current || tail.Text != before))
@@ -164,6 +185,7 @@ internal sealed partial class FollowSession(Func<VideoWindow, CancellationToken,
                 bool following = Live;
                 string text = "", status;
                 bool available = false;
+                CaptionStill? still = null;
                 try
                 {
                     bool fixedSnapshot = ManualBox != null && texture == null;
@@ -183,11 +205,12 @@ internal sealed partial class FollowSession(Func<VideoWindow, CancellationToken,
                     var frame = readFrame != null ? await readFrame(target, token) :
                         read != null ? new CaptionFrame(await read(target, token)) :
                         await capture.ReadFrameAsync(token, mask, following, ManualBox, Hint(started),
-                            dispatcher == null ? null : Publish);
+                            dispatcher == null ? null : Publish, following ? StillToken : null);
                     token.ThrowIfCancellationRequested();
                     if (mask && frame.Fresh && !displayed) PresentMask(bounds, frame);
                     if (!Live && fixedSnapshot) return;
                     text = frame.Text;
+                    still = frame.Still;
                     available = true;
                     failures = 0;
                     status = text.Length == 0 ? "等待英文字幕…" : "跟看中";
@@ -221,7 +244,7 @@ internal sealed partial class FollowSession(Func<VideoWindow, CancellationToken,
                 }
                 token.ThrowIfCancellationRequested();
                 // Do not roll back a newer manual observation with an older in-flight poll.
-                if (following && Live && (!available || startedAt == manualFrame)) Record(text, status, available);
+                if (following && Live && (!available || startedAt == manualFrame)) Record(text, status, available, still);
                 int delay = !available ? 1000 : MaskTarget == null || ManualBox != null ? 430 :
                     (int)Math.Max(20, 60 - Stopwatch.GetElapsedTime(started).TotalMilliseconds);
                 await Task.Delay(delay, token);

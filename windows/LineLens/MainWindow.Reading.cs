@@ -12,6 +12,7 @@ public partial class MainWindow
     private string selectedPage = "";
     private string parentPage = "";
     private Caption? historySelection;
+    private CaptionStill? readingStill;
 
     private void UpdateStandby()
     {
@@ -247,10 +248,11 @@ public partial class MainWindow
         Answer.Display(studySession, line, selectedPage);
         var entry = Entry(operation != null || studySession?.Retry == true);
         var parent = Entry(studySession?.DisplayParent, studySession?.ParentPending == true);
-        Answer.Star.Bind(Book, entry);
-        Answer.ParentStar.Bind(Book, parent);
-        Reading?.Explanation.Star.Bind(Book, entry);
-        Reading?.Explanation.ParentStar.Bind(Book, parent);
+        CaptionStill? Picture() => Follow.SaveStills && Result.Text.Trim() == line ? readingStill : null;
+        Answer.Star.Bind(Book, entry, Picture);
+        Answer.ParentStar.Bind(Book, parent, Picture);
+        Reading?.Explanation.Star.Bind(Book, entry, Picture);
+        Reading?.Explanation.ParentStar.Bind(Book, parent, Picture);
         if (opening) Page.ScrollToTop();
         if (Reading != null) Reading.Local = studySession?.Local == true;
         Reading?.Explanation.Display(studySession, line, selectedPage);

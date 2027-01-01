@@ -31,7 +31,7 @@ internal sealed class WindowCapture(VideoWindow target, bool useSystemOcr = fals
 
     public async Task<CaptionFrame> ReadFrameAsync(CancellationToken cancellation, bool mask = false,
         bool follow = true, System.Windows.Rect? manual = null, System.Windows.Rect? hint = null,
-        Func<CaptionFrame, Task>? earlyMask = null)
+        Func<CaptionFrame, Task>? earlyMask = null, CancellationToken? saveStill = null)
     {
         if (mask && manual == null && !useSystemOcr) _ = CaptionOcr.PrepareAsync();
         // One-off reads and following share the same capture/OCR slot, never the same frame.
@@ -46,13 +46,22 @@ internal sealed class WindowCapture(VideoWindow target, bool useSystemOcr = fals
                 // WGC may produce no new frame for an unchanged, paused video.
                 if (image == null) return new CaptionFrame(lastCaption ??
                     throw new InvalidOperationException("未取得首帧，请重试。"), Fresh: false);
+                bool web = browser ??= target.IsBrowser;
+                CaptionFrame frame;
                 if (mask)
                 {
                     string? recent = lastFullRead != 0 && Environment.TickCount64 - lastFullRead < 300 ? lastCaption : null;
-                    return await SubtitleMask.ReadAsync(image, target.Title, browser ??= target.IsBrowser, useSystemOcr,
+                    frame = await SubtitleMask.ReadAsync(image, target.Title, web, useSystemOcr,
                         follow, manual, hint, cancellation, earlyMask, recent);
                 }
-                return new CaptionFrame(await CaptionOcr.ReadAsync(image, target.Title, browser ??= target.IsBrowser, useSystemOcr, cancellation));
+                else
+                {
+                    List<Row>? rows = web && saveStill.HasValue ? [] : null;
+                    var text = await CaptionOcr.ReadAsync(image, target.Title, web, useSystemOcr, cancellation, rows);
+                    frame = new(text, Anchor: rows == null ? null : CaptionStill.Anchor(rows, text));
+                }
+                if (saveStill is not { } disabled || frame.Text.Length == 0 || frame.Text == lastCaption) return frame;
+                return frame with { Still = CaptionStill.Capture(image, target.Title, web, frame.Anchor, disabled) };
             }, cancellation);
             cancellation.ThrowIfCancellationRequested();
             target.Validate();

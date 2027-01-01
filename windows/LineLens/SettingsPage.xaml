@@ -275,6 +275,9 @@
                         </StackPanel>
                     </Expander>
                     <Border Style="{StaticResource SectionRule}"/>
+                    <CheckBox x:Name="SaveStills" Content="收藏时保存台词画面"/>
+                    <TextBlock Style="{StaticResource Note}" Text="画面可能包含网页内容。画面和来源仅保存在本机，文字备份不含图片。"/>
+                    <Border Style="{StaticResource SectionRule}"/>
                     <local:MaiMemoSettings x:Name="Memo"/>
                     <Border Style="{StaticResource SectionRule}"/>
                     <DockPanel ToolTip="隐藏主窗口、最小化、跟看或遮挡字幕时会临时显示图标。">

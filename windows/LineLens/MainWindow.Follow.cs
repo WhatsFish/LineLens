@@ -140,6 +140,7 @@ public partial class MainWindow
     private void SelectCaption(Caption caption)
     {
         SetLine(caption.Text);
+        readingStill = caption.Still;
         historySelection = caption;
         historyContext = Follow.History.Context(caption);
         UpdateContext();

@@ -8,6 +8,7 @@ using Windows.Media.Editing;
 using Windows.Media.MediaProperties;
 using Windows.Media.Transcoding;
 using Windows.Storage;
+using LineLens;
 
 internal static class VideoCheck
 {
@@ -64,6 +65,8 @@ internal static class VideoCheck
             player.Play();
             await opened.Task.WaitAsync(TimeSpan.FromSeconds(10));
             var timer = Stopwatch.StartNew();
+            var follow = new FollowSession();
+            var book = new Notebook(Path.Combine(folder.FullName, "test.sqlite"));
             for (int i = 0; i < Lines.Length; i++)
             {
                 while (player.Position.TotalSeconds < 4 * i + 1)
@@ -71,9 +74,20 @@ internal static class VideoCheck
                     if (timer.Elapsed > TimeSpan.FromSeconds(12)) throw new TimeoutException("Playback stalled.");
                     await Task.Delay(50);
                 }
-                await Program.CheckFrameAsync(window, $"MP4 {player.Position.TotalSeconds:F2}s", Lines[i].Replace('\n', ' '));
+                var frame = await follow.ReadOnceAsync(Program.Target(window), default);
+                StudyCheck.Require(frame.Text == Lines[i].Replace('\n', ' ') && frame.Still != null, "Missing playback frame");
+                follow.History.Record(frame.Text, DateTimeOffset.Now, still: frame.Still);
             }
-            Console.WriteLine("PASS video: two distinct captions from local MP4 playback");
+            var first = follow.History.Lines.First();
+            var entry = NotebookEntry.Create(new("词汇", "tomorrow", "明天"), first.Text);
+            await book.SaveAsync(entry, first.Still);
+            var saved = await book.LoadStillAsync(book.Stills[entry.Id]);
+            var original = await first.Still!.Jpeg;
+            var current = await follow.History.Current!.Still!.Jpeg;
+            StudyCheck.Require(saved.HasValue && saved.Value.Source == window.Title &&
+                original != null && current != null && saved.Value.Jpeg.SequenceEqual(original) &&
+                !saved.Value.Jpeg.SequenceEqual(current), "Delayed star lost original frame");
+            Console.WriteLine("PASS video: local MP4, delayed star retained the first of two distinct JPEG frames");
         }
         finally
         {

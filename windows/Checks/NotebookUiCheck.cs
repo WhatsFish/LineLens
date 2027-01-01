@@ -205,9 +205,13 @@ internal static class NotebookUiCheck
                     """[{"index":0,"kind":"短语","quote":"looked up to","meaning":"敬佩"}]""");
                 follow.Start(target, model);
                 panel.Show();
+                var frames = new Dictionary<string, Guid>();
                 foreach (string line in new[] { "He wonders why.", "I looked up to her." })
                 {
-                    follow.RecordStudy(target, line);
+                    var still = new CaptionStill("Sample", Task.FromResult(CaptionStill.Encode(
+                        Enumerable.Repeat((byte)110, 320 * 180 * 4).ToArray(), 320, 180, null)));
+                    frames.Add(line, still.Id);
+                    follow.RecordStudy(target, line, still);
                     await follow.Learning.Completion.WaitAsync(TimeSpan.FromSeconds(3));
                 }
                 Click(panel.Stop);
@@ -216,7 +220,9 @@ internal static class NotebookUiCheck
                 var stars = LearningUiCheck.Descendants(panel.ReviewList).OfType<BookmarkButton>().ToArray();
                 Require(stars.Length == 2, "Expected two summary stars");
                 foreach (var star in stars) Click(star);
-                await Until(() => main.Book.Entries.Count == 4, "stopped summary stars");
+                await Until(() => main.Book.Entries.Count == 4 && main.Book.Stills.Count == 2, "stopped summary stars");
+                Require(main.Book.Entries.Where(e => frames.ContainsKey(e.Sentence)).All(e => main.Book.Stills[e.Id] == frames[e.Sentence]),
+                    "Review image belongs to another caption");
                 Require(main.Book.Entries.Any(e => e is { Expression: "wonder", Sentence: "He wonders why." }) &&
                     main.Book.Entries.Any(e => e is { Expression: "look up to", Sentence: "I looked up to her." }) &&
                     mock.Requests.Count == 2 && mock.Batches.Count == 2, "Summary lost inflection, source or reused a request");
