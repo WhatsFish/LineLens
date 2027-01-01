@@ -1,20 +1,20 @@
 # 跨端验收表
 
-**0.10.0 联合版待验收** · [图文单词本与墨墨变体参考](README.md)。Windows 对照 0.9.5 的原词优先匹配、同 ID 去重、核对与断开，以及 0.9.6 的延迟收藏、共享画面与纯文字备份。两端均验证默认开启和保留手动关闭。
+**0.10.0 联合版** · [Windows 构建、安装、覆盖安装与卸载验证](https://github.com/WhatsFish/LineLens/actions/runs/53164499088) · [图文单词本与墨墨变体参考](README.md)。Windows 对照 0.9.5 的原词优先匹配、同 ID 去重、核对与断开，以及 0.9.6 的延迟收藏、共享画面与纯文字备份。两端均验证默认开启和保留手动关闭。
 
-Windows [#55](https://github.com/WhatsFish/LineLens/issues/55) · 基线 `6e8bf66`，Windows 11 26200，源码未发布。`--maimemo` 模拟原词优先、`defer to you` / `defer to him` 共用 ID、`in cuffs` 不截词、未匹配重试、只读核对、重启与断开。`--notebook` 临时库验证默认开、显式关、120 条缓存、旧库升级、共享 JPEG、移除与删除后迟到写入、纯文字导出。`--notebook-scenes` 用自绘山景[离屏复现三张参考图](https://github.com/WhatsFish/LineLens/pull/56#issuecomment-8284566447)，96/144 DPI 下缩略图为 112 × 63 DIP；按 [Mac 复核意见](https://github.com/WhatsFish/LineLens/issues/55#issuecomment-8284962082)，混排顶部「123 项」、无同步消息时底栏「已收藏 123 项」，只读核对后为「墨墨已确认 2/3」。筛选「短语 / 收工」全选 25 项，滚至末条底栏仍可见。
+Windows [#55](https://github.com/WhatsFish/LineLens/issues/55) · 基线 `6e8bf66`，Windows 11 26200，[复审通过](https://github.com/WhatsFish/LineLens/issues/55#issuecomment-8285215751)。`--maimemo` 模拟原词优先、`defer to you` / `defer to him` 共用 ID、`in cuffs` 不截词、未匹配重试、只读核对、重启与断开。`--notebook` 临时库验证默认开、显式关、120 条缓存、旧库升级、共享 JPEG、移除与删除后迟到写入、纯文字导出。`--notebook-scenes` 用自绘山景[离屏复现三张参考图](https://github.com/WhatsFish/LineLens/pull/56#issuecomment-8284566447)，96/144 DPI 下缩略图为 112 × 63 DIP；按 [Mac 复核意见](https://github.com/WhatsFish/LineLens/issues/55#issuecomment-8284962082)，混排顶部「123 项」、无同步消息时底栏「已收藏 123 项」，只读核对后为「墨墨已确认 2/3」。筛选「短语 / 收工」全选 25 项，滚至末条底栏仍可见。
 
-Windows 真机 96 DPI（100%）：`--video` 播放自制 720p MP4，在第二句出现后保存第一句，SQLite 读回 JPEG 与第一帧一致、与第二帧不同。`--browser chrome` / `edge` 仅采集临时访客窗口，OCR 锚点裁剪分别为 846 × 475、818 × 460，空字幕不留图。`--notebook-ui` 和 `--tour-ui` 用注入帧、临时库及模拟接口验证精读和点词共享、详情来源、单独移除、关开持久化、本地查词、历史和小结。150% 仅为离屏模拟。请 Mac 复核默认值、相同输入下命中写法及 v1 往返；真实账号、受保护视频及联合发布渠道另验。
+Windows 真机 96 DPI（100%）：`--video` 播放自制 720p MP4，在第二句出现后保存第一句，SQLite 读回 JPEG 与第一帧一致、与第二帧不同。`--browser chrome` / `edge` 仅采集临时访客窗口，OCR 锚点裁剪分别为 846 × 475、818 × 460，空字幕不留图。`--notebook-ui` 和 `--tour-ui` 用注入帧、临时库及模拟接口验证精读和点词共享、详情来源、单独移除、关开持久化、本地查词、历史和小结。150% 仅为离屏模拟。Mac 离线检查覆盖匹配、画面存储与 Windows 备份样例。真实账号、受保护视频、物理混合 DPI 及两端实机备份往返待验。
 
 [Mac 0.9.4 Build 60 截图](README.md) · [0.9.0 以来的变化](https://github.com/WhatsFish/LineLens/compare/stable-0.9.0...stable-0.9.4)
 
-Windows 0.9.0 后源码已整合分步设置、本地查词和墨墨恢复。[整合验证 692f663](https://github.com/WhatsFish/LineLens/actions/runs/53154705067) 通过 Windows 构建、离线检查和 ZIP 校验。真实设备与账号验收见下方限制。按 [#50](https://github.com/WhatsFish/LineLens/issues/50) 复核权限状态和次要偏好的层级。模拟凭据不可读时显示暂停，静默恢复后继续待同步队列，授权重试不依赖待同步数量，关闭自动同步后仅手动补交。下表保留 0.9.0 验收记录。
+Windows 0.10.0 已整合分步设置、本地查词和墨墨恢复。[整合验证 692f663](https://github.com/WhatsFish/LineLens/actions/runs/53154705067) 通过 Windows 构建、离线检查和 ZIP 校验。真实设备与账号验收见下方限制。按 [#50](https://github.com/WhatsFish/LineLens/issues/50) 复核权限状态和次要偏好的层级。模拟凭据不可读时显示暂停，静默恢复后继续待同步队列，授权重试不依赖待同步数量，关闭自动同步后仅手动补交。下表保留 0.9.0 验收记录。
 
 [0.9.0 联合发布](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.9.0) · [Mac 0.8.6 Build 55 参考图](README.md) · [Windows 实机验收](https://github.com/WhatsFish/LineLens/issues/42#issuecomment-8247566435) · [安装和升级验证](https://github.com/WhatsFish/LineLens/actions/runs/52921754359)
 
 ## 功能同步
 
-**Windows · 首次设置（[#50](https://github.com/WhatsFish/LineLens/issues/50)，未发布）**：[PR #53 · 22 组对照图](https://github.com/WhatsFish/LineLens/pull/53#issuecomment-8273534042)，`393757e` 对照 Mac Build 60 `203620e` 的步骤和 [01–05 截图](README.md)。`--tour-ui` 以临时 DPAPI 文件重开主窗：欢迎零探测，模型页三路匿名回环；自定义验证中返回取消，Magpie / English 首次 401 后手动重试，双击仅一次生成，SSE 首译先于尾段，验证只用 [turn down](lesson.json)，草稿不变。切本地再切回保留授权；墨墨跳过、同账号续期、手动模式锁定重读无提交。模拟窗口取帧不可用改为粘贴，恢复后冲突回退 Ctrl+1、Ctrl+2，遮挡 Alt+3。视频组件状态在快捷键前，默认收起排障，独立托盘偏好在墨墨后。
+**Windows · 首次设置（[#50](https://github.com/WhatsFish/LineLens/issues/50)，0.10.0）**：[PR #53 · 22 组对照图](https://github.com/WhatsFish/LineLens/pull/53#issuecomment-8273534042)，`393757e` 对照 Mac Build 60 `203620e` 的步骤和 [01–05 截图](README.md)。`--tour-ui` 以临时 DPAPI 文件重开主窗：欢迎零探测，模型页三路匿名回环；自定义验证中返回取消，Magpie / English 首次 401 后手动重试，双击仅一次生成，SSE 首译先于尾段，验证只用 [turn down](lesson.json)，草稿不变。切本地再切回保留授权；墨墨跳过、同账号续期、手动模式锁定重读无提交。模拟窗口取帧不可用改为粘贴，恢复后冲突回退 Ctrl+1、Ctrl+2，遮挡 Alt+3。视频组件状态在快捷键前，默认收起排障，独立托盘偏好在墨墨后。
 
 Windows 11 Pro 26200 x64，Ryzen 7 7800X3D，私有桌面 WPF 客户区 520×680（96 DPI）及最小窗口 492×610 DIP（模拟 144 DPI）。Release 默认 Checks、`--tour-ui`、`--models-ui`、`--controls-ui`、`--notebook-ui`、`--maimemo`、`--cards-ui`、`--watch-ui` 通过。未测实体托盘、系统缩放切换、真实热键与 WGC、线上账号、安装升级或 Store；独立版仍为 0.9.0。实际本地查词与离线示例需和 [#52](https://github.com/WhatsFish/LineLens/pull/52) 联调，不提供 Mac 翻译包入口。
 
@@ -22,7 +22,7 @@ Windows 11 Pro 26200 x64，Ryzen 7 7800X3D，私有桌面 WPF 客户区 520×680
 
 | 能力 | 两端共同验收 | 当前差异或证据入口 |
 |---|---|---|
-| 本地查词与离线演示 | 无模型点「试一句」→ [turn down](lesson.json)，点 turn，分别收藏词和短语。预览 AI 语境释义，切换 turn down、perks、I was about to、won me over，临时星标不写入单词本。跟看历史点词、返回整句，长句可滚动，AI 提取禁用 | Mac 0.9.4 Build 60 沿用 [0.9.3 local、offline](README.md)。Windows #50 源码未发布：`--tour-ui` 隔离桌面浅深色、窄窗、模拟 150%，检查词形、未收录、真实收藏重启后模拟墨墨核对与补交。`--notebook-ui` 美音内存合成，英音未安装。独立 ZIP 和商店 MSIX 核对 94,527 条 ECDICT 与许可。普通台词无系统整句翻译或下载入口；实机混合 DPI、扬声器、商店安装待测 |
+| 本地查词与离线演示 | 无模型点「试一句」→ [turn down](lesson.json)，点 turn，分别收藏词和短语。预览 AI 语境释义，切换 turn down、perks、I was about to、won me over，临时星标不写入单词本。跟看历史点词、返回整句，长句可滚动，AI 提取禁用 | Mac 0.9.4 Build 60 沿用 [0.9.3 local、offline](README.md)。Windows 0.10.0（#50）：`--tour-ui` 隔离桌面浅深色、窄窗、模拟 150%，检查词形、未收录、真实收藏重启后模拟墨墨核对与补交。`--notebook-ui` 美音内存合成，英音未安装。独立 ZIP 和商店 MSIX 核对 94,527 条 ECDICT 与许可。普通台词无系统整句翻译或下载入口；实机混合 DPI、扬声器、商店安装待测 |
 | 首次启动与离线体验 | 无密钥时体验 [固定例句](scene.json)，点 call、返回短语、试听和分别收藏。退出示例后单词本干净。跳过模型连接后不发送字幕 | Mac 0.8.6 对照 welcome、offline、offline-word、services、connect 和 connect-local。Windows [新版引导](https://github.com/WhatsFish/LineLens/pull/46#issuecomment-8244613276) 只突出体验和连接；「暂不连接，直接跟看字幕」说明不调用 AI，重启有效。已有模型重入时隐藏跳过链接，配置文件不变。[示例](https://github.com/WhatsFish/LineLens/pull/46#issuecomment-8233711096) · `--tour-ui` 隔离桌面验证深浅窄窗、所有词位、减少动画、零模型请求、真实收藏及待同步词形零增量。`--models-ui` 首验复用，`--controls-ui` 检查授权，`--notebook-ui` 英语美音内存合成。独立版已随 0.9.0 发布，商店待验，混合 DPI 与扬声器待测 |
 | 已保存的模型连接 | Kimi 和 Magpie 分行显示当前模型。点行切换，编辑另开，添加不同地址的自定义接口后仍可切回。切换时停止旧服务的提取 | Mac 0.8.6 对照 connections-dark、connections-narrow、connection-editor。Windows 按用户反馈仅保留选中勾，不再显示目录绿点和图例；匿名本机服务自动入列。`--models-ui` 验证四项同存、独立授权、首验复用，详见[本批证据](#windows-多连接复测)。独立版已随 0.9.0 发布，商店待验 |
 | 多模型 API | 配置后完成精读、查词、跟看；取消和恢复行为可验证 | [Windows PR #33](https://github.com/WhatsFish/LineLens/pull/33) 随 [0.8.0](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.8.0) 发布；[分项检查](#多模型-api)九类服务模拟通过，真实服务待测。DeepSeek 首译优化已在两端源码对齐 |

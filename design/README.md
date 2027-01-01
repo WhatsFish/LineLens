@@ -2,11 +2,15 @@
 
 功能、API、异常恢复与渠道差异请先看[跨端验收表](FEATURE_PARITY.md)。
 
+## 0.10.0 联合版 · macOS Build 63 与 Windows x64 预览版
+
+[发布源码](https://github.com/WhatsFish/LineLens/tree/stable-0.10.0) · [两端界面对照](https://github.com/WhatsFish/LineLens/pull/56#issuecomment-8284566447) · [Windows 混排计数修正](https://github.com/WhatsFish/LineLens/issues/55#issuecomment-8285055333)
+
 ## macOS 0.9.6 · Build 62 · 图文单词本
 
 [画面与单词本源码](https://github.com/WhatsFish/LineLens/tree/stable-0.9.6) · [墨墨匹配规则](https://github.com/WhatsFish/LineLens/blob/stable-0.9.5/MaiMemo.swift) · [从 0.9.4 起的变化](https://github.com/WhatsFish/LineLens/compare/stable-0.9.4...stable-0.9.6)
 
-Windows 对照本节的单词本布局，其余流程沿用 0.9.4 与 0.9.3 参考。图片来自 SwiftUI 离屏渲染，使用仓库已有示例和临时单词本。0.9.6 发布时保存画面默认关闭，下一轮两端统一为未设置时默认开启，保留主动关闭的选择。
+Windows 对照本节的单词本布局，其余流程沿用 0.9.4 与 0.9.3 参考。图片来自 SwiftUI 离屏渲染，使用仓库已有示例和临时单词本。0.9.6 发布时保存画面默认关闭，0.10.0 两端统一为未设置时默认开启，保留主动关闭的选择。
 
 | 场景 | 对照要求 |
 | --- | --- |

@@ -1,6 +1,6 @@
 # Windows x64 preview
 
-**[Windows 0.9.0 x64 preview](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.9.0)** · [Unsigned Setup](https://github.com/WhatsFish/LineLens/releases/download/stable-0.9.0/LineLens-0.9.0-preview-win-x64-unsigned-setup.exe) · [Setup SHA-256](https://github.com/WhatsFish/LineLens/releases/download/stable-0.9.0/LineLens-0.9.0-preview-win-x64-unsigned-setup.exe.sha256) · [Fallback ZIP](https://github.com/WhatsFish/LineLens/releases/download/stable-0.9.0/LineLens-0.9.0-preview-win-x64.zip) · [ZIP SHA-256](https://github.com/WhatsFish/LineLens/releases/download/stable-0.9.0/LineLens-0.9.0-preview-win-x64.zip.sha256)
+**[Windows 0.10.0 x64 preview](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.10.0)** · [Unsigned Setup](https://github.com/WhatsFish/LineLens/releases/download/stable-0.10.0/LineLens-0.10.0-preview-win-x64-unsigned-setup.exe) · [Setup SHA-256](https://github.com/WhatsFish/LineLens/releases/download/stable-0.10.0/LineLens-0.10.0-preview-win-x64-unsigned-setup.exe.sha256) · [Fallback ZIP](https://github.com/WhatsFish/LineLens/releases/download/stable-0.10.0/LineLens-0.10.0-preview-win-x64.zip) · [ZIP SHA-256](https://github.com/WhatsFish/LineLens/releases/download/stable-0.10.0/LineLens-0.10.0-preview-win-x64.zip.sha256)
 
 On Windows 11 22H2 or newer, exit any earlier copy from the tray and run
 Setup (Simplified Chinese by default, English available). For the ZIP, use
@@ -10,7 +10,7 @@ The .NET 10 desktop runtime is included. Install [Microsoft Visual C++ x64](http
 The preview is unsigned and has no package identity. The optional [Windows.Media.Ocr fallback](https://learn.microsoft.com/uwp/api/windows.media.ocr)
 is unsupported in unpackaged apps and requires the separate English (US) OCR feature.
 
-**Bundled offline OCR.** Windows 0.9.0 ships PP-OCRv6
+**Bundled offline OCR.** Windows 0.10.0 ships PP-OCRv6
 Tiny detection, Small recognition and the embedded character dictionary. CPU
 inference uses Microsoft ONNX Runtime 1.24.4. No OCR pack, Windows package
 identity or runtime model download is needed. The original system reader remains
@@ -66,7 +66,9 @@ to a configured model.
 
 ## Standalone Windows preview installer
 
-Use Windows PowerShell 5.1 and [Inno Setup 7.1.1](https://jrsoftware.org/isdl.php)
+For a joint release, run the Windows release ZIP workflow with the installer option enabled. It builds Setup from the verified ZIP, checks the installed revision, repeats installation and tests uninstall on the hosted runner.
+
+For local packaging, use Windows PowerShell 5.1 and [Inno Setup 7.1.1](https://jrsoftware.org/isdl.php)
 with its official Simplified Chinese translation and English defaults. From
 the frozen release commit, use the matching `LineLens-X.Y.Z-preview-win-x64.zip`
 and adjacent `.zip.sha256` from the verified build above. Pass the 64 hex digits
