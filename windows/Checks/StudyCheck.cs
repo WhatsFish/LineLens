@@ -378,8 +378,8 @@ internal static class StudyCheck
 
     private static async Task SaveModel(MainWindow main, Action<SettingsPage> configure)
     {
-        if (main.Tour is { } tour) Click(tour.ConnectModel);
-        else Click(main.Settings);
+        main.Tour?.Back();
+        Click(main.Settings);
         var page = main.Preferences!;
         if (page.ConnectionList.Visibility == Visibility.Visible)
         {

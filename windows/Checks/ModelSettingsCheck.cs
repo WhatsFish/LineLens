@@ -449,10 +449,11 @@ internal static class ModelSettingsCheck
             {
                 await main.Book.InitializeAsync();
                 Require(main.Tour != null && routes.Ports.Count == 0, "Welcome probed services");
-                Click(main.Tour!.ConnectModel);
+                main.Tour!.Back();
+                Click(main.Settings);
                 var page = main.Preferences!;
                 await Until(() => page.EmptyList.Text.StartsWith("未检测") && mock.CatalogRequests == 3, "gated services");
-                Require(main.SettingsBackLabel.Text == "返回入门" && page.Rows.Items.Count == 0 && !store.Exists,
+                Require(main.SettingsBackLabel.Text == "返回精读" && page.Rows.Items.Count == 0 && !store.Exists,
                     "Wrong return destination or gated services auto-added");
                 routes.Online = true;
                 await Until(() => page.Rows.Items.Count == 3, "late local startup without manual refresh");
@@ -470,16 +471,15 @@ internal static class ModelSettingsCheck
                     Path.Combine(directory, "local-consent.png"));
                 Click(main.ReturnToStudy);
                 main.UpdateLayout();
-                Require(main.Tour is { ReturnHome.IsVisible: false, LocalFollow.IsVisible: true } && !store.Exists &&
-                    mock.Validations == 0 && mock.Requests.IsEmpty && mock.Batches.IsEmpty, "Back granted permission or left onboarding");
-                Click(main.Tour!.LocalFollow);
-                main.FollowToggle.ContextMenu.IsOpen = false;
+                Require(main.Home.IsVisible && !store.Exists && mock.Validations == 0 && mock.Requests.IsEmpty &&
+                    mock.Batches.IsEmpty, "Back granted permission");
+                Click(main.TourButton);
+                Click(main.Tour!.ReturnHome);
                 main.Close();
                 main = Start();
                 await main.Book.InitializeAsync();
                 Require(main.Tour == null && store.Read().LocalOnly && routes.Ports.Count == 6, "Local restart probed or activated AI");
-                Click(main.TourButton);
-                Click(main.Tour!.ConnectModel);
+                Click(main.Settings);
                 page = main.Preferences!;
                 await Until(() => page.Rows.Items.Count == 3, "direct discovery after subtitle-only restart");
                 Require(routes.Ports.Count == 9 && store.Load() == null && mock.Validations == 0, "Discovery left local mode");
@@ -513,10 +513,10 @@ internal static class ModelSettingsCheck
             try
             {
                 await single.Book.InitializeAsync();
-                Click(single.Tour!.ConnectModel);
+                single.Tour!.Back();
+                Click(single.Settings);
                 await Until(() => single.ModelButton.ToolTip?.ToString()?.Contains("检测到 1") == true, "single local preset");
                 Click(single.ReturnToStudy);
-                single.Tour!.Back();
                 single.Result.Text = "JSON.";
                 Click(single.Study);
                 Require(single.Permission.IsVisible && single.Permission.Recipient.Text.Contains(ModelSettings.MagpieAddress) &&
@@ -548,7 +548,7 @@ internal static class ModelSettingsCheck
             try
             {
                 await main.Book.InitializeAsync();
-                Require(main.Tour?.TrySample.IsVisible == true, "Missing first-run model entry");
+                Require(main.Tour?.ConnectModel.IsVisible == true, "Missing first-run model entry");
                 await Configure(main, a);
                 Require(a.Validations == 1 && main.Result.Text == Tutor.Sample && main.Answer.Translation.Text == "我喜欢温咖啡。",
                     "First validation did not yield one reusable lesson");

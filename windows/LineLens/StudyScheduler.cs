@@ -96,7 +96,7 @@ internal static class StudyScheduler
     private static readonly Dictionary<(string Service, string Address, string Credential), Account> Accounts = [];
 
     public static async Task<T> RunAsync<T>(ModelSettings settings, bool background, CancellationToken token,
-        Action<ModelProgress>? progress, Func<Action, Task<T>> send)
+        Action<ModelProgress>? progress, Func<Action, Task<T>> send, bool allowRetry = true)
     {
         // Share limits across models, not credentials. Keep no API key in the scheduler.
         var key = (ModelPreset.Resolve(settings.Provider, settings.PresetId)?.Id ?? settings.Provider.ToString(),
@@ -182,7 +182,7 @@ internal static class StudyScheduler
                         double shared = limit.RetryAfter == null ? Math.Min(retryAt, now + 2000) : retryAt;
                         account.ResumeAt = Math.Max(account.ResumeAt, shared);
                     }
-                    if (retries++ >= backoff.Length) throw;
+                    if (!allowRetry || retries++ >= backoff.Length) throw;
                     progress?.Invoke(new(ModelStage.Waiting, limit.Reason));
                 }
                 finally

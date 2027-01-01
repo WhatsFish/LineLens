@@ -139,9 +139,10 @@ public partial class MaiMemoSettings : UserControl
         Refresh();
     }
 
+    internal const string TokenUrl = "https://open.maimemo.com/open/api/v1/tokens/openapi";
     private void OpenTokenPage(object sender, RoutedEventArgs e)
     {
-        try { Process.Start(new ProcessStartInfo("https://open.maimemo.com/open/api/v1/tokens/openapi") { UseShellExecute = true }); }
+        try { Process.Start(new ProcessStartInfo(TokenUrl) { UseShellExecute = true }); }
         catch (Win32Exception)
         {
             Status.Text = "无法打开浏览器，请前往墨墨开放平台获取个人令牌。";

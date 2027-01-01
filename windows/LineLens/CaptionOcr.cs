@@ -21,6 +21,22 @@ internal static class CaptionOcr
 
     internal static Task PrepareAsync() => Preparation.Value;
 
+    internal static async Task<string?> VideoIssueAsync(bool system)
+    {
+        try
+        {
+            if (!Windows.Graphics.Capture.GraphicsCaptureSession.IsSupported())
+                return "Windows 当前不支持窗口取帧。";
+            if (system)
+                return Windows.Media.Ocr.OcrEngine.TryCreateFromLanguage(new Windows.Globalization.Language("en-US")) == null
+                    ? "系统英文 OCR 不可用，请检查英语（美国）语言包或切回内置识别。" : null;
+            await PrepareAsync();
+            return Bundled.IsValueCreated ? null : "内置识别加载失败，请检查安装文件和 VC++ x64 运行库，或切换系统 OCR。";
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or UnauthorizedAccessException or NotSupportedException)
+        { return "无法使用 Windows 窗口取帧或识别组件，请检查系统环境。"; }
+    }
+
     public static Task<string> ReadAsync(SoftwareBitmap image, string title, bool web, bool useSystem,
         CancellationToken cancellation = default, List<Row>? frameRows = null, System.Windows.Rect? hint = null)
     {

@@ -34,11 +34,12 @@ public partial class MainWindow : Window
     internal FirstRun? Tour => TourHost.Content as FirstRun;
     private bool Configuring => Preferences != null || Tour != null;
     private UIElement? settingsOrigin;
-    private bool? tourReturnMode;
+    internal Func<bool, Task<string?>> VideoCheck { get; init; } = CaptionOcr.VideoIssueAsync;
     private double readingOffset;
     private bool quitting;
     private AppUpdates? updates;
     internal TrayIcon? Tray { get; private set; }
+    private bool showTray;
     internal StudyTimings Timings { get; } = new();
 
     [STAThread]
@@ -88,14 +89,36 @@ public partial class MainWindow : Window
 
     internal void EnableTray()
     {
+        showTray = store.TrayVisible;
         Application.Current.SessionEnding += SessionEnding;
-        Loaded += (_, _) => Tray ??= new TrayIcon((HwndSource)PresentationSource.FromVisual(this),
+        Loaded += (_, _) =>
+        {
+            Tray ??= new TrayIcon((HwndSource)PresentationSource.FromVisual(this),
             RestoreWindow, Quit, () =>
             {
                 if (!IsVisible) RestoreWindow();
                 ShowError("无法显示托盘图标，关闭主窗口将退出 LineLens。");
-            }, PopulateMaskMenu);
+            }, PopulateMaskMenu, () =>
+            {
+                RestoreWindow();
+                if (!Configuring && operation == null) ShowTour(SetupStep.Welcome);
+            });
+            RefreshTray();
+        };
+        IsVisibleChanged += (_, _) => RefreshTray();
+        StateChanged += (_, _) => RefreshTray();
+        Follow.Changed += RefreshTray;
+        Follow.MaskChanged += RefreshTray;
     }
+
+    internal void UpdateTrayPreference()
+    {
+        showTray = store.TrayVisible;
+        RefreshTray();
+    }
+
+    private void RefreshTray() => Tray?.SetVisible(showTray || !IsVisible ||
+        WindowState == WindowState.Minimized || Follow.Live || Follow.MaskTarget != null);
 
     private void SessionEnding(object sender, SessionEndingCancelEventArgs e) => quitting = true;
 
@@ -117,11 +140,12 @@ public partial class MainWindow : Window
 
     internal MainWindow(SettingsStore store, Func<VideoWindow?>? foreground, string? magpieAddress = null,
         Action<string>? writeNotes = null, Func<IReadOnlyList<VideoWindow>>? availableWindows = null,
-        string? dataFolder = null, Func<VideoChord, Action, IDisposable>? register = null, FollowSession? follow = null)
+        string? dataFolder = null, Func<VideoChord, Action, IDisposable>? register = null, FollowSession? follow = null,
+        System.Net.Http.HttpMessageHandler? memoHandler = null)
     {
         Follow = follow ?? new FollowSession(dataFolder: dataFolder);
         Book = new Notebook(dataFolder == null ? null : Path.Combine(dataFolder, "Notebook.sqlite"));
-        Memo = new MaiMemoSync(Book, dataFolder);
+        Memo = new MaiMemoSync(Book, dataFolder, memoHandler);
         async void ResumeMemo(object? sender, EventArgs args)
         {
             if (IsLoaded) await Memo.OnActivatedAsync();
@@ -150,7 +174,8 @@ public partial class MainWindow : Window
             if (Configuring && e.Key == Key.Escape && !e.IsRepeat)
             {
                 e.Handled = true;
-                BackFromSettings(this, e);
+                if (Tour != null) Tour.Back();
+                else BackFromSettings(this, e);
             }
         };
         var theme = new Windows.UI.ViewManagement.UISettings();
@@ -225,7 +250,7 @@ public partial class MainWindow : Window
         ApplyPalette(Resources, dark);
         notebookWindow?.ApplyTheme(dark);
         Answer.DarkTheme = dark;
-        if (Tour != null) Tour.Card.DarkTheme = dark;
+        Tour?.ApplyTheme(dark);
         Preferences?.ApplyTheme(dark);
         ApplyCaption();
     }
@@ -367,7 +392,6 @@ public partial class MainWindow : Window
             LeaveSettings(false);
         }
         standbyHidden = true;
-        if (Tour != null) CloseTour();
         Standby?.Hide();
         CloseReading();
         notebookWindow?.Close();
@@ -385,9 +409,11 @@ public partial class MainWindow : Window
             return;
         }
         quitting = true;
+        if (Tour != null) CloseTour();
         Standby?.Close();
         Application.Current.SessionEnding -= SessionEnding;
         Tray?.Dispose();
+        Tray = null;
         shortcut?.Dispose();
         Bindings?.Dispose();
         discovery?.Cancel();
@@ -424,11 +450,6 @@ public partial class MainWindow : Window
 
     internal bool HandleShortcut(Key key, ModifierKeys modifiers)
     {
-        if (Tour is { } tour && key == Key.Escape)
-        {
-            tour.Back();
-            return true;
-        }
         if (Configuring) return false;
         if (key == Key.Escape)
         {
@@ -465,38 +486,24 @@ public partial class MainWindow : Window
 
     internal void StartOnboarding()
     {
-        if (!store.Exists) ShowTour(returning: false);
+        try
+        {
+            var step = store.ResumeStep();
+            if (!store.Exists || step != SetupStep.Welcome) ShowTour(step);
+        }
+        catch (StudyException ex) { ShowError(ex.Message); }
     }
 
-    private void OpenTour(object sender, RoutedEventArgs e) => ShowTour(returning: true);
+    private void OpenTour(object sender, RoutedEventArgs e) => ShowTour(SetupStep.Welcome);
 
-    private void ShowTour(bool returning)
+    private void ShowTour(SetupStep step)
     {
+        if (Configuring || operation != null) return;
         ClearPermission();
-        var tour = new FirstRun(returning, hasModel: settings != null);
-        tour.Card.DarkTheme = Answer.DarkTheme;
+        discovery?.Cancel();
+        var tour = new FirstRun(this, store, settings, step);
         tour.Exit += CloseTour;
-        tour.Connect += () =>
-        {
-            CloseTour();
-            tourReturnMode = returning;
-            Configure(TourButton, new());
-        };
-        tour.Local += () =>
-        {
-            try
-            {
-                var saved = store.Read();
-                if (settings != null || saved.Active != null)
-                    throw new StudyException("已有模型连接。请返回主页，在跟看选窗时关闭「AI 提取」。");
-                if (!saved.LocalOnly) store.Write(saved with { LocalOnly = true });
-            }
-            catch (StudyException ex) { tour.Error.Text = ex.Message; return; }
-            UpdateNearby([]);
-            CloseTour();
-            Notice("只在电脑上识别字幕，不调用 AI。");
-            if (!Follow.Live) ShowFollowPicker();
-        };
+        tour.Selected += ApplyConnection;
         Home.Visibility = Visibility.Collapsed;
         TourHost.Content = tour;
         TourHost.Visibility = Visibility.Visible;
@@ -520,7 +527,7 @@ public partial class MainWindow : Window
             Notice("未发送文字。");
         }
         settingsOrigin = sender as UIElement;
-        SettingsBackLabel.Text = tourReturnMode.HasValue ? "返回入门" : "返回精读";
+        SettingsBackLabel.Text = "返回精读";
         readingOffset = Page.VerticalOffset;
         discovery?.Cancel();
         var page = new SettingsPage(store, settings, models, Timings, SettingsTransport, nearby);
@@ -554,14 +561,7 @@ public partial class MainWindow : Window
         Page.Visibility = ReadingFooter.Visibility = ReadingActions.Visibility = Visibility.Visible;
         if (saved)
         {
-            CancelOperation();
-            Follow.Learning.Disable();
-            discovery?.Cancel();
-            models = page.Models;
-            settings = page.Value;
-            discoveredSelection = false;
-            ClearContext();
-            UpdateModel();
+            ApplyConnection(page.Value, page.Models);
             if (settings is { AllowText: true } && page.FirstLesson is { } lesson && Result.Text.Length == 0)
             {
                 SetLine(Tutor.Sample);
@@ -577,8 +577,19 @@ public partial class MainWindow : Window
         else Settings.Focus();
         if (!saved) Page.ScrollToVerticalOffset(readingOffset);
         settingsOrigin = null;
-        if (!saved && tourReturnMode is bool returning) ShowTour(returning);
-        tourReturnMode = null;
+    }
+
+    private void ApplyConnection(ModelSettings? value, string[] ids)
+    {
+        CancelOperation();
+        Follow.Learning.Disable();
+        discovery?.Cancel();
+        models = ids;
+        settings = value;
+        discoveredSelection = false;
+        if (value == null) UpdateNearby([]);
+        ClearContext();
+        UpdateModel();
     }
 
     private void UpdateModel()

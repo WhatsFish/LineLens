@@ -38,29 +38,8 @@
             </Grid>
             <TextBlock x:Name="Instruction" Style="{StaticResource Hint}"/>
         </StackPanel>
-        <ToggleButton x:Name="Automatic" Click="ChangeAutomatic" Margin="0,12,0,0" HorizontalAlignment="Left"
-                      AutomationProperties.Name="自动同步收藏到墨墨" IsChecked="True">
-            <ToggleButton.Template>
-                <ControlTemplate TargetType="ToggleButton">
-                    <StackPanel Orientation="Horizontal" Background="Transparent">
-                        <TextBlock Text="自动同步收藏到墨墨" Foreground="{DynamicResource Ink}" VerticalAlignment="Center"/>
-                        <Border x:Name="Track" Width="42" Height="21" Background="{DynamicResource Divider}" CornerRadius="11" Margin="9,0,0,0">
-                            <Ellipse x:Name="Thumb" Width="16" Height="16" Fill="White" Margin="2" HorizontalAlignment="Left"/>
-                        </Border>
-                    </StackPanel>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Track" Property="Background" Value="#14776C"/>
-                            <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
-                        </Trigger>
-                        <Trigger Property="IsChecked" Value="{x:Null}">
-                            <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Center"/>
-                        </Trigger>
-                        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.55"/></Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </ToggleButton.Template>
-        </ToggleButton>
+        <local:PreferenceSwitch xmlns:local="clr-namespace:LineLens" x:Name="Automatic" Click="ChangeAutomatic"
+                                Margin="0,12,0,0" HorizontalAlignment="Left" Content="自动同步收藏到墨墨" IsChecked="True"/>
         <StackPanel x:Name="Verification">
             <TextBlock Style="{StaticResource Hint}" Text="同步时只发送收藏的词汇、短语及搭配。取消收藏只影响本机。"/>
             <StackPanel Orientation="Horizontal" Margin="0,12,0,0">

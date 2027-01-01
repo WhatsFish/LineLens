@@ -34,7 +34,7 @@ public partial class SettingsPage
         public ImageSource Icon => ProviderIcon(Profile.ServiceId);
     }
 
-    private static ImageSource ProviderIcon(string id)
+    internal static ImageSource ProviderIcon(string id)
     {
         var group = new DrawingGroup();
         using (var dc = group.Open())
@@ -71,10 +71,19 @@ public partial class SettingsPage
         Detect.Visibility = Visibility.Visible;
         BackToList.Visibility = Visibility.Collapsed;
         ConnectionList.Visibility = AddService.Visibility = Visibility.Visible;
-        SectionTitle.Text = "模型与连接";
+        SectionTitle.Text = "学习方式";
+        bool localMode = connections.Active == null && temporary == null;
+        LocalMark.Visibility = localMode ? Visibility.Visible : Visibility.Collapsed;
+        LocalChoice.SetResourceReference(BackgroundProperty, localMode ? "ConnectionSelected" : "ConnectionSurface");
         Enable.IsDefault = false;
         RenderRows();
         if (IsLoaded) RefreshConnections(this, new());
+    }
+
+    private void ChooseLocal(object sender, RoutedEventArgs e)
+    {
+        try { Commit(connections with { LocalOnly = true }); }
+        catch (StudyException ex) { ListError.Text = ex.Message; }
     }
 
     private void ChangeTextAccess(object sender, RoutedEventArgs e)
@@ -131,7 +140,7 @@ public partial class SettingsPage
     {
         store.Write(updated);
         Value = updated.Active;
-        if (updated.Active != null && updated.Active == connections.Active) Discarded?.Invoke();
+        if (!guided && updated.Active != null && updated.Active == connections.Active) Discarded?.Invoke();
         else Saved?.Invoke();
     }
 
@@ -223,7 +232,7 @@ public partial class SettingsPage
     {
         bool anonymous = !Advanced.IsExpanded && Secret.Password.Length == 0 &&
             local.Any(p => p.Profile.Provider == SelectedProvider && p.Profile.PresetId == SelectedId && p.Profile.Address == Address.Text);
-        KeyPanel.Visibility = anonymous ? Visibility.Collapsed : Visibility.Visible;
+        KeyPanel.Visibility = anonymous && !guided ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private string[]? DirectoryFor(ModelSettings profile) => local.FirstOrDefault(p =>

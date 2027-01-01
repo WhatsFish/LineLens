@@ -14,11 +14,12 @@ internal static class Tutor
     public const string Sample = "I like lukewarm coffee.";
 
     public static async Task<StudyCard> ValidateAsync(ModelSettings settings, CancellationToken token,
-        Action<ModelProgress>? progress = null)
+        Action<ModelProgress>? progress = null, bool onboarding = false, Action<string>? preview = null)
     {
-        var reply = await ExplainAsync(settings, Sample, token, progress: progress);
+        var sample = onboarding ? StudyLesson.Line : Sample;
+        var reply = await ExplainAsync(settings, sample, token, preview, progress: progress, allowRetry: !onboarding);
         token.ThrowIfCancellationRequested();
-        var card = StudyCard.Parse(reply, Sample);
+        var card = StudyCard.Parse(reply, sample);
         if (card is not { Translation.Length: > 0, Selected.Meaning.Length: > 0 } || !card.HasExplanation())
             throw new StudyException("模型已响应，但例句缺少译文、重点或讲解。请重试或更换模型。");
         return card;
@@ -98,7 +99,7 @@ internal static class Tutor
 
     public static async Task<string> ExplainAsync(ModelSettings settings, string line, CancellationToken cancellation,
         Action<string>? preview = null, string focus = "", string previous = "", StudyTopic? topic = null,
-        Action<ModelProgress>? progress = null, int? wordIndex = null)
+        Action<ModelProgress>? progress = null, int? wordIndex = null, bool allowRetry = true)
     {
         if (string.IsNullOrWhiteSpace(line)) throw new StudyException("请先输入或识别英文台词。");
         cancellation.ThrowIfCancellationRequested();
@@ -123,7 +124,7 @@ internal static class Tutor
         }
         else if (focus.Length == 0 && StudyTopic.ObjectHint(line) is { } hint) fields["objectHint"] = hint;
         var input = prompt + "\n" + JsonSerializer.Serialize(fields);
-        var answer = await CompleteAsync(settings, input, cancellation, preview, focus, progress);
+        var answer = await CompleteAsync(settings, input, cancellation, preview, focus, progress, allowRetry);
         return focus.Length == 0 ? answer : WordLookup.Render(answer, focus, final: true)!;
     }
 
@@ -182,14 +183,14 @@ internal static class Tutor
     }
 
     private static Task<string> CompleteAsync(ModelSettings settings, string input, CancellationToken cancellation,
-        Action<string>? preview, string focus, Action<ModelProgress>? progress)
+        Action<string>? preview, string focus, Action<ModelProgress>? progress, bool allowRetry)
     {
         cancellation.ThrowIfCancellationRequested();
         settings.RequireTextPermission();
         var body = RequestBody(settings, input);
         var endpoint = settings.Endpoint();
         return StudyScheduler.RunAsync(settings, background: false, cancellation, progress,
-            start => GenerateAsync(settings, endpoint, body, cancellation, preview, focus, progress, start));
+            start => GenerateAsync(settings, endpoint, body, cancellation, preview, focus, progress, start), allowRetry);
     }
 
     private static async Task<string> GenerateAsync(ModelSettings settings, Uri endpoint, string body,

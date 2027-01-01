@@ -8,7 +8,9 @@
 
 ZIP 自带 .NET 10 和 OCR 模型。内置识别需要 Microsoft Visual C++ x64 14.44 或更高版本。缺少时请[从微软下载并安装运行库](https://aka.ms/vs/17/release/vc_redist.x64.exe)。停止跟看后，也可在「本地取句」勾选「使用系统 OCR（本次运行）」，精读和跟看一起切换。取消勾选或重启恢复内置识别。
 
-**入门体验（0.9.0 起）**：首次启动可「先体验一句台词」或「连接 AI 模型」。离线例句无需配置，点 *call* 可跳过等待，按 Esc 返回；示例收藏只在当前体验中保留。不想配置模型时，点下方「暂不连接，直接跟看字幕」选择视频窗口，只在电脑上识别字幕，不调用 AI。重启后仍记住这一选择。从主页底部「入门体验」重看不会更改已有连接；已选择模型时不显示跳过链接。
+**入门体验（0.9.0 后源码，未发布）**：点「开始设置」依次选择 AI 或本地、可选连接墨墨、检查视频取句，最后查看已注册的快捷键或粘贴方法。也可「稍后设置」。退出后重开会回到上次的步骤，不恢复未保存的输入。已配置或选择本地的用户升级不必重走，可从主页底部或托盘菜单重看。切换到「学习方式 → 本地查词」保留已保存的模型和授权；本地词库与离线示例另见 [#52](https://github.com/WhatsFish/LineLens/pull/52)，需合并后使用。已发布的 0.9.0 仍用 *call* 例句和「暂不连接，直接跟看字幕」入口。
+
+引导内的「验证并连接」只发送 [固定台词](../design/lesson.json) `I was about to turn down the job, but the perks won me over.`，不附加前文，不发送主页草稿。服务流式返回时先显示首译，成功后展示本次讲解。每次手动重试都可能消耗额度。普通设置里的测试例句不变。
 
 1. **只试本机识别**：点「本地取句」→「打开示例」，再点「本地取句」→「识别字幕」，应读出 **We decided to call it a day.**。也可用「本地取句」→「选择视频窗口」选定播放器或浏览器。即使已配置模型，「识别字幕」也不会发送文字。
 2. **启用精读**：点模型名、「连接模型」或页头「设置」即可配置服务。选择或手填模型后，核对接收方并[授权发送文字](#模型与隐私)。首次点「验证并保存」会发送固定英文例句。粘贴或修正英文台词，也可点「试一句」填入示例；点「精读整句」才会提交。
@@ -45,6 +47,8 @@ Windows 的 JSON 备份会保留重复单词的位置。Mac 0.7.5 及未区分�
 **恢复同步**：Windows 无法读取凭据时，自动模式启动后 3 秒静默重试一次，回到前台或重新打开自动同步时复查。打开设置或墨墨弹窗也会复查；仍暂停时，可在原处或单词本底部点「重试读取」，没有待同步词条也能恢复。手动模式恢复后仍需点「立即同步」。授权失效时改为更新令牌，保留自动同步偏好和已确认记录。
 
 ## 就绪条与系统托盘
+
+**0.9.0 后源码**：设置中「视频取句」位于快捷键上方，可重新检测 Windows 窗口取帧支持和所选 OCR 的加载状态。组件可用不代表每个视频都能取帧；展开「取句排查」查看限制。「在系统托盘显示 LineLens 图标」在墨墨下方独立设置。关闭常驻后，隐藏主窗口、最小化、跟看或遮挡字幕时仍会临时显示。
 
 **Alt+1** 精读、**Alt+2** 开始或停止跟看。这两个默认键任一被占用时，整组尝试 **Ctrl+1**、**Ctrl+2**。另有 **Alt+3** 遮中文，冲突时单独尝试 **Ctrl+3**，不改变原有双键。以主页和就绪条实际显示为准。无法注册时点「不可用 · 改键」，也可手动选窗。已有自定义键继续沿用。在「设置 → 视频快捷键」选修饰键和字母或数字，点「应用」立即保存；改键冲突时保留旧键。
 
@@ -201,7 +205,7 @@ dotnet run --project .\windows\Checks -c Release --no-build -- --browser edge
 
 `--cards` sends nine synthetic requests per loopback protocol (Chat and streaming Responses) for the basic workflow, then checks bounded repair, cancellation and complete first answers separately. `StudyCard` parses complete lines; `StudyTopic` keeps original spans even when displaying a reusable label. `StudySession` holds one sentence snapshot, independent of live `LearningSession` extraction.
 
-`--tour-ui` checks the embedded lesson, interrupted and reduced-motion playback, all words, isolated bookmarks, local-only restart and the notebook footer with locked DPAPI storage and a mock 401. Pass an existing empty directory to save WPF client renders (including simulated 150% DPI).
+`--tour-ui` checks setup navigation and restart, anonymous discovery, canceled and streamed validation, local mode round-trips, locked/expired DPAPI credentials, a mock 401, video fallback and tray preference persistence. Pass an existing empty directory to save WPF client renders (including simulated 150% DPI).
 
 `--notebook` uses temporary Windows SQLite databases and a v1 interchange fixture. `--notebook-ui` checks streamed stars, local editing, Markdown and cached card layout. `--maimemo` injects an HTTP handler; no account, real token or plan is used. `--watch-ui` injects a shortcut registrar and an owned video window to check conflicts, restart, standby, follow and Escape without global registration. Both UI modes accept an empty screenshot directory. `--home-ready` times a fresh test process through its first sample action after rendering, without model discovery or global shortcuts.
 
