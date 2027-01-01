@@ -1,5 +1,7 @@
 # 跨端验收表
 
+**0.10.0 联合版待验收** · [图文单词本与墨墨变体参考](README.md)。Windows 对照 0.9.5 的原词优先匹配、同 ID 去重、核对与断开，以及 0.9.6 的延迟收藏、共享画面与纯文字备份。两端均验证默认开启和保留手动关闭。
+
 [Mac 0.9.4 Build 60 截图](README.md) · [0.9.0 以来的变化](https://github.com/WhatsFish/LineLens/compare/stable-0.9.0...stable-0.9.4)
 
 Windows 0.9.0 后源码已整合分步设置、本地查词和墨墨恢复。[整合验证 692f663](https://github.com/WhatsFish/LineLens/actions/runs/53154705067) 通过 Windows 构建、离线检查和 ZIP 校验。真实设备与账号验收见下方限制。按 [#50](https://github.com/WhatsFish/LineLens/issues/50) 复核权限状态和次要偏好的层级。模拟凭据不可读时显示暂停，静默恢复后继续待同步队列，授权重试不依赖待同步数量，关闭自动同步后仅手动补交。下表保留 0.9.0 验收记录。

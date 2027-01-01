@@ -2,6 +2,18 @@
 
 功能、API、异常恢复与渠道差异请先看[跨端验收表](FEATURE_PARITY.md)。
 
+## macOS 0.9.6 · Build 62 · 图文单词本
+
+[画面与单词本源码](https://github.com/WhatsFish/LineLens/tree/stable-0.9.6) · [墨墨匹配规则](https://github.com/WhatsFish/LineLens/blob/stable-0.9.5/MaiMemo.swift) · [从 0.9.4 起的变化](https://github.com/WhatsFish/LineLens/compare/stable-0.9.4...stable-0.9.6)
+
+Windows 对照本节的单词本布局，其余流程沿用 0.9.4 与 0.9.3 参考。图片来自 SwiftUI 离屏渲染，使用仓库已有示例和临时单词本。0.9.6 发布时保存画面默认关闭，下一轮两端统一为未设置时默认开启，保留主动关闭的选择。
+
+| 场景 | 对照要求 |
+| --- | --- |
+| [深色窄窗 465 × 540](macos/0.9.6/still-list.png) | 有图、无图和长短语混排，表达左对齐，类型与释义在第二行，原句独立，右侧 112 × 63 缩略图。 |
+| [浅色标准窗 520 × 680](macos/0.9.6/still-list-light.png) | 已同步使用小勾，未匹配保留文字提示。 |
+| [详情 420 × 540](macos/0.9.6/still-detail.png) | 大图、来源、原句和译文。可单独移除画面。 |
+
 ## macOS 0.9.4 · Build 60
 
 [发布源码 203620e](https://github.com/WhatsFish/LineLens/tree/stable-0.9.4) · [相对 0.9.3 的改动](https://github.com/WhatsFish/LineLens/compare/stable-0.9.3...stable-0.9.4) · [Windows #50](https://github.com/WhatsFish/LineLens/issues/50)

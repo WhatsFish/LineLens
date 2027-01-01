@@ -92,7 +92,7 @@ private final class ReadingPanel: StudyPanel {
     }
     let follow = FollowSession()
     private(set) var readingStill: CaptionStill?
-    @Published var saveStills = UserDefaults.standard.bool(forKey: "saveCaptionStills") {
+    @Published var saveStills = (UserDefaults.standard.object(forKey: "saveCaptionStills") as? Bool) ?? true {
         didSet {
             UserDefaults.standard.set(saveStills, forKey: "saveCaptionStills")
             if !saveStills {
