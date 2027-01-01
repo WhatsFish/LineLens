@@ -37,9 +37,11 @@
         </DockPanel>
         <StackPanel DockPanel.Dock="Top" Margin="0,12">
             <Grid>
-                <TextBox x:Name="Query" Padding="10,6,30,6" AutomationProperties.Name="搜索收藏"/>
+                <TextBox x:Name="Query" Padding="32,6,30,6" AutomationProperties.Name="搜索收藏"/>
+                <TextBlock FontFamily="Segoe Fluent Icons" Text="&#xE721;" Foreground="{DynamicResource Secondary}"
+                           Margin="10,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
                 <TextBlock x:Name="Hint" Text="搜索表达、释义、台词或笔记" VerticalAlignment="Center"
-                           Margin="10,0" IsHitTestVisible="False" Foreground="{DynamicResource Secondary}"/>
+                           Margin="32,0" IsHitTestVisible="False" Foreground="{DynamicResource Secondary}"/>
                 <Button x:Name="Clear" Content="×" HorizontalAlignment="Right" Click="ClearQuery" AutomationProperties.Name="清空搜索"/>
             </Grid>
             <ListBox x:Name="Kind" Margin="0,12,0,0" HorizontalAlignment="Center" AutomationProperties.Name="类型"
@@ -76,29 +78,60 @@
         </DockPanel>
         <Grid>
             <ListBox x:Name="Items" BorderThickness="0" Background="Transparent" Padding="0" HorizontalContentAlignment="Stretch"
-                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="收藏列表">
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Pixel"
+                     VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="收藏列表">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Padding" Value="0"/>
+                        <Setter Property="Margin" Value="0"/>
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <Border x:Name="Row" Background="Transparent" CornerRadius="5">
+                                        <ContentPresenter/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource ButtonSurface}"/></Trigger>
+                                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource Divider}"/></Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ListBox.ItemContainerStyle>
                 <ListBox.ItemTemplate>
                     <DataTemplate>
-                        <Border Padding="0,10" BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1">
+                        <Border Padding="0,14" BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1">
                             <DockPanel>
-                                <TextBlock x:Name="Arrow" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" Foreground="{DynamicResource Secondary}" Text="›"/>
+                                <Border x:Name="Thumbnail" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="12,0,0,0"
+                                        CornerRadius="7" Width="112" Height="63" Loaded="LoadThumbnail" DataContextChanged="ThumbnailChanged"/>
                                 <TextBlock x:Name="Mark" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource Accent}"
                                            Visibility="Collapsed" Text="○" FontSize="17"/>
                                 <StackPanel>
-                                    <DockPanel>
-                                        <TextBlock Text="{Binding Kind}" DockPanel.Dock="Right" Foreground="{DynamicResource Accent}" FontSize="12" VerticalAlignment="Center"/>
-                                        <TextBlock Text="{Binding Expression}" FontFamily="Georgia, Microsoft YaHei UI" FontSize="17"
-                                                   FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="240" Foreground="{DynamicResource Ink}"/>
-                                        <TextBlock Text="{Binding Meaning}" Style="{StaticResource SecondaryText}" Margin="8,0" VerticalAlignment="Center"/>
-                                    </DockPanel>
-                                    <TextBlock Text="{Binding Sentence}" Style="{StaticResource SecondaryText}" Margin="0,5,0,0" TextWrapping="Wrap" MaxHeight="38"/>
+                                    <TextBlock Text="{Binding Expression}" FontFamily="Georgia, Microsoft YaHei UI" FontSize="18"
+                                               FontWeight="Bold" TextWrapping="Wrap" Foreground="{DynamicResource Ink}"/>
+                                    <Grid Margin="0,6,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Kind}" Foreground="{DynamicResource Accent}" FontSize="11" Margin="0,2,8,0"/>
+                                        <DockPanel Grid.Column="1" HorizontalAlignment="Left">
+                                            <TextBlock DockPanel.Dock="Right" Loaded="RowLoaded" DataContextChanged="RowChanged" Tag="Confirmed"
+                                                       ToolTip="已在墨墨学习计划" AutomationProperties.Name="已在墨墨学习计划"
+                                                       Foreground="{DynamicResource Secondary}" Margin="8,1,0,0" FontSize="12"/>
+                                            <TextBlock Text="{Binding Meaning}" FontSize="13" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                                       LineHeight="18" LineStackingStrategy="BlockLineHeight" MaxHeight="36" Foreground="{DynamicResource Ink}"/>
+                                        </DockPanel>
+                                    </Grid>
+                                    <TextBlock Text="{Binding Sentence}" Style="{StaticResource SecondaryText}" Margin="0,6,0,0"
+                                               TextWrapping="Wrap" LineHeight="17" LineStackingStrategy="BlockLineHeight" MaxHeight="34"/>
                                     <TextBlock Loaded="RowLoaded" DataContextChanged="RowChanged" Foreground="{DynamicResource Secondary}" Margin="0,5,0,0" FontSize="12"/>
                                 </StackPanel>
                             </DockPanel>
                         </Border>
                         <DataTemplate.Triggers>
                             <DataTrigger Binding="{Binding SelectionMode, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="Multiple">
-                                <Setter TargetName="Arrow" Property="Visibility" Value="Collapsed"/>
                                 <Setter TargetName="Mark" Property="Visibility" Value="Visible"/>
                             </DataTrigger>
                             <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
@@ -113,8 +146,12 @@
     </DockPanel>
                 <DockPanel x:Name="Detail">
                     <TextBlock DockPanel.Dock="Bottom" x:Name="DetailFeedback" TextWrapping="Wrap"/>
+                    <Grid x:Name="DetailActions" DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                        <Button HorizontalAlignment="Left" Content="删除收藏" Click="DeleteItem"/>
+                        <Button HorizontalAlignment="Right" x:Name="RemoveStill" Content="移除画面" Click="RemovePicture"/>
+                    </Grid>
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
-                        <Button x:Name="Back" Content="返回" Click="BackToList" Margin="0,0,10,0"/>
+                        <Button x:Name="Back" DockPanel.Dock="Right" Content="完成" Click="BackToList" Margin="8,0,0,0"/>
                         <Button x:Name="Edit" DockPanel.Dock="Right" Content="编辑" Click="EditItem"/>
                         <Button x:Name="Cancel" DockPanel.Dock="Right" Content="取消" Click="CancelEdit" Visibility="Collapsed"/>
                         <TextBlock x:Name="Meta" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" TextWrapping="Wrap"/>

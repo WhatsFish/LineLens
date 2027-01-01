@@ -9,6 +9,7 @@ public sealed class BookmarkButton : Button
 {
     private Notebook? book;
     private NotebookEntry? entry;
+    private Func<CaptionStill?>? picture;
 
     public BookmarkButton()
     {
@@ -30,7 +31,7 @@ public sealed class BookmarkButton : Button
         Click += Toggle;
     }
 
-    internal void Bind(Notebook? source, NotebookEntry? item)
+    internal void Bind(Notebook? source, NotebookEntry? item, Func<CaptionStill?>? picture = null)
     {
         if (book != source && IsLoaded)
         {
@@ -39,6 +40,7 @@ public sealed class BookmarkButton : Button
         }
         book = source;
         entry = item;
+        this.picture = picture;
         Refresh();
     }
 
@@ -63,7 +65,7 @@ public sealed class BookmarkButton : Button
         try
         {
             var saved = store.Find(item);
-            if (saved == null) await store.SaveAsync(item);
+            if (saved == null) await store.SaveAsync(item, picture?.Invoke());
             else if (saved.Note.Length == 0 || MessageBox.Show(Window.GetWindow(this), "取消收藏也会删除个人笔记。确定删除？",
                 "单词本", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
                 await store.RemoveAsync(new HashSet<Guid> { saved.Id });

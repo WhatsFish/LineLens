@@ -112,6 +112,11 @@ internal sealed class Notebook(string? path)
     private bool loaded;
     public IReadOnlyList<NotebookEntry> Entries { get; private set; } = [];
     public IReadOnlySet<string> Imported { get; private set; } = new HashSet<string>();
+    public IReadOnlyDictionary<string, string> MatchedSpellings { get; private set; } = new Dictionary<string, string>();
+    public IReadOnlyDictionary<Guid, Guid> Stills { get; private set; } = new Dictionary<Guid, Guid>();
+    private readonly Dictionary<Guid, object> pendingStills = [];
+    public Task<(string Source, byte[] Jpeg)?> LoadStillAsync(Guid id) =>
+        Task.Run(() => path == null ? null : NotebookDatabase.LoadStill(path, id));
     public event Action? Changed;
     public NotebookEntry? Find(NotebookEntry entry) => Entries.FirstOrDefault(e => SamePoint(e, entry));
     private static bool SamePoint(NotebookEntry saved, NotebookEntry detail) => saved.Key == detail.Key ||
@@ -121,7 +126,25 @@ internal sealed class Notebook(string? path)
 
     public Task InitializeAsync() => Change(null);
 
-    public Task SaveAsync(NotebookEntry item) => Change((entries, _) =>
+    public async Task SaveAsync(NotebookEntry item, CaptionStill? still = null)
+    {
+        var ticket = still == null || path == null ? null : new object();
+        await Change((entries, _) => Save(entries, item), saved: () =>
+        {
+            if (ticket != null) pendingStills[item.Id] = ticket;
+        });
+        if (ticket == null || still == null) return;
+        var jpeg = await still.Jpeg;
+        await Change((_, _) => { }, picture: links =>
+        {
+            // A deleted and re-starred item can have exactly the same entry and frame IDs.
+            if (pendingStills.GetValueOrDefault(item.Id) != ticket) return;
+            pendingStills.Remove(item.Id);
+            if (jpeg != null && !still.Disabled.IsCancellationRequested) links[item.Id] = still.Id;
+        }, attachment: jpeg == null ? null : new(still.Id, still.Source, jpeg));
+    }
+
+    private static void Save(List<NotebookEntry> entries, NotebookEntry item)
     {
         item.Validate();
         if (entries.Any(e => e.Key == item.Key && e.Id != item.Id)) throw new StudyException("这个原句中已经收藏过该表达。");
@@ -137,9 +160,18 @@ internal sealed class Notebook(string? path)
                 OriginalWord = old.OriginalWord ?? (item.Kind == "词汇" ? old.Expression : null)
             };
         }
-    });
+    }
 
-    public Task RemoveAsync(IReadOnlySet<Guid> ids) => Change((entries, _) => entries.RemoveAll(e => ids.Contains(e.Id)));
+    public Task RemoveAsync(IReadOnlySet<Guid> ids) => Change((entries, _) => entries.RemoveAll(e => ids.Contains(e.Id)),
+        picture: links => { foreach (var id in ids) Unlink(links, id); });
+
+    public Task RemoveStillAsync(Guid id) => Change((_, _) => { }, picture: links => Unlink(links, id));
+
+    private void Unlink(Dictionary<Guid, Guid> links, Guid id)
+    {
+        pendingStills.Remove(id);
+        links.Remove(id);
+    }
 
     public Task CompleteAsync(NotebookEntry detail) =>
         loaded && gate.CurrentCount == 1 && !Entries.Any(e => e.Pending && SamePoint(e, detail)) ? Task.CompletedTask : Change((entries, _) =>
@@ -152,10 +184,16 @@ internal sealed class Notebook(string? path)
             Translation = detail.Translation.Length == 0 ? old.Translation : detail.Translation };
     });
 
-    public Task ReconcileAsync(IEnumerable<string> checkedTerms, IEnumerable<string> confirmed) => Change((_, imported) =>
+    public Task ReconcileAsync(IEnumerable<string> checkedTerms, IEnumerable<string> confirmed,
+        IReadOnlyDictionary<string, string>? spellings = null) => Change((_, imported) =>
     {
         imported.ExceptWith(checkedTerms);
         imported.UnionWith(confirmed.Select(t => t.ToLowerInvariant()));
+    }, matches =>
+    {
+        foreach (var term in checkedTerms) matches.Remove(term);
+        foreach (var term in confirmed)
+            if (spellings != null && spellings[term].ToLowerInvariant() != term) matches[term] = spellings[term];
     });
 
     public async Task<int> RestoreAsync(string json)
@@ -190,14 +228,16 @@ internal sealed class Notebook(string? path)
     }
 
     // Serialize mutations, but keep disk access and JSON work off the dispatcher.
-    private async Task Change(Action<List<NotebookEntry>, HashSet<string>>? update)
+    private async Task Change(Action<List<NotebookEntry>, HashSet<string>>? update,
+        Action<Dictionary<string, string>>? reconcile = null, Action? saved = null,
+        Action<Dictionary<Guid, Guid>>? picture = null, SavedStill? attachment = null)
     {
         await gate.WaitAsync();
         try
         {
             if (!loaded)
             {
-                if (path != null) (Entries, Imported, revision) = await Task.Run(() => NotebookDatabase.Read(path));
+                if (path != null) (Entries, Imported, MatchedSpellings, Stills, revision) = await Task.Run(() => NotebookDatabase.Read(path));
                 loaded = true;
                 Changed?.Invoke();
             }
@@ -209,12 +249,19 @@ internal sealed class Notebook(string? path)
                 update(items, terms);
                 return (items, terms);
             });
-            if (next.SequenceEqual(Entries) && imported.SetEquals(Imported)) return;
+            var matches = MatchedSpellings.ToDictionary();
+            reconcile?.Invoke(matches);
+            var links = Stills.ToDictionary();
+            picture?.Invoke(links);
+            if (next.SequenceEqual(Entries) && imported.SetEquals(Imported) && matches.Count == MatchedSpellings.Count &&
+                !matches.Except(MatchedSpellings).Any() && links.Count == Stills.Count && !links.Except(Stills).Any()) return;
             if (path != null)
             {
-                if (!await Task.Run(() => NotebookDatabase.Write(path, revision, Entries, next, Imported, imported)))
+                if (!await Task.Run(() => NotebookDatabase.Write(path, revision, Entries, next, Imported, imported,
+                    MatchedSpellings, matches, Stills, links, attachment)))
                 {
-                    (Entries, Imported, revision) = await Task.Run(() => NotebookDatabase.Read(path));
+                    pendingStills.Clear();
+                    (Entries, Imported, MatchedSpellings, Stills, revision) = await Task.Run(() => NotebookDatabase.Read(path));
                     Changed?.Invoke();
                     throw new StudyException("单词本已在其他窗口更新，已重新载入，请重试。");
                 }
@@ -222,6 +269,9 @@ internal sealed class Notebook(string? path)
             }
             Entries = next;
             Imported = imported;
+            MatchedSpellings = matches;
+            Stills = links;
+            saved?.Invoke();
             Changed?.Invoke();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)

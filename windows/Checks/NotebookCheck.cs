@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
+using System.Windows.Media.Imaging;
 using LineLens;
 using static StudyCheck;
 
@@ -35,6 +36,7 @@ internal static class NotebookCheck
         var folder = Directory.CreateTempSubdirectory("LineLens-book-");
         try
         {
+            await CheckStills(folder.FullName);
             var path = Path.Combine(folder.FullName, "单词本.sqlite");
             var book = new Notebook(path);
             await book.InitializeAsync();
@@ -95,6 +97,73 @@ internal static class NotebookCheck
             Console.WriteLine("PASS contextual forms, completion, edit, delete, SQLite reopen/stale writes, Mac v1 merge, Anki and CSV");
         }
         finally { folder.Delete(true); }
+    }
+
+    private sealed class LegacyBook(string path) : SqliteDatabase(path, "legacy", false)
+    {
+        public void Seed(NotebookEntry entry)
+        {
+            Execute("CREATE TABLE entries_v1 (id TEXT PRIMARY KEY, payload TEXT NOT NULL)");
+            Execute("INSERT INTO entries_v1 VALUES (?,?)", entry.Id.ToString(), JsonSerializer.Serialize(entry, NotebookExchange.Json));
+        }
+    }
+
+    private static async Task CheckStills(string folder)
+    {
+        var follow = new FollowSession(dataFolder: folder);
+        Require(follow.SaveStills, "Unset preference");
+        var pixels = new byte[1280 * 720 * 4];
+        Require(CaptionStill.Encode(pixels, 1280, 720, null) == null, "Black surface");
+        Array.Fill(pixels, (byte)150);
+        var jpeg = CaptionStill.Encode(pixels, 1280, 720, null)!;
+        var frame = BitmapFrame.Create(new MemoryStream(jpeg));
+        Require(frame.PixelWidth == 960 && frame.PixelHeight == 540 && jpeg[0] == 255 && jpeg[1] == 216, "JPEG bounds");
+        var crop = CaptionStill.Encode(pixels, 1280, 720, new(200, 390, 300, 30))!;
+        var web = BitmapFrame.Create(new MemoryStream(crop));
+        Require(web.PixelWidth < 800 && Math.Abs(web.PixelWidth * 9 - web.PixelHeight * 16) < 16, "Anchored crop");
+        var still = new CaptionStill("Private sample", Task.FromResult<byte[]?>(jpeg));
+        var now = DateTimeOffset.Now;
+        var history = follow.History;
+        history.Record("Let's call it a day.", now, still: still);
+        history.Record("Let's call it a day.", now, still: new("other", Task.FromResult<byte[]?>(crop)));
+        Require(history.Current?.Still == still, "Repeated frame replaced original");
+        for (int i = 0; i < 120; i++) history.Record($"Line {i}.", now.AddSeconds(3 * (i + 1)), still: still);
+        Require(history.Lines.Count == 121 && history.Lines[0].Still == null && history.Lines.Count(c => c.Still != null) == 120,
+            "History eviction");
+        follow.ChooseStills(false);
+        Require(history.Lines.All(c => c.Still == null) && !new FollowSession(dataFolder: folder).SaveStills, "Disable and restart");
+
+        var path = Path.Combine(folder, "stills.sqlite");
+        const string line = "Let's call it a day.";
+        var word = NotebookEntry.Create(new("词汇", "call", "宣布"), line);
+        var phrase = NotebookEntry.Create(new("短语", "call it a day", "收工"), line);
+        var legacy = NotebookEntry.Create(new("语境", "day", "天"), line);
+        using (var db = new LegacyBook(path)) db.Seed(legacy);
+        var book = new Notebook(path);
+        await Task.WhenAll(book.SaveAsync(word, still), book.SaveAsync(phrase, still));
+        book = new Notebook(path);
+        await book.InitializeAsync();
+        Require(book.Entries.Count == 3 && book.Stills.Count == 2 && book.Stills.Values.Distinct().Single() == still.Id &&
+            await book.LoadStillAsync(still.Id) is { } saved && saved.Source == still.Source && saved.Jpeg.SequenceEqual(jpeg),
+            "Legacy upgrade, shared blob and restart");
+        foreach (var export in new[] { NotebookExchange.Backup(book.Entries), NotebookExchange.Anki(book.Entries), NotebookExchange.Csv(book.Entries) })
+            Require(!export.Contains(still.Source) && !export.Contains(still.Id.ToString()) && !export.Contains(Convert.ToBase64String(jpeg)), "Still leaked");
+        await book.RemoveStillAsync(word.Id);
+        Require(book.Entries.Count == 3 && await book.LoadStillAsync(still.Id) != null, "Shared image lost");
+        await book.RemoveAsync(new HashSet<Guid> { word.Id, phrase.Id });
+        Require(book.Stills.Count == 0 && await book.LoadStillAsync(still.Id) == null, "Orphaned blob");
+        var late = new TaskCompletionSource<byte[]?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = new CaptionStill("late", late.Task);
+        var first = book.SaveAsync(word, pending);
+        var second = book.SaveAsync(phrase, pending);
+        await book.RemoveAsync(new HashSet<Guid> { word.Id });
+        await book.RemoveStillAsync(phrase.Id);
+        await book.SaveAsync(word);
+        late.SetResult(jpeg);
+        await Task.WhenAll(first, second);
+        Require(book.Stills.Count == 0 && await book.LoadStillAsync(pending.Id) == null && book.Entries.Count == 3,
+            "Late write attached to a removed or re-created entry");
+        Console.WriteLine("PASS stills: 960x540 JPEG, web crop, black rejection, 120 history, preference, legacy upgrade, sharing, removal, delayed re-star, exports");
     }
 
     private static async Task CheckOccurrences()

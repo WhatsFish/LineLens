@@ -42,9 +42,13 @@ Windows 的 JSON 备份会保留重复单词的位置。Mac 0.7.5 及未区分�
 
 主页点「单词本」可离线搜索、按类型筛选、点行查看和编辑。点「选择」后逐项勾选或全选，再批量删除。右上角「…」可将筛选结果（选择模式下为所选条目）导出为 Anki 制表符文本或 CSV。JSON 始终备份整个单词本，合并时保留已有条目。单词本保存在 `%LOCALAPPDATA%\LineLens\Notebook.sqlite`，备份含台词和个人笔记，请妥善保管。不要把数据库文件本身当作跨端备份。
 
+**图文收藏（源码，未发布）**：「设置 → 收藏时保存台词画面」默认开启。收藏时复用识别该句的画面，不重新截取当前窗口。跟看只暂存最近 120 条；浏览器按字幕位置估算视频范围，可能包含网页内容。手输、无可用画面或缓存过期时仍可收藏文字。关闭立即清空暂存，不删除已有画面。单词本详情可单独「移除画面」。图片与来源仅留在本机，不发送给模型或墨墨，不进入 Anki、CSV 或 JSON 文字备份。
+
 **墨墨背单词 · Beta（0.9.0 后源码）**：在单词本底部或设置中按「获取个人令牌」前往官方页面，粘贴后点「验证并连接」。请在墨墨 App 开启自动同步。LineLens 新连接默认勾选自动同步，可在验证前关闭；0.9.0 已连接用户沿用原选择。「立即同步」先核对再补交，「…」中的「仅核对全部收藏的同步记录」只查询。自动模式处理已有及新收藏，网络中断时稍后重试。只按表达去重同步词汇、短语和搭配，不传原句、译文、讲解、笔记、句式或语境。取消本地收藏不动远端。
 
 个人令牌用当前 Windows 用户的 DPAPI 加密，存放在 `%LOCALAPPDATA%\LineLens\maimemo.dat`，自动偏好单独加密保存在同目录的 `maimemo.dat.auto`，均不写入备份。点「…」可更新同一账号的令牌，或确认断开后换账号。断开清除本机令牌、偏好与同步标记，不删除收藏和远端计划。
+
+墨墨先查询原表达，未命中才尝试有限的等义写法，例如 `defer to them` → `defer to`。同一远端 ID 只添加一次。本地保留原表达、原句和笔记，变体命中时显示实际写法。「立即同步」可重试未匹配项。顶部和底栏「已收藏」均统计全部收藏；「墨墨已确认」按全库可同步表达去重。
 
 **恢复同步**：Windows 无法读取凭据时，自动模式启动后 3 秒静默重试一次，回到前台或重新打开自动同步时复查。打开设置或墨墨弹窗也会复查；仍暂停时，可在原处或单词本底部点「重试读取」，没有待同步词条也能恢复。手动模式恢复后仍需点「立即同步」。授权失效时改为更新令牌，保留自动同步偏好和已确认记录。
 
@@ -184,6 +188,7 @@ dotnet run --project .\windows\Checks -c Release --no-build -- --words
 dotnet run --project .\windows\Checks -c Release --no-build -- --cards
 dotnet run --project .\windows\Checks -c Release --no-build -- --cards-ui
 dotnet run --project .\windows\Checks -c Release --no-build -- --notebook
+dotnet run --project .\windows\Checks -c Release --no-build -- --notebook-scenes
 dotnet run --project .\windows\Checks -c Release --no-build -- --notebook-ui
 dotnet run --project .\windows\Checks -c Release --no-build -- --maimemo
 dotnet run --project .\windows\Checks -c Release --no-build -- --watch-ui
@@ -211,7 +216,7 @@ dotnet run --project .\windows\Checks -c Release --no-build -- --browser edge
 
 `--tour-ui` checks the four embedded highlights, interrupted and reduced-motion playback, all words, isolated bookmarks, ECDICT lookups, local history and panel resizing/scrolling. It reopens the real test notebook and syncs both saved terms through simulated locked storage, 401 and replacement. Pass an existing empty directory to save WPF client renders (including simulated 150% DPI).
 
-`--notebook` uses temporary Windows SQLite databases and a v1 interchange fixture. `--notebook-ui` checks streamed stars, local editing, Markdown and cached card layout. `--maimemo` injects an HTTP handler; no account, real token or plan is used. `--watch-ui` injects a shortcut registrar and an owned video window to check conflicts, restart, standby, follow and Escape without global registration. Both UI modes accept an empty screenshot directory. `--home-ready` times a fresh test process through its first sample action after rendering, without model discovery or global shortcuts.
+`--notebook` uses temporary Windows SQLite databases and a v1 interchange fixture. `--notebook-scenes` renders the illustrated list and detail in a hidden WPF source at 96/144 DPI and exercises 123 mixed entries; pass an empty output directory to save the synthetic scenes. `--notebook-ui` checks streamed stars, local editing, Markdown and cached card layout. `--maimemo` injects an HTTP handler; no account, real token or plan is used. `--watch-ui` injects a shortcut registrar and an owned video window to check conflicts, restart, standby, follow and Escape without global registration. Both UI modes accept an empty screenshot directory. `--home-ready` times a fresh test process through its first sample action after rendering, without model discovery or global shortcuts.
 
 **模型接口离线验收**：`python .\scripts\model_catalog.py` 只检查随包目录。`--models` 使用回环 HTTP 服务，含一次完整 53 秒等待，检查双协议、取消、重试次数和 Kimi 调度。`--models-ui [已有空目录]` 使用临时 DPAPI 配置和模拟 HTTP，不注册热键；覆盖迁移写入失败、三路本机探测、同名自定义模型在途切换、首验复用及九类三入口。提供目录时按 96、120、144 DPI 渲染首次设置，并保存连接列表、编辑器和首验卡。「--magpie」也支持 `LINELENS_WPF_CAPTURE=1` 的自制样例离屏识别。详见[多模型验收表](../design/FEATURE_PARITY.md#多模型-api)。
 

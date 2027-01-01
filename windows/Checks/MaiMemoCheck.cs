@@ -10,6 +10,7 @@ internal sealed class MaiMemoCheck : HttpMessageHandler
 {
     private readonly Queue<(string Path, int Status, string Text)> replies = new();
     private readonly List<string> calls = [];
+    private readonly Queue<string[]> expectedQueries = new();
     private readonly TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private const string Records = "study/query_study_records";
     private const string Query = "vocabulary/query";
@@ -20,6 +21,23 @@ internal sealed class MaiMemoCheck : HttpMessageHandler
                 {"id":"3","spelling":"trial"},{"id":"4","spelling":"other"}]}
         """;
     private string token { get; init; } = Guid.NewGuid().ToString("N");
+
+    internal async Task ConnectForScene(MaiMemoSync sync)
+    {
+        replies.Enqueue((Records, 200, Verify));
+        Require(await sync.ConnectAsync(token, false), "Scene mock connection");
+        await sync.SetAutomaticAsync(false);
+    }
+
+    internal async Task CheckScene(MaiMemoSync sync, string phrase, string day)
+    {
+        expectedQueries.Enqueue(["dot", phrase, day]);
+        var voc = new[] { new { id = "1", spelling = "dot" }, new { id = "2", spelling = day }, new { id = "3", spelling = phrase } };
+        replies.Enqueue((Query, 200, JsonSerializer.Serialize(new { voc })));
+        replies.Enqueue((Records, 200, """{"records":[{"voc_id":"1"},{"voc_id":"2"}]}"""));
+        await sync.SyncAsync(true);
+        Require(replies.Count == 0 && !calls.Contains(Add), "Unexpected scene sync");
+    }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
@@ -41,8 +59,9 @@ internal sealed class MaiMemoCheck : HttpMessageHandler
         if (path == Query)
         {
             var terms = body.GetProperty("spellings").EnumerateArray().Select(v => v.GetString()).ToArray();
-            Require(body.EnumerateObject().Count() == 1 && terms.Length == terms.Distinct().Count() &&
-                terms.All(t => t is "audit" or "coffee" or "trial" or "unknown term") && terms.Length <= 500, "Duplicate or unknown term");
+            Require(body.EnumerateObject().Count() == 1 && terms.Length == terms.Distinct().Count() && terms.Length <= 500 &&
+                (expectedQueries.TryDequeue(out var expected) ? terms.ToHashSet().SetEquals(expected) :
+                terms.All(t => t is "audit" or "coffee" or "trial" or "unknown term")), "Duplicate or unknown term");
         }
         else if (path == Add)
         {
@@ -117,9 +136,65 @@ internal sealed class MaiMemoCheck : HttpMessageHandler
             Require(!sync.Connected && !sync.Expired && book.Imported.Count == 0 && api.calls.Count == count &&
                 book.Entries.Count == 5 && !File.Exists(tokenPath), "Disconnect or delete mutated remote");
             Console.WriteLine("PASS mock-only MaiMemo: DPAPI, explicit activation, distinct terms, no private payload, partial confirmation, check-only, expiry and reconnect");
+            await CheckVariants(temp.FullName);
             await CheckAccessAsync(temp.FullName);
         }
         finally { temp.Delete(true); }
+    }
+
+    private static async Task CheckVariants(string folder)
+    {
+        Require(MaiMemoSpelling.Candidates("jackpot!").SequenceEqual(["jackpot"]) &&
+            MaiMemoSpelling.Candidates("to our detriment").SequenceEqual(["to one's detriment"]) &&
+            MaiMemoSpelling.Candidates("word to the wise").SequenceEqual(["a word to the wise"]) &&
+            MaiMemoSpelling.Candidates("defer to them").SequenceEqual(["defer to"]), "Dictionary variants");
+        foreach (var term in new[] { "swift resolution", "in cuffs", "wouldn't wish it on my worst enemy", "give it up", "u.s." })
+            Require(MaiMemoSpelling.Candidates(term).Length == 0, term);
+        var path = Path.Combine(folder, "variants.sqlite");
+        var book = new Notebook(path);
+        foreach (var term in new[] { "Defer to you", "defer to him", "Jackpot!", "a cakewalk", "be a cakewalk", "in cuffs" })
+            await book.SaveAsync(NotebookEntry.Create(new("短语", term, "Private"), "Private sentence.") with { Note = "Private note" });
+        var original = book.Entries;
+        var api = new MaiMemoCheck();
+        using var sync = new MaiMemoSync(book, folder, api);
+        api.replies.Enqueue((Records, 200, Verify));
+        await sync.ConnectAsync(api.token, false);
+        void Lookup()
+        {
+            api.expectedQueries.Enqueue(book.Terms.ToArray());
+            api.expectedQueries.Enqueue(["defer to", "cakewalk"]);
+            api.replies.Enqueue((Query, 200, """{"voc":[{"id":"1","spelling":"Jackpot!"},{"id":"2","spelling":"a cakewalk"}]}"""));
+            api.replies.Enqueue((Query, 200, """{"voc":[{"id":"3","spelling":"defer to"},{"id":"4","spelling":"cakewalk"},{"id":"5","spelling":"cuffs"}]}"""));
+        }
+        Lookup();
+        api.replies.Enqueue((Records, 200, """{"records":[{"voc_id":"1"}]}"""));
+        api.replies.Enqueue((Add, 200, """{"added_count":2}"""));
+        api.replies.Enqueue((Records, 200, """{"records":[{"voc_id":"2"},{"voc_id":"3"}]}"""));
+        await sync.SyncAsync(false);
+        Require(book.Entries.SequenceEqual(original) && book.Imported.Count == 5 && book.MatchedSpellings.Count == 3 &&
+            book.MatchedSpellings["be a cakewalk"] == "a cakewalk" && !NotebookExchange.Backup(original).Contains("matchedSpellings"),
+            "Shared remote IDs or original text");
+        Require(sync.Status(book.Entries.Single(e => e.Term == "defer to him")) == "墨墨已收录 · defer to" &&
+            sync.Status(book.Entries.Single(e => e.Term == "in cuffs")).Contains("未匹配"), "Matched spelling labels");
+        api.expectedQueries.Enqueue(["in cuffs"]);
+        api.replies.Enqueue((Query, 200, """{"voc":[{"id":"6","spelling":"in cuffs"}]}"""));
+        api.replies.Enqueue((Records, 200, """{"records":[{"voc_id":"6"}]}"""));
+        await sync.SyncAsync(false);
+        Require(book.Imported.Count == 6 && api.calls.Count(p => p == Add) == 1, "Retry unmatched only");
+        var reopened = new Notebook(path);
+        await reopened.InitializeAsync();
+        Require(reopened.MatchedSpellings.Count == 3 && reopened.MatchedSpellings["defer to him"] == "defer to", "Restart");
+        using var resumed = new MaiMemoSync(reopened, folder, api);
+        Lookup();
+        api.replies.Enqueue((Records, 200, """{"records":[{"voc_id":"3"}]}"""));
+        await resumed.SyncAsync(true);
+        Require(reopened.Imported.SetEquals(["defer to you", "defer to him"]) && reopened.MatchedSpellings.Count == 2 &&
+            api.calls.Count(p => p == Add) == 1 && api.replies.Count == 0, "Read-only reconciliation");
+        await resumed.DisconnectAsync();
+        var cleared = new Notebook(path);
+        await cleared.InitializeAsync();
+        Require(cleared.MatchedSpellings.Count == 0 && cleared.Imported.Count == 0 && cleared.Entries.Count == 6, "Disconnect");
+        Console.WriteLine("PASS exact-first variants, shared IDs, negative examples, unmatched retry, restart, check-only and disconnect");
     }
 
     private static async Task CheckAccessAsync(string folder)

@@ -72,7 +72,7 @@ internal static class Program
         if (args is not (["--models-ui" or "--tour-ui"] or ["--models-ui" or "--tour-ui", _]
             or ["--mask"] or ["--mask", _] or ["--ocr"] or ["--ocr-eval", "create" or "system" or "tiny" or "en" or "small", _, "development" or "holdout"]
             or ["--live"] or ["--live", _] or ["--video"] or ["--browser", "chrome" or "edge"]
-            or ["--notebook-ui" or "--watch-ui" or "--controls-ui"] or ["--notebook-ui" or "--watch-ui" or "--controls-ui", _]
+            or ["--notebook-scenes" or "--notebook-ui" or "--watch-ui" or "--controls-ui"] or ["--notebook-scenes" or "--notebook-ui" or "--watch-ui" or "--controls-ui", _]
             or ["--study"] or ["--study", _] or ["--image" or "--image-prefix", _, _] or ["--magpie"] or ["--discover"]
             or ["--words" or "--follow" or "--learning-ui" or "--learning-ui-local" or "--density" or "--cards-ui"]
             or ["--magpie" or "--words" or "--follow" or "--learning-ui" or "--density" or "--cards-ui", _] or ["--tray" or "--tray-local"]))
@@ -101,6 +101,7 @@ internal static class Program
                 "--words" => WordCheck.RunAsync(args.ElementAtOrDefault(1)),
                 "--cards-ui" => CardUiCheck.RunAsync(args.ElementAtOrDefault(1)),
                 "--notebook-ui" => NotebookUiCheck.RunAsync(args.ElementAtOrDefault(1)),
+                "--notebook-scenes" => NotebookUiCheck.Scenes(args.ElementAtOrDefault(1)),
                 "--watch-ui" => ViewingCheck.RunAsync(args.ElementAtOrDefault(1)),
                 "--controls-ui" => ControlsCheck.RunAsync(args.ElementAtOrDefault(1)),
                 "--follow" => FollowCheck.RunAsync(args.ElementAtOrDefault(1)),

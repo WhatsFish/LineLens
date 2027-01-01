@@ -117,8 +117,10 @@ public partial class FollowWindow
     private void BindReviewStar(object sender, DependencyPropertyChangedEventArgs e) => UpdateReviewStar((BookmarkButton)sender);
     private void UpdateReviewStar(BookmarkButton star)
     {
-        star.Bind(book, star.DataContext is ReviewItem item
-            ? NotebookEntry.Create(new(item.Point.Kind, item.Point.Quote, item.Point.Meaning), item.Source) : null);
+        if (star.DataContext is ReviewItem item)
+            star.Bind(book, NotebookEntry.Create(new(item.Point.Kind, item.Point.Quote, item.Point.Meaning), item.Source),
+                () => item.Caption.Text == item.Source ? item.Caption.Still : null);
+        else star.Bind(book, null);
     }
 
     private void CopySummary(object sender, RoutedEventArgs e)

@@ -82,7 +82,20 @@ internal static class BrowserCheck
                         process.Refresh();
                         if (process.MainWindowHandle != 0 && VideoWindow.Describe(process.MainWindowHandle) is { } target
                             && target.ProcessId == process.Id && target.Title.Contains($"{token} - {stage}"))
-                            return await Program.ReadFrameAsync(target, $"{browser} {stage}");
+                        {
+                            var frame = await new FollowSession().ReadOnceAsync(target, default);
+                            if (stage == "lines")
+                            {
+                                if (frame.Anchor == null || frame.Still == null || await frame.Still.Jpeg is not { } jpeg)
+                                    throw new InvalidOperationException("Missing browser still or OCR anchor");
+                                var bitmap = System.Windows.Media.Imaging.BitmapFrame.Create(new MemoryStream(jpeg));
+                                StudyCheck.Require(bitmap.PixelWidth <= 960 && Math.Abs(bitmap.PixelWidth * 9 - bitmap.PixelHeight * 16) <= 20,
+                                    "Browser crop bounds");
+                                Console.WriteLine($"{browser}: anchored JPEG {bitmap.PixelWidth}x{bitmap.PixelHeight}");
+                            }
+                            else StudyCheck.Require(frame.Still == null, "Saved blank browser frame");
+                            return frame.Text;
+                        }
                     }
                     throw new TimeoutException($"No controlled {browser} video frame for {stage}.");
                 }

@@ -5,8 +5,45 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace LineLens;
+
+internal static class MaiMemoSpelling
+{
+    public static string[] Candidates(string term)
+    {
+        var text = string.Join(' ', term.Replace('’', '\'').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+            .Trim("!?！？，,;:…“”\"".ToCharArray());
+        if (!text.Any(char.IsLetter)) return [];
+        // Only equivalent dictionary forms; dropping arbitrary words changes idioms.
+        string[] forms = text switch
+        {
+            "the proverbial" => ["proverbial"],
+            "be a cakewalk" => ["a cakewalk", "cakewalk"],
+            "cast aspersions" => ["cast aspersions on"],
+            "clock's ticking" => ["the clock is ticking", "the clock's ticking"],
+            "creature of habit" => ["a creature of habit"],
+            "flight of fancy" => ["a flight of fancy"],
+            "word to the wise" => ["a word to the wise"],
+            "rightsizing" => ["right-sizing"],
+            "right-sizing" => ["rightsizing"],
+            "start off with" => ["start with"],
+            "pull another rabbit out of the hat" => ["pull a rabbit out of the hat", "pull a rabbit out of a hat"],
+            "practicing attorneys" => ["practicing attorney"],
+            "practising attorneys" => ["practising attorney"],
+            _ when Regex.IsMatch(text, @"^[a-z]{3,}\.$") => [text[..^1]],
+            _ when Regex.IsMatch(text, @"^(defer to|rely on|depend on|listen to|look up to|count on|put up with) (me|you|him|her|us|them|someone|somebody)$")
+                => [text[..text.LastIndexOf(' ')]],
+            _ when Regex.IsMatch(text, "^to (my|your|his|her|its|our|their) detriment$") => ["to one's detriment"],
+            _ when Regex.IsMatch(text, "^out of (my|your|his|her|our|their) own pocket$") => ["out of one's own pocket"],
+            _ when Regex.IsMatch(text, "^rub (my|your|his|her|our|their) noses? in it$") =>
+                ["rub someone's nose in it", "rub sb.'s nose in it"],
+            _ => []
+        };
+        return text == term ? forms : [text, .. forms];
+    }
+}
 
 internal sealed class MaiMemoExpired() : StudyException("墨墨授权已失效，请用新的个人令牌重新连接。");
 internal sealed class MaiMemoTransient(string message) : StudyException(message);
@@ -47,12 +84,30 @@ internal sealed class MaiMemoApi(HttpClient client, string token)
         if (!Field(result, "count", JsonValueKind.Number).TryGetInt32(out int count) || count < 0) throw new JsonException();
     }
 
-    public async Task<Word[]> Match(string[] terms, CancellationToken ct)
+    public async Task<Dictionary<string, Word>> Match(string[] terms, CancellationToken ct)
     {
-        var result = await Post("vocabulary/query", new { spellings = terms }, "匹配词库", ct);
-        return Field(result, "voc", JsonValueKind.Array).EnumerateArray().Select(w => new Word(
-            Field(w, "id", JsonValueKind.String).GetString()!, Field(w, "spelling", JsonValueKind.String).GetString()!.ToLowerInvariant()))
-            .Where(w => w.Id.Length > 0 && terms.Contains(w.Spelling)).DistinctBy(w => w.Id).DistinctBy(w => w.Spelling).ToArray();
+        var words = new Dictionary<string, Word>();
+        async Task Lookup(IEnumerable<string> keys)
+        {
+            foreach (var spellings in keys.Chunk(500))
+            {
+                var result = await Post("vocabulary/query", new { spellings }, "匹配词库", ct);
+                foreach (var row in Field(result, "voc", JsonValueKind.Array).EnumerateArray())
+                {
+                    var id = Field(row, "id", JsonValueKind.String).GetString()!;
+                    var spelling = Field(row, "spelling", JsonValueKind.String).GetString()!;
+                    var key = spelling.ToLowerInvariant();
+                    if (id.Length > 0 && spellings.Contains(key)) words.TryAdd(key, new(id, spelling));
+                }
+            }
+        }
+        await Lookup(terms);
+        var alternatives = terms.Except(words.Keys).ToDictionary(t => t, MaiMemoSpelling.Candidates);
+        await Lookup(alternatives.Values.SelectMany(a => a).Except(terms));
+        var matches = words.Where(p => terms.Contains(p.Key)).ToDictionary();
+        foreach (var (term, forms) in alternatives)
+            if (forms.FirstOrDefault(words.ContainsKey) is string key) matches.Add(term, words[key]);
+        return matches;
     }
 
     public async Task<string[]> Recorded(Word[] words, CancellationToken ct)
@@ -61,7 +116,7 @@ internal sealed class MaiMemoApi(HttpClient client, string token)
         var result = await Post("study/query_study_records", new { voc_ids = words.Select(w => w.Id), limit = 1000 }, "查询学习记录", ct);
         var ids = Field(result, "records", JsonValueKind.Array).EnumerateArray()
             .Select(row => Field(row, "voc_id", JsonValueKind.String).GetString()).ToHashSet();
-        return words.Where(w => ids.Contains(w.Id)).Select(w => w.Spelling).ToArray();
+        return words.Where(w => ids.Contains(w.Id)).Select(w => w.Id).ToArray();
     }
 
     public async Task<string[]> Add(Word[] words, CancellationToken ct)
@@ -91,6 +146,7 @@ internal sealed class MaiMemoSync : IDisposable
     private HashSet<string> known = [];
     private bool rerun;
     private bool partial;
+    private bool reportedCounts;
     private int backoff = 60;
     private DateTimeOffset nextBatch;
     public bool ReadFailed { get; private set; }
@@ -217,12 +273,14 @@ internal sealed class MaiMemoSync : IDisposable
     }
 
     public string Status(NotebookEntry item) => !(Connected || ReadFailed || Expired) || !item.Eligible ? "" :
+        book.MatchedSpellings.TryGetValue(item.Term, out var spelling) ? "墨墨已收录 · " + spelling :
         book.Imported.Contains(item.Term) ? "已在墨墨学习计划" :
         unmatched.Contains(item.Term) ? "仅本地 · 墨墨词库未匹配" : "已收藏 · 墨墨待确认";
 
     private void OnNotebookChanged()
     {
         var terms = book.Terms.ToHashSet();
+        if (reportedCounts && !known.SetEquals(terms)) Message = Summary();
         Changed?.Invoke();
         if (known.SetEquals(terms)) return;
         known = terms;
@@ -321,6 +379,7 @@ internal sealed class MaiMemoSync : IDisposable
         var terms = book.Terms.Where(t => checkOnly || !book.Imported.Contains(t) && !unmatched.Contains(t)).ToArray();
         if (terms.Length == 0) { Message = ""; return; }
         int failed = 0;
+        var attempted = new HashSet<string>();
         foreach (var batch in terms.Chunk(500))
         {
             var wait = nextBatch - DateTimeOffset.UtcNow;
@@ -328,25 +387,36 @@ internal sealed class MaiMemoSync : IDisposable
             ct.ThrowIfCancellationRequested();
             nextBatch = DateTimeOffset.UtcNow.AddSeconds(7);
             var matches = await api.Match(batch, ct);
-            var existing = await api.Recorded(matches, ct);
+            var words = matches.Values.DistinctBy(w => w.Id).ToArray();
+            var existing = await api.Recorded(words, ct);
             ct.ThrowIfCancellationRequested();
-            unmatched.UnionWith(batch.Except(matches.Select(m => m.Spelling)));
-            await book.ReconcileAsync(batch, existing);
+            unmatched.UnionWith(batch.Except(matches.Keys));
+            Task Confirm(string[] checkedTerms, string[] ids) =>
+                book.ReconcileAsync(checkedTerms, matches.Where(p => ids.Contains(p.Value.Id)).Select(p => p.Key),
+                    matches.ToDictionary(p => p.Key, p => p.Value.Spelling));
+            await Confirm(batch, existing);
             ct.ThrowIfCancellationRequested();
             if (checkOnly) continue;
             var pending = book.Terms.Except(book.Imported).ToHashSet();
-            var missing = matches.Where(w => pending.Contains(w.Spelling)).ToArray();
+            var missing = matches.Where(p => pending.Contains(p.Key) && attempted.Add(p.Value.Id)).Select(p => p.Value).ToArray();
             var added = await api.Add(missing, ct);
             ct.ThrowIfCancellationRequested();
-            if (added.Length > 0) await book.ReconcileAsync([], added);
+            if (added.Length > 0) await Confirm([], added);
             failed += missing.Length - added.Length;
         }
         backoff = 60;
+        partial = failed > 0;
+        reportedCounts = true;
+        Message = Summary();
+    }
+
+    private string Summary()
+    {
         int total = book.Terms.Count();
         int unknown = book.Terms.Intersect(unmatched).Count();
-        Message = $"墨墨已确认 {book.Terms.Intersect(book.Imported).Count()}/{total}" +
+        int failed = partial ? PendingCount : 0;
+        return $"墨墨已确认 {book.Terms.Intersect(book.Imported).Count()}/{total}" +
             (unknown == 0 ? "" : $" · {unknown} 项未匹配") + (failed == 0 ? "" : $" · {failed} 项待确认，请检查学习上限");
-        partial = failed > 0;
     }
 
     private async Task RunAsync(Func<CancellationToken, Task> action, bool delayed = false, bool checkOnly = false, bool verifying = false)
@@ -359,6 +429,7 @@ internal sealed class MaiMemoSync : IDisposable
         Verifying = verifying;
         rerun = false;
         partial = false;
+        reportedCounts = false;
         int retry = 0;
         Changed?.Invoke();
         try

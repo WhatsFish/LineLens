@@ -547,6 +547,14 @@ public partial class MainWindow : Window
         discovery?.Cancel();
         var page = new SettingsPage(store, settings, models, Timings, SettingsTransport, nearby);
         page.Memo.Bind(Memo);
+        page.SaveStills.IsChecked = Follow.SaveStills;
+        if (Follow.StillError is { } stillError) SettingsActivity.Text = stillError;
+        page.SaveStills.Click += (_, _) =>
+        {
+            Follow.ChooseStills(page.SaveStills.IsChecked == true);
+            if (!Follow.SaveStills) readingStill = null;
+            if (Follow.StillError is { } error) SettingsActivity.Text = error;
+        };
         page.Discovered += UpdateNearby;
         page.ApplyTheme(Answer.DarkTheme);
         page.Resources[typeof(Button)] = Resources[typeof(Button)];
@@ -777,6 +785,7 @@ public partial class MainWindow : Window
 
     private void SetLine(string text)
     {
+        readingStill = null;
         settingCaption = true;
         try { Result.Text = text; }
         finally { settingCaption = false; }
@@ -786,6 +795,7 @@ public partial class MainWindow : Window
     {
         Placeholder.Visibility = Result.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (settingCaption) return;
+        readingStill = null;
         CancelOperation();
         ClearContext();
         ClearAnswer();
@@ -945,11 +955,16 @@ public partial class MainWindow : Window
             {
                 SetLine("");
                 Notice($"正在{stage}…");
-                var text = await Follow.ReadOnceAsync(target, token);
+                var frame = await Follow.ReadOnceAsync(target, token);
+                var text = frame.Text;
                 token.ThrowIfCancellationRequested();
                 target.Validate();
-                if (study && Follow.RecordStudy(target, text) is { } sentence) SelectCaption(sentence);
-                else SetLine(text);
+                if (study && Follow.RecordStudy(target, text, frame.Still) is { } sentence) SelectCaption(sentence);
+                else
+                {
+                    SetLine(text);
+                    if (Follow.SaveStills && frame.Still?.Disabled.IsCancellationRequested == false) readingStill = frame.Still;
+                }
                 if (text.Length == 0)
                     throw new StudyException("未找到英文字幕，画面可能受保护。请重试或粘贴台词。");
                 Notice("已在本机识别。");
