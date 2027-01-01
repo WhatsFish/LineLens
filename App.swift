@@ -212,6 +212,7 @@ private final class ReadingPanel: StudyPanel {
     private var setupDefaults = UserDefaults.standard
     private let progressKey = "onboardingStep"
     @Published var screenAuthorized = false
+    @Published private(set) var screenAccessError = ""
 
     func advanceSetup(_ step: SetupStep) {
         if step == .screen { notice = "" }
@@ -237,7 +238,9 @@ private final class ReadingPanel: StudyPanel {
 
     func refreshScreenAccess() {
         #if !LINELENS_TOOLS
+        guard !checkingAccess else { return }
         screenAuthorized = CGPreflightScreenCaptureAccess()
+        if screenAuthorized { screenAccessError = "" }
         if screenAuthorized && accessDenied { accessDenied = false; notice = "" }
         #endif
     }
@@ -862,6 +865,7 @@ private final class ReadingPanel: StudyPanel {
     }
     func applicationDidBecomeActive(_ notification: Notification) {
         panel?.level = .floating
+        if maiMemo.automatic { maiMemo.retryKeychainAccess() }
         #if !LINELENS_TOOLS
         if updateWindow?.isVisible == true { raiseUpdateWindow() }
         #endif
@@ -878,7 +882,8 @@ private final class ReadingPanel: StudyPanel {
         guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"),
               NSWorkspace.shared.open(url) else {
             panel.level = .floating
-            notice = "请打开系统设置 → 隐私与安全性 → 屏幕与系统音频录制，开启 LineLens 后退出并重新打开。"
+            screenAccessError = "请打开系统设置 → 隐私与安全性 → 屏幕与系统音频录制，开启 LineLens 后退出并重新打开。"
+            if !settings { notice = screenAccessError }
             return
         }
     }
@@ -892,6 +897,7 @@ private final class ReadingPanel: StudyPanel {
         let code = error as NSError
         accessDenied = code.domain == SCStreamErrorDomain && code.code == SCStreamError.Code.userDeclined.rawValue
         if accessDenied {
+            screenAuthorized = false
             return "请在系统设置的「屏幕与系统音频录制」中开启 LineLens，然后退出并重新打开。"
         }
         return error.localizedDescription
@@ -899,16 +905,18 @@ private final class ReadingPanel: StudyPanel {
     func checkAccess() async {
         guard !checkingAccess else { return }
         checkingAccess = true
-        notice = ""
+        screenAccessError = ""
+        if !settings { notice = "" }
         defer { checkingAccess = false }
         do {
             _ = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
             screenAuthorized = true
             accessDenied = false
-            if setupPage?.step == .screen { return }
+            if settings || setupPage?.step == .screen { return }
             notice = "屏幕录制权限已开启，请回到视频窗口按 \(shortcut(.read).label)。"
         } catch {
-            notice = captureMessage(error)
+            screenAccessError = captureMessage(error)
+            if !settings { notice = screenAccessError }
         }
         if CommandLine.arguments.contains("--check-access") {
             FileHandle.standardOutput.write(Data((notice + "\n").utf8))

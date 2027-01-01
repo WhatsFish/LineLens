@@ -364,7 +364,9 @@ struct MaiMemoSettings: View {
                     Button("授权钥匙串") { sync.authorizeKeychain() }
                         .buttonStyle(.borderedProminent).disabled(sync.busy)
                 }
-                Text(sync.automatic ? "允许读取墨墨令牌后，将恢复自动同步。" : "允许读取墨墨令牌后，可手动同步收藏。")
+                Text(sync.automatic ? "授权后将恢复自动同步。" : "授权后可手动同步收藏。")
+                    .font(.callout).foregroundStyle(.secondary)
+                Text("如系统提示输入密码，请在弹窗中输入登录钥匙串密码。")
                     .font(.callout).foregroundStyle(.secondary)
             } else {
                 let count = sync.pendingTerms(in: book.data).count

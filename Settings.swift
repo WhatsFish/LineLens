@@ -49,6 +49,8 @@ struct SettingsView: View {
 
     @ViewBuilder private var preferences: some View {
         Divider()
+        ScreenPermissionControls(state: state)
+        Divider()
         VStack(alignment: .leading, spacing: 8) {
             Text("视频快捷键").font(.headline)
             ForEach(VideoAction.allCases, id: \.self) { action in
@@ -59,11 +61,7 @@ struct SettingsView: View {
         Divider()
         MaiMemoSettings(sync: state.maiMemo, book: state.notebook)
         Divider()
-        Toggle("在菜单栏显示字幕气泡图标", isOn: $state.menuVisible).toggleStyle(.switch)
-        Text("可从 Dock 或 ⌘ Tab 返回。跟看视频时，菜单栏会临时显示 ON。").font(.caption).foregroundStyle(.secondary)
-        ScreenPermissionControls(state: state)
-        Text(Bundle.main.bundlePath).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-        if !state.notice.isEmpty { Text(state.notice).font(.callout) }
+        MenuBarPreference(state: state)
         Divider()
         #if !LINELENS_TOOLS
         HStack {
@@ -607,24 +605,63 @@ struct ShortcutRow: View {
     }
 }
 
+struct MenuBarPreference: View {
+    @ObservedObject var state: Controller
+
+    var body: some View {
+        HStack {
+            Text("在菜单栏显示 LineLens 图标")
+            Spacer()
+            Toggle("在菜单栏显示 LineLens 图标", isOn: $state.menuVisible)
+                .labelsHidden().toggleStyle(.switch).controlSize(.small)
+        }.help("跟看或遮挡字幕时会临时显示图标。也可以从 Dock 或 ⌘ Tab 返回。")
+    }
+}
+
 struct ScreenPermissionControls: View {
     @ObservedObject var state: Controller
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Button("打开系统设置…") { state.openScreenPermissions() }
-                Button("在 Finder 中显示") { state.revealApplication() }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text("屏幕录制权限").font(.headline)
                 if state.checkingAccess {
                     ProgressView().controlSize(.small)
+                } else if state.screenAuthorized {
+                    Label("已开启", systemImage: "checkmark.circle.fill").foregroundStyle(.tint).font(.callout)
                 } else {
-                    Button("检测屏幕权限") { Task { await state.checkAccess() } }
+                    Text("未开启").foregroundStyle(.secondary).font(.callout)
                 }
-            }.controlSize(.small)
-            if state.accessDenied {
-                Text("列表里没有 LineLens？点「＋」添加 Finder 中选中的应用。若开关已开启但仍无法录屏，先点「−」移除旧记录，再重新添加。")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                if !state.screenAuthorized {
+                    Button("打开系统设置…") { state.openScreenPermissions() }.buttonStyle(.borderedProminent)
+                }
+                Button("重新检测") { Task { await state.checkAccess() } }.disabled(state.checkingAccess)
+            }.controlSize(.regular)
+            if !state.screenAuthorized {
+                Text("开启后，可从视频画面识别台词、跟看字幕和自动遮挡中文。")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+            if state.settings && !state.screenAccessError.isEmpty {
+                Text(state.screenAccessError).font(.callout).foregroundStyle(.secondary)
+            }
+            DisclosureGroup("权限排查") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("在系统设置的「隐私与安全性」中打开「屏幕与系统音频录制」，点「＋」添加下方应用，按系统提示重新打开。")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("当前运行位置：\(Bundle.main.bundlePath)").textSelection(.enabled)
+                    HStack {
+                        Button("在 Finder 中显示") { state.revealApplication() }
+                        if state.screenAuthorized {
+                            Button("打开系统设置…") { state.openScreenPermissions() }
+                        }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
+            }.font(.callout).foregroundStyle(.secondary).controlSize(.small)
+        }
+        .onAppear { state.refreshScreenAccess() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            state.refreshScreenAccess()
         }
     }
 }

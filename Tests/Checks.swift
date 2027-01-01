@@ -1090,6 +1090,30 @@ extension Checks {
         precondition(manual.needsUnlock && !manual.needsRenewal)
         manual.authorizeKeychain()
         precondition(!manual.needsUnlock && !manual.automatic && !manual.busy && accessChecks == [false, true, true])
+        var silentReads = 0
+        let queued = Notebook(url: nil)
+        try queued.save(NotebookEntry(kind: "词汇", expression: "coffee", meaning: "咖啡", sentence: "Coffee?", translation: "", sections: []))
+        MemoProtocol.replies = [
+            ("vocabulary/query", 200, #"{"voc":[{"id":"2","spelling":"coffee"}]}"#),
+            (records, 200, #"{"records":[{"voc_id":"2"}]}"#)
+        ]
+        let recovery = MaiMemoSync(book: queued, defaults: defaults, session: URLSession(configuration: config),
+                                   readToken: { interactive in
+                                       precondition(!interactive)
+                                       silentReads += 1
+                                       guard silentReads > 1 else { throw Issue("temporarily locked") }
+                                       return credential
+                                   }, storeToken: { _ in })
+        recovery.setAutomatic(true)
+        recovery.checkKeychainAccess()
+        precondition(recovery.needsUnlock && recovery.automatic)
+        let retryDeadline = ContinuousClock.now + .seconds(5)
+        while queued.data.imported.isEmpty && ContinuousClock.now < retryDeadline {
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        precondition(silentReads == 2 && !recovery.needsUnlock && recovery.automatic)
+        precondition(queued.data.imported == ["coffee"] && MemoProtocol.replies.isEmpty)
+        recovery.setAutomatic(false)
         var modes: [Bool] = []
         let renewed = MaiMemoSync(book: book, defaults: defaults, session: URLSession(configuration: config),
                                   readToken: { interactive in

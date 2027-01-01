@@ -91,6 +91,11 @@ import SwiftUI
         try render("local-home", 465, 540, home)
         state.settings = true
         try render("local-settings", 465, 540, home, dark: true)
+        try render("permission-off", 417, 148, ScreenPermissionControls(state: state).padding(12))
+        state.screenAuthorized = true
+        try render("permission-on", 417, 108, ScreenPermissionControls(state: state).padding(12), dark: true)
+        state.screenAuthorized = false
+        try render("menu-bar", 417, 58, MenuBarPreference(state: state).padding(12))
         state.settings = false
         do {
             var measured: CGFloat = 0

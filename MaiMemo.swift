@@ -128,6 +128,7 @@ struct MaiMemoAPI {
     private var observation: AnyCancellable?
     private var launchCheck = false
     private var cachedToken: String?
+    private var accessRetry: Task<Void, Never>?
     @Published private(set) var needsUnlock = false
     private var retryDelay = 60
     private var nextRun = Date.distantPast
@@ -188,6 +189,7 @@ struct MaiMemoAPI {
             try Task.checkCancellation()
             if !connected { try book.clearSyncState() }
             try storeToken(token)
+            accessRetry?.cancel()
             needsRenewal = false
             defaults.removeObject(forKey: renewalKey)
             retryDelay = 60
@@ -205,6 +207,7 @@ struct MaiMemoAPI {
         return false
     }
     func disconnect() {
+        accessRetry?.cancel()
         setAutomatic(false)
         cachedToken = nil
         do {
@@ -222,26 +225,37 @@ struct MaiMemoAPI {
     func setAutomatic(_ value: Bool) {
         launchCheck = false
         automatic = value && connected
+        if !automatic { accessRetry?.cancel() }
         defaults.set(automatic, forKey: automaticKey)
         task?.cancel()
         task = nil
         busy = false
         rerun = false
-        schedule()
-    }
-    func checkKeychainAccess() {
-        guard connected, !needsRenewal, !needsUnlock, !busy else { return }
-        _ = loadToken(interactive: false)
+        if automatic && needsUnlock { retryKeychainAccess() }
+        else { schedule() }
     }
 
-    func authorizeKeychain() {
-        guard connected, needsUnlock, !needsRenewal, !busy, loadToken(interactive: true) else { return }
+    func checkKeychainAccess() {
+        guard connected, !needsRenewal, !busy, cachedToken == nil else { return }
+        if needsUnlock { retryKeychainAccess() }
+        else { _ = loadToken(interactive: false) }
+    }
+
+    func retryKeychainAccess(interactive: Bool = false) {
+        guard connected, needsUnlock, !needsRenewal, !busy else { return }
+        guard loadToken(interactive: interactive) else { return }
+        accessRetry?.cancel()
         message = ""
         if automatic && !pending.isEmpty { schedule(delay: 0) }
     }
 
+    func authorizeKeychain() {
+        retryKeychainAccess(interactive: true)
+    }
+
     private func loadToken(interactive: Bool) -> Bool {
         if cachedToken != nil { return true }
+        if interactive { accessRetry?.cancel() }
         do {
             let token = try readToken(interactive)
             needsUnlock = false
@@ -252,6 +266,14 @@ struct MaiMemoAPI {
             cachedToken = token
             return true
         } catch {
+            // A relaunch can race the login keychain. Only retry the first silent failure.
+            if !interactive && !needsUnlock && automatic {
+                accessRetry = Task { [weak self] in
+                    do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                    self?.accessRetry = nil
+                    self?.retryKeychainAccess()
+                }
+            }
             needsUnlock = true
             message = "无法读取钥匙串，墨墨同步已暂停。"
             return false

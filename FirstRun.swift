@@ -233,7 +233,7 @@ private struct SetupFlow: View {
 
     @ViewBuilder private var memo: some View {
         if sync.needsUnlock {
-            heading("lock", "墨墨同步已暂停", "LineLens 需要从钥匙串读取已保存的墨墨令牌。请在系统提示中选择「允许」，继续同步待处理的收藏。")
+            heading("lock", "墨墨同步已暂停", "LineLens 需要读取已保存的墨墨令牌。若 macOS 要求输入密码，请在系统弹窗中输入登录钥匙串密码。")
             Text(sync.automatic ? "授权后会恢复自动同步。" : "自动同步已关闭，本次仅同步待处理的收藏。")
                 .foregroundStyle(.secondary)
         } else {
