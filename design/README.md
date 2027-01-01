@@ -2,6 +2,18 @@
 
 功能、API、异常恢复与渠道差异请先看[跨端验收表](FEATURE_PARITY.md)。
 
+## macOS 0.9.4 · Build 60
+
+[发布源码 203620e](https://github.com/WhatsFish/LineLens/tree/stable-0.9.4) · [相对 0.9.3 的改动](https://github.com/WhatsFish/LineLens/compare/stable-0.9.3...stable-0.9.4) · [Windows #50](https://github.com/WhatsFish/LineLens/issues/50)
+
+本节 7 张 SwiftUI 离屏图优先于旧版同名场景，其他场景沿用下方 0.9.3 基线。权限和令牌使用模拟状态。
+
+| 场景 | 截图与验收 |
+| --- | --- |
+| 视频与偏好 | [未开启](macos/0.9.4/permission-off.png) · [已开启](macos/0.9.4/permission-on.png) · [菜单栏开关](macos/0.9.4/menu-bar.png)。屏幕权限在视频快捷键上方，排障信息默认收起。Windows 按实际取帧能力适配，托盘偏好单独放在下方。 |
+| 墨墨引导 | [标准](macos/0.9.4/03-locked.png) · [小窗](macos/0.9.4/03-locked-compact.png)。显示同步暂停，允许稍后处理。 |
+| 墨墨凭据 | [设置](macos/0.9.4/memo-settings-locked.png) · [单词本弹窗](macos/0.9.4/memo-sheet-locked.png)。Windows 沿用 DPAPI 及对应文案。自动同步首次静默读取失败 3 秒后重试一次，回到前台或重新开启自动同步时复查。恢复后处理待同步词条，手动模式保留用户触发。 |
+
 ## macOS 0.9.3 · Build 59
 
 [发布源码 000c47f](https://github.com/WhatsFish/LineLens/tree/stable-0.9.3) · [从 0.9.0 起的变化](https://github.com/WhatsFish/LineLens/compare/stable-0.9.0...stable-0.9.3) · [本地与精读例句](lesson.json)
