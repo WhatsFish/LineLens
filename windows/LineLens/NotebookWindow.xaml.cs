@@ -86,7 +86,7 @@ public partial class NotebookWindow : Window
         Recover.IsEnabled = !sync.Busy;
         Feedback.Text = selecting || sync.ReadFailed ? "" : sync.Verifying ? "正在验证令牌…" : sync.Busy ? "正在同步墨墨…" :
             sync.Message.Length > 0 ? sync.Message : !canRecover && book.Entries.Count > 0 ?
-            "连接墨墨，将收藏的生词加入学习计划。" : $"已收藏 {book.Terms.Count()} 项";
+            "连接墨墨，将收藏的生词加入学习计划。" : $"已收藏 {book.Entries.Count} 项";
         Items.Items.Refresh();
         if (Items.SelectedItem is NotebookEntry item) ShowMeta(item);
     }

@@ -78,10 +78,12 @@ internal static class NotebookUiCheck
         }
         try
         {
+            Require(window.Count.Text == "0 项" && window.Feedback.Text == "已收藏 0 项", "Empty notebook");
             await book.SaveAsync(dot, still);
             await book.SaveAsync(day);
             await book.SaveAsync(phrase, still);
             await Draw("still-list", 465, 540, true);
+            Require(window.Feedback.Text == "连接墨墨，将收藏的生词加入学习计划。", "Disconnected footer");
             window.Items.SelectedIndex = 0;
             await Draw("still-detail", 420, 540, false);
             Click(window.Back);
@@ -107,24 +109,41 @@ internal static class NotebookUiCheck
                 await book.SaveAsync(entry with { Id = Guid.NewGuid(), Sentence = $"{i}. {entry.Sentence}" }, i % 3 == 0 ? null : still);
             }
             await Draw("still-mixed", 465, 540, true);
+            Require(book.Entries.Count == 123 && window.Count.Text == "123 项" && window.Feedback.Text == "已收藏 123 项",
+                "Wrong bookmark total");
+            Require(book.Terms.Count() == 3, "Sync count must exclude context, patterns and duplicates");
+            await mock.CheckScene(sync, phrase.Term, day.Term);
+            const string summary = "墨墨已确认 2/3";
             window.Items.ScrollIntoView(window.Items.Items[^1]);
             await root.Dispatcher.InvokeAsync(root.UpdateLayout, DispatcherPriority.ApplicationIdle);
             Require(window.Items.ItemContainerGenerator.ContainerFromIndex(122) != null &&
                 window.Memo.TranslatePoint(new Point(0, window.Memo.ActualHeight), root).Y <= root.ActualHeight &&
-                window.Feedback.Text == "已收藏 3 项", "Scroll or sync statistics");
+                window.Feedback.Text == summary, "Scroll or sync statistics");
             window.Kind.SelectedItem = "短语";
             window.Query.Text = "收工";
+            Require(window.Count.Text == "123 项" && window.Feedback.Text == summary, "Filter changed global totals");
             Click(window.Select);
             window.Items.SelectAll();
             Require(window.Count.Text == "123 项" && window.Items.SelectedItems.Count == 25 && window.Delete.IsEnabled,
                 "Total count, filtered selection or batch action");
-            Console.WriteLine("PASS notebook scenes: 96/144 DPI, 112x63 DIP, 123 entries / 3 terms, last row, 25 filtered selections");
+            Click(window.Select);
+            await book.SaveAsync(day with { Expression = "finish work" });
+            Require(window.Feedback.Text == "墨墨已确认 2/4", "Edited expression");
+            await book.RemoveAsync(new HashSet<Guid> { day.Id });
+            Require(window.Count.Text == "122 项" && window.Feedback.Text == summary, "Removed expression");
+            Console.WriteLine($"PASS 96/144 DPI, 112x63 DIP, 123 项 / 已收藏 123 项 / {summary}; last row, 25 filtered selections, edit/delete");
         }
         finally
         {
             source.RootVisual = null;
             window.Close();
-            folder.Delete(true);
+            // Recycled rows may still have a thumbnail read open when the source detaches.
+            for (int attempt = 0; ; attempt++)
+            {
+                try { folder.Delete(true); break; }
+                catch (IOException ex) when (ex.HResult == unchecked((int)0x80070020) && attempt < 20)
+                { await Task.Delay(50); }
+            }
         }
     }
 

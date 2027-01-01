@@ -29,6 +29,16 @@ internal sealed class MaiMemoCheck : HttpMessageHandler
         await sync.SetAutomaticAsync(false);
     }
 
+    internal async Task CheckScene(MaiMemoSync sync, string phrase, string day)
+    {
+        expectedQueries.Enqueue(["dot", phrase, day]);
+        var voc = new[] { new { id = "1", spelling = "dot" }, new { id = "2", spelling = day }, new { id = "3", spelling = phrase } };
+        replies.Enqueue((Query, 200, JsonSerializer.Serialize(new { voc })));
+        replies.Enqueue((Records, 200, """{"records":[{"voc_id":"1"},{"voc_id":"2"}]}"""));
+        await sync.SyncAsync(true);
+        Require(replies.Count == 0 && !calls.Contains(Add), "Unexpected scene sync");
+    }
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         var (path, status, text) = replies.Dequeue();
