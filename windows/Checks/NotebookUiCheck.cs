@@ -86,15 +86,25 @@ internal static class NotebookUiCheck
             await Shot(window, "Notebook");
             Require(LearningUiCheck.Descendants(window.Preview).OfType<Pronunciation>().Single().Children.Count == 1,
                 "Missing phrase pronunciation in notebook");
+            Click(window.Back);
+            Require(window.Items.IsVisible && !window.Detail.IsVisible, "Did not return to notebook list");
+            Click(window.Select);
+            window.Items.SelectAll();
+            Require(window.Items.SelectedItems.Count == 2 && window.Delete.IsEnabled && !window.Detail.IsVisible,
+                "Bulk selection opened detail or lost a row");
+            Click(window.Select);
+            Require(window.Items.SelectedItems.Count == 0 && !window.Bulk.IsVisible, "Selection leaked into normal browsing");
             var connection = new MaiMemoWindow(main.Memo) { Owner = window };
             connection.Show();
-            Require(!main.Memo.Connected && connection.Automatic.IsChecked == false &&
-                connection.Login.IsVisible && !connection.Commands.IsVisible, "Implicit sync connection");
+            Require(!main.Memo.Connected && connection.Panel.Automatic.IsChecked == true &&
+                connection.Panel.Login.IsVisible && !connection.Panel.Commands.IsVisible && !connection.Panel.Connect.IsEnabled,
+                "Unexpected new connection state");
             await Shot(connection, "Connection");
             connection.Close();
             window.Query.Text = "法规";
             window.Kind.SelectedItem = "短语";
             Require(window.Items.Items.Count == 1, "Filter mismatch");
+            window.Items.SelectedIndex = 0;
             Click(window.Edit);
             window.Note.Text = "也可以用来表示仔细调查。";
             Click(window.Edit);

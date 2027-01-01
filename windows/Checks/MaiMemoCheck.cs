@@ -10,6 +10,7 @@ internal sealed class MaiMemoCheck : HttpMessageHandler
 {
     private readonly Queue<(string Path, int Status, string Text)> replies = new();
     private readonly List<string> calls = [];
+    private readonly TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private const string Records = "study/query_study_records";
     private const string Query = "vocabulary/query";
     private const string Add = "study/add_words";
@@ -18,7 +19,7 @@ internal sealed class MaiMemoCheck : HttpMessageHandler
         {"voc":[{"id":"1","spelling":"audit"},{"id":"2","spelling":"coffee"},{"id":"3","spelling":"trial"},
                 {"id":"3","spelling":"trial"},{"id":"4","spelling":"other"}]}
         """;
-    private readonly string token = Guid.NewGuid().ToString("N");
+    private string token { get; init; } = Guid.NewGuid().ToString("N");
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
@@ -28,6 +29,12 @@ internal sealed class MaiMemoCheck : HttpMessageHandler
             "Unexpected API request");
         var json = await request.Content!.ReadAsStringAsync(ct);
         calls.Add(path);
+        if (status == -1)
+        {
+            started.SetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+        }
+        if (status == 0) throw new HttpRequestException();
         using var doc = JsonDocument.Parse(json);
         var body = doc.RootElement;
         Require(!json.Contains("Private") && !json.Contains("pattern") && !json.Contains("note"), "Private fields sent");
@@ -72,6 +79,7 @@ internal sealed class MaiMemoCheck : HttpMessageHandler
             await sync.ConnectAsync(api.token, true);
             await sync.Completion.WaitAsync(TimeSpan.FromSeconds(6));
             Require(sync.Connected && sync.Automatic && book.Imported.SetEquals(["audit", "coffee"]) &&
+                sync.PendingCount == 1 &&
                 sync.Status(book.Entries.Single(e => e.Term == "unknown term")).Contains("未匹配") &&
                 sync.Status(book.Entries.Single(e => e.Kind == "句式")) == "" && api.replies.Count == 0, "Partial reconciliation");
             var tokenPath = Path.Combine(temp.FullName, "maimemo.dat");
@@ -81,6 +89,11 @@ internal sealed class MaiMemoCheck : HttpMessageHandler
             var secondApi = new MaiMemoCheck();
             using var resumed = new MaiMemoSync(book, temp.FullName, secondApi);
             Require(resumed.Connected && !resumed.Automatic && secondApi.calls.Count == 0, "Restored token triggered sync");
+            api.replies.Enqueue((Query, 200, Vocabulary));
+            api.replies.Enqueue((Records, 200, """{"records":[{"voc_id":"3"}]}"""));
+            await sync.SyncAsync(false);
+            Require(book.Imported.SetEquals(["audit", "coffee", "trial"]) && api.calls.Count(p => p == Add) == 1 &&
+                sync.PendingCount == 0, "Partial retry re-added a remotely confirmed word");
             api.replies.Enqueue((Query, 200, Vocabulary));
             api.replies.Enqueue((Records, 200, """{"records":[{"voc_id":"1"}]}"""));
             await sync.SyncAsync(true);
@@ -104,7 +117,96 @@ internal sealed class MaiMemoCheck : HttpMessageHandler
             Require(!sync.Connected && !sync.Expired && book.Imported.Count == 0 && api.calls.Count == count &&
                 book.Entries.Count == 5 && !File.Exists(tokenPath), "Disconnect or delete mutated remote");
             Console.WriteLine("PASS mock-only MaiMemo: DPAPI, explicit activation, distinct terms, no private payload, partial confirmation, check-only, expiry and reconnect");
+            await CheckAccessAsync(temp.FullName);
         }
         finally { temp.Delete(true); }
+    }
+
+    private static async Task CheckAccessAsync(string folder)
+    {
+        var book = new Notebook(null);
+        var api = new MaiMemoCheck();
+        using (var setup = new MaiMemoSync(book, folder, api))
+        {
+            api.replies.Enqueue((Records, 200, Verify));
+            await setup.ConnectAsync(api.token, true);
+        }
+        foreach (string term in new[] { "audit", "Audit" })
+            await book.SaveAsync(NotebookEntry.Create(new("词汇", term, "Private"), $"Private {term}."));
+        string file = Path.Combine(folder, "maimemo.dat");
+        FileStream Lock() => File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        MaiMemoCheck Mock() => new() { token = api.token };
+        using (var locked = Lock())
+        {
+            var mock = Mock();
+            using var sync = new MaiMemoSync(book, folder, mock);
+            Require(sync.ReadFailed && sync.PreferAutomatic && sync.PendingCount == 1, "Lost preference or distinct count");
+            mock.replies.Enqueue((Query, 200, Vocabulary));
+            mock.replies.Enqueue((Records, 200, """{"records":[{"voc_id":"1"}]}"""));
+            var start = System.Diagnostics.Stopwatch.StartNew();
+            sync.StartRecovery();
+            locked.Dispose();
+            await sync.Completion.WaitAsync(TimeSpan.FromSeconds(6));
+            Require(start.ElapsedMilliseconds >= 2900 && sync.Automatic && sync.PendingCount == 0 &&
+                mock.calls.SequenceEqual([Query, Records]), "Retry was early or re-added a known word");
+            Console.WriteLine($"PASS DPAPI one-shot {start.ElapsedMilliseconds} ms: 2 reads, 0 adds, 1 → 0 pending");
+        }
+        using (var locked = Lock())
+        {
+            var mock = Mock();
+            using var sync = new MaiMemoSync(book, folder, mock);
+            sync.StartRecovery();
+            await sync.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+            locked.Dispose();
+            await Task.Delay(3200);
+            Require(sync.ReadFailed && sync.PreferAutomatic && mock.calls.Count == 0, "Retried a persistent lock twice");
+            await sync.OnActivatedAsync();
+            Require(sync.Automatic && sync.PendingCount == 0 && mock.calls.Count == 0, "Empty queue could not recover");
+        }
+        await book.ReconcileAsync(book.Imported, []);
+        {
+            var mock = Mock();
+            using var sync = new MaiMemoSync(book, folder, mock);
+            mock.replies.Enqueue((Query, -1, ""));
+            var pending = sync.SyncAsync(false);
+            await mock.started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await sync.SetAutomaticAsync(false);
+            await pending.WaitAsync(TimeSpan.FromSeconds(3));
+            Require(sync.Connected && !sync.PreferAutomatic && !sync.Busy && sync.PendingCount == 1 &&
+                mock.calls.SequenceEqual([Query]), "Cancelling in flight lost the queue or submitted words");
+            await sync.SetAutomaticAsync(true);
+        }
+        using (var locked = Lock())
+        {
+            var mock = Mock();
+            using var sync = new MaiMemoSync(book, folder, mock);
+            sync.StartRecovery();
+            await sync.SetAutomaticAsync(false);
+            await sync.Completion;
+            locked.Dispose();
+            await sync.OnActivatedAsync();
+            Require(sync.ReadFailed && !sync.PreferAutomatic, "Cancelled retry ran on activation");
+            await sync.CheckAccessAsync(interactive: true);
+            Require(sync.Connected && !sync.Automatic && sync.PendingCount == 1 && mock.calls.Count == 0,
+                "Manual recovery wrote pending terms");
+            mock.replies.Enqueue((Query, 0, ""));
+            await sync.SyncAsync(false);
+            Require(sync.Connected && !sync.ReadFailed && sync.Message.Contains("中断") && sync.PendingCount == 1,
+                "Network failure invalidated credentials");
+        }
+        using (var locked = Lock())
+        {
+            var mock = Mock();
+            using var sync = new MaiMemoSync(book, folder, mock);
+            Require(sync.ReadFailed && sync.PreferenceKnown && !sync.PreferAutomatic, "Manual preference lost at restart");
+            locked.Dispose();
+            mock.replies.Enqueue((Query, 200, Vocabulary));
+            mock.replies.Enqueue((Records, 200, """{"records":[{"voc_id":"1"}]}"""));
+            await sync.SetAutomaticAsync(true);
+            Require(sync.Automatic && sync.PendingCount == 0 && mock.calls.SequenceEqual([Query, Records]), "Toggle did not recover");
+            await sync.DisconnectAsync();
+            Require(!File.Exists(file + ".auto") && book.Entries.Count == 2, "Disconnect left preferences or removed entries");
+        }
+        Console.WriteLine("PASS persistent lock, empty activation, cancellation, manual restart, network interruption and toggle recovery");
     }
 }

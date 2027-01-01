@@ -11,16 +11,27 @@ public partial class NotebookWindow : Window
     private readonly Notebook book;
     private readonly MaiMemoSync sync;
     private NotebookEntry? editing;
+    private bool selecting;
+    internal bool Dark { get; private set; }
+
+    internal void ApplyTheme(bool dark)
+    {
+        Dark = dark;
+        MaiMemoSettings.ApplyTheme(Resources, dark);
+        foreach (var dialog in OwnedWindows.OfType<MaiMemoWindow>()) dialog.ApplyTheme(dark);
+        if (Items.SelectedItem != null) ShowDetail();
+    }
 
     internal NotebookWindow(Notebook book, MaiMemoSync sync)
     {
         InitializeComponent();
+        ApplyTheme(false);
         this.book = book;
         this.sync = sync;
         Kind.ItemsSource = new[] { "全部", "词汇", "短语", "搭配", "句式", "语境" };
         Kind.SelectedIndex = 0;
-        Kind.SelectionChanged += (_, _) => RefreshItems();
-        Query.TextChanged += (_, _) => RefreshItems();
+        Kind.SelectionChanged += (_, _) => { Items.UnselectAll(); RefreshItems(); };
+        Query.TextChanged += (_, _) => { Items.UnselectAll(); RefreshItems(); };
         Items.SelectionChanged += (_, _) => ShowDetail();
         book.Changed += RefreshItems;
         sync.Changed += RefreshSync;
@@ -28,8 +39,10 @@ public partial class NotebookWindow : Window
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key != Key.Escape) return;
-            if (editing == null) Close();
-            else FinishEdit();
+            if (editing != null) FinishEdit();
+            else if (selecting) ToggleSelection(this, e);
+            else if (Items.SelectedItem != null) BackToList(this, e);
+            else Close();
             e.Handled = true;
         };
         RefreshItems();
@@ -41,24 +54,37 @@ public partial class NotebookWindow : Window
     private async void RecoverSync(object sender, RoutedEventArgs e)
     {
         if (sync.Busy) return;
-        if (sync.Expired) ShowMemo(sender, e);
-        else await sync.SyncAsync(false);
+        await sync.CheckAccessAsync(interactive: true);
     }
 
-    private void ReturnToStudy(object sender, RoutedEventArgs e)
+    private void BackToList(object sender, RoutedEventArgs e)
     {
-        Hide();
-        Owner?.Activate();
+        Items.UnselectAll();
+        Items.Focus();
+    }
+
+    private void ClearQuery(object sender, RoutedEventArgs e) => Query.Clear();
+
+    private void ToggleSelection(object sender, RoutedEventArgs e)
+    {
+        selecting = !selecting;
+        Items.UnselectAll();
+        Items.SelectionMode = selecting ? SelectionMode.Multiple : SelectionMode.Single;
+        Select.Content = selecting ? "完成" : "选择";
+        Bulk.Visibility = selecting ? Visibility.Visible : Visibility.Collapsed;
+        ShowDetail();
+        RefreshSync();
     }
 
     private void RefreshSync()
     {
         bool canRecover = sync.Connected || sync.ReadFailed || sync.Expired;
-        Memo.Content = canRecover ? "墨墨背单词" : "连接墨墨";
-        Recover.Visibility = canRecover ? Visibility.Visible : Visibility.Collapsed;
-        Recover.Content = sync.Expired ? "更新令牌" : "立即同步";
+        Memo.Content = sync.Expired ? "更新墨墨令牌" : canRecover ? "墨墨背单词" : "连接墨墨";
+        Paused.Visibility = Recover.Visibility = !selecting && sync.ReadFailed ? Visibility.Visible : Visibility.Collapsed;
         Recover.IsEnabled = !sync.Busy;
-        Feedback.Text = sync.Busy ? "正在同步墨墨…" : sync.Message;
+        Feedback.Text = selecting || sync.ReadFailed ? "" : sync.Verifying ? "正在验证令牌…" : sync.Busy ? "正在同步墨墨…" :
+            sync.Message.Length > 0 ? sync.Message : !canRecover && book.Entries.Count > 0 ?
+            "连接墨墨，将收藏的生词加入学习计划。" : $"已收藏 {book.Entries.Count} 项";
         Items.Items.Refresh();
         if (Items.SelectedItem is NotebookEntry item) ShowMeta(item);
     }
@@ -80,14 +106,20 @@ public partial class NotebookWindow : Window
     private void RefreshItems()
     {
         if (editing != null) return;
-        var selected = (Items.SelectedItem as NotebookEntry)?.Id;
+        var selected = Items.SelectedItems.Cast<NotebookEntry>().Select(entry => entry.Id).ToHashSet();
         var results = book.Entries.Where(item => (Kind.SelectedIndex == 0 || Equals(item.Kind, Kind.SelectedItem)) &&
             item.Matches(Query.Text.Trim())).ToArray();
         Hint.Visibility = Query.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Clear.Visibility = Query.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        Select.IsEnabled = selecting || results.Length > 0;
         Count.Text = $"{results.Length} 项";
         Items.ItemsSource = results;
-        Items.SelectedItem = results.FirstOrDefault(e => e.Id == selected) ?? results.FirstOrDefault();
-        Empty.Text = book.Entries.Count == 0 ? "还没有收藏。精读、查词或查看学习小结时，点 ☆ 保存。" : "没有匹配的收藏。";
+        foreach (var item in results.Where(e => selected.Contains(e.Id)))
+        {
+            if (selecting) Items.SelectedItems.Add(item);
+            else Items.SelectedItem = item;
+        }
+        Empty.Text = book.Entries.Count == 0 ? "还没有收藏\n点台词中的单词，再点释义旁的 ☆，就能把它和原句一起保存在这里。" : "没有匹配的收藏\n换个关键词或类型试试。";
         Empty.Visibility = results.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         ShowDetail();
     }
@@ -96,9 +128,11 @@ public partial class NotebookWindow : Window
     {
         if (editing != null) return;
         Delete.IsEnabled = Items.SelectedItems.Count > 0;
-        Delete.Content = Items.SelectedItems.Count > 1 ? $"删除所选 ({Items.SelectedItems.Count})" : "删除所选";
-        Detail.Visibility = Items.SelectedItem == null ? Visibility.Collapsed : Visibility.Visible;
-        if (Items.SelectedItem is not NotebookEntry item) return;
+        Delete.Content = $"删除 {Items.SelectedItems.Count}";
+        ListPage.Visibility = selecting || Items.SelectedItem == null ? Visibility.Visible : Visibility.Collapsed;
+        Detail.Visibility = ListPage.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        DetailFeedback.Text = "";
+        if (selecting || Items.SelectedItem is not NotebookEntry item) return;
         ShowMeta(item);
         Preview.Children.Clear();
         void Add(string text, double size = 15, bool bold = false)
@@ -144,7 +178,7 @@ public partial class NotebookWindow : Window
                 Sentence = Sentence.Text.Trim(), Translation = Translation.Text.Trim(), Note = Note.Text,
                 WordIndex = editing.Sentence == Sentence.Text.Trim() ? editing.WordIndex : null };
             if (!book.Entries.Any(item => item.Id == updated.Id)) { Feedback.Text = "这条收藏已被删除。"; FinishEdit(); return; }
-            await Perform(async () => { await book.SaveAsync(updated); FinishEdit(); Feedback.Text = "已保存。"; });
+            await Perform(async () => { await book.SaveAsync(updated); FinishEdit(); DetailFeedback.Text = "已保存。"; });
             return;
         }
         if (Items.SelectedItem is not NotebookEntry item) return;
@@ -157,7 +191,7 @@ public partial class NotebookWindow : Window
         Edit.Content = "保存";
         Cancel.Visibility = Editor.Visibility = Visibility.Visible;
         Preview.Visibility = Visibility.Collapsed;
-        Items.IsEnabled = Query.IsEnabled = Kind.IsEnabled = Delete.IsEnabled = Files.IsEnabled = false;
+        Back.IsEnabled = false;
         Scroll.ScrollToTop();
     }
 
@@ -168,7 +202,7 @@ public partial class NotebookWindow : Window
         Edit.Content = "编辑";
         Cancel.Visibility = Editor.Visibility = Visibility.Collapsed;
         Preview.Visibility = Visibility.Visible;
-        Items.IsEnabled = Query.IsEnabled = Kind.IsEnabled = Files.IsEnabled = true;
+        Back.IsEnabled = true;
         RefreshItems();
     }
 
@@ -182,7 +216,7 @@ public partial class NotebookWindow : Window
         var ids = Items.SelectedItems.Cast<NotebookEntry>().Select(item => item.Id).ToHashSet();
         if (ids.Count > 0 && MessageBox.Show(this, $"删除所选的 {ids.Count} 条收藏及笔记？", "单词本",
             MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
-            await Perform(() => book.RemoveAsync(ids));
+            await Perform(async () => { await book.RemoveAsync(ids); ToggleSelection(sender, e); });
     }
 
     private void ShowFiles(object sender, RoutedEventArgs e)
@@ -195,7 +229,7 @@ public partial class NotebookWindow : Window
     {
         string format = (string)((MenuItem)sender).Tag;
         var entries = format == "json" ? book.Entries.ToArray() :
-            (Items.SelectedItems.Count > 1 ? Items.SelectedItems : Items.Items).Cast<NotebookEntry>().ToArray();
+            (selecting ? Items.SelectedItems : Items.Items).Cast<NotebookEntry>().ToArray();
         if (entries.Length == 0) { Feedback.Text = "没有可导出的收藏。"; return; }
         var dialog = new SaveFileDialog { FileName = $"LineLens-Notebook.{format}", Filter = $"{format}|*.{format}" };
         if (dialog.ShowDialog(this) != true) return;
@@ -233,7 +267,7 @@ public partial class NotebookWindow : Window
         IsEnabled = false;
         try { await operation(); }
         catch (Exception ex) when (ex is StudyException or IOException or UnauthorizedAccessException)
-        { Feedback.Text = ex is StudyException ? ex.Message : "文件读写失败，请检查路径和权限。"; }
+        { (editing == null ? Feedback : DetailFeedback).Text = ex is StudyException ? ex.Message : "文件读写失败，请检查路径和权限。"; }
         finally { IsEnabled = true; }
     }
 }

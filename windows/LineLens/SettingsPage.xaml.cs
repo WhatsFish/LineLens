@@ -230,10 +230,6 @@ public partial class SettingsPage : UserControl, IDisposable
         }
     }
 
-    private void ShowMemo(object sender, RoutedEventArgs e)
-    {
-        if (Window.GetWindow(this) is MainWindow main) new MaiMemoWindow(main.Memo) { Owner = main }.ShowDialog();
-    }
 
     private string? SelectedId => (Service.SelectedItem as ComboBoxItem)?.Tag as string;
     private Provider SelectedProvider => SelectedId == null ? (Provider)Service.SelectedIndex : Provider.Catalog;
