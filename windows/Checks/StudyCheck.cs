@@ -262,7 +262,7 @@ internal static class StudyCheck
             var panel = Program.Target(main);
             await Task.Delay(400);
             await HotkeyAsync(target!, alternate);
-            await Until(() => main.Status.Text.Contains("请先连接模型") && main.Result.Text.Length > 0, "unconfigured OCR");
+            await Until(() => main.Reading?.Explanation.OfflineHint.IsVisible == true && main.Result.Text.Length > 0, "unconfigured OCR");
             Require(mock.Lines.IsEmpty && main.Result.Text == "We decided to call it a day.", "Unconfigured study");
             Click(main.Reading!.Full);
             await Configure(main, mock);

@@ -9,8 +9,12 @@ internal sealed record StudyRequest(string Word = "", StudyTopic? Topic = null, 
 
 // A session belongs to one source, one context snapshot and one service.
 // Both windows use it; only completed answers can become copyable or reusable.
-internal sealed class StudySession(string source, string previous, ModelSettings service)
+internal sealed class StudySession(string source, string previous, ModelSettings? service)
 {
+    public bool Local => service == null;
+    public bool Example { get; private init; }
+    private StudyCard? phrase;
+    public StudyCard? DisplayParent => Local ? phrase : Parent;
     private readonly Dictionary<(string Kind, string Expression, int? Index), StudyCard> details = [];
     private StudyCard? sentence;
     private bool sentenceComplete;
@@ -23,6 +27,25 @@ internal sealed class StudySession(string source, string previous, ModelSettings
     public StudyCard? Parent => beforeLookup?.Card;
     public bool ParentPending => beforeLookup?.Retry == true;
     public WordLookup.Target? Selection => Request.WordIndex is int index ? new(Request.Word, index) : null;
+
+    public static StudySession LocalSentence(string line, bool example = false)
+    {
+        var card = new StudyCard(example ? StudyLesson.Translation : "", [], null, []);
+        return new(line, "", null) { Card = card, sentence = card, Example = example };
+    }
+
+    public bool LookupLocal(WordLookup.Target target)
+    {
+        if (!Local || sentence == null || !WordLookup.Tokens(source).Contains(target))
+            throw new StudyException("原句已变化，请重新选择单词。");
+        using var dictionary = new OfflineDictionary();
+        var word = dictionary.Lookup(source, target, sentence.Translation);
+        phrase = dictionary.Phrase(source, target, sentence.Translation);
+        RememberParent();
+        Request = new(target.Word, WordIndex: target.Index);
+        Card = word ?? sentence;
+        return word != null;
+    }
 
     public static StudySession FromValidation(ModelSettings settings, StudyCard card)
     {
@@ -50,6 +73,7 @@ internal sealed class StudySession(string source, string previous, ModelSettings
     {
         if (beforeLookup is not { } saved) return;
         (Request, Card, Retry) = saved;
+        phrase = null;
         beforeLookup = null;
     }
 
@@ -86,6 +110,7 @@ internal sealed class StudySession(string source, string previous, ModelSettings
     public async Task<bool> LoadAsync(StudyRequest request, CancellationToken token, Action<StudyCard?> changed,
         Action<string>? observeReply = null, Action<ModelProgress>? progress = null)
     {
+        if (service == null) throw new InvalidOperationException("本地查词不使用模型。");
         token.ThrowIfCancellationRequested();
         if (request.Word.Length != 0)
         {

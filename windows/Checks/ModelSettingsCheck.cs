@@ -453,12 +453,12 @@ internal static class ModelSettingsCheck
                 Click(main.Settings);
                 var page = main.Preferences!;
                 await Until(() => page.EmptyList.Text.StartsWith("未检测") && mock.CatalogRequests == 3, "gated services");
-                Require(main.SettingsBackLabel.Text == "返回精读" && page.Rows.Items.Count == 0 && !store.Exists,
+                Require(main.SettingsBackLabel.Text == "返回查词" && page.Rows.Items.Count == 0 && !store.Exists,
                     "Wrong return destination or gated services auto-added");
                 routes.Online = true;
                 await Until(() => page.Rows.Items.Count == 3, "late local startup without manual refresh");
                 Require(routes.Ports.Count == 6 && routes.Ports.Distinct().Count() == 3 && !store.Exists &&
-                    main.ModelName.Text == "连接模型" && mock.Validations == 0, "Discovery activated or authorized a service");
+                    main.ModelName.Text == "本地查词" && mock.Validations == 0, "Discovery activated or authorized a service");
                 main.ApplyTheme(false);
                 await main.Dispatcher.InvokeAsync(main.UpdateLayout, DispatcherPriority.ApplicationIdle);
                 if (directory != null) UiCapture.Save(UiCapture.Render((FrameworkElement)main.Content, main.Background),

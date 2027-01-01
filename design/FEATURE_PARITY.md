@@ -2,7 +2,7 @@
 
 [Mac 0.9.4 Build 60 截图](README.md) · [0.9.0 以来的变化](https://github.com/WhatsFish/LineLens/compare/stable-0.9.0...stable-0.9.4)
 
-Windows 0.9.0 后待复核：分步设置、跳过和重启恢复；本地查词、点词浮窗与离线示例隔离；单词本、设置、引导三处墨墨恢复。按 [#50](https://github.com/WhatsFish/LineLens/issues/50) 复核权限状态和次要偏好的层级。模拟凭据不可读时显示暂停，静默恢复后继续待同步队列，授权重试不依赖待同步数量，关闭自动同步后仅手动补交。下表保留 0.9.0 验收记录。
+Windows 0.9.0 后待复核：分步设置、跳过和重启恢复；单词本、设置、引导三处墨墨恢复。按 [#50](https://github.com/WhatsFish/LineLens/issues/50) 复核权限状态和次要偏好的层级。模拟凭据不可读时显示暂停，静默恢复后继续待同步队列，授权重试不依赖待同步数量，关闭自动同步后仅手动补交。下表保留 0.9.0 验收记录。
 
 [0.9.0 联合发布](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.9.0) · [Mac 0.8.6 Build 55 参考图](README.md) · [Windows 实机验收](https://github.com/WhatsFish/LineLens/issues/42#issuecomment-8247566435) · [安装和升级验证](https://github.com/WhatsFish/LineLens/actions/runs/52921754359)
 
@@ -16,6 +16,7 @@ Windows 11 Pro 26200 x64，Ryzen 7 7800X3D，私有桌面 WPF 客户区 520×680
 
 | 能力 | 两端共同验收 | 当前差异或证据入口 |
 |---|---|---|
+| 本地查词与离线演示 | 无模型点「试一句」→ [turn down](lesson.json)，点 turn，分别收藏词和短语。预览 AI 语境释义，切换 turn down、perks、I was about to、won me over，临时星标不写入单词本。跟看历史点词、返回整句，长句可滚动，AI 提取禁用 | Mac 0.9.4 Build 60 沿用 [0.9.3 local、offline](README.md)。Windows #50 源码未发布：`--tour-ui` 隔离桌面浅深色、窄窗、模拟 150%，检查词形、未收录、真实收藏重启后模拟墨墨核对与补交。`--notebook-ui` 美音内存合成，英音未安装。独立 ZIP 和商店 MSIX 核对 94,527 条 ECDICT 与许可。普通台词无系统整句翻译或下载入口；实机混合 DPI、扬声器、商店安装待测 |
 | 首次启动与离线体验 | 无密钥时体验 [固定例句](scene.json)，点 call、返回短语、试听和分别收藏。退出示例后单词本干净。跳过模型连接后不发送字幕 | Mac 0.8.6 对照 welcome、offline、offline-word、services、connect 和 connect-local。Windows [新版引导](https://github.com/WhatsFish/LineLens/pull/46#issuecomment-8244613276) 只突出体验和连接；「暂不连接，直接跟看字幕」说明不调用 AI，重启有效。已有模型重入时隐藏跳过链接，配置文件不变。[示例](https://github.com/WhatsFish/LineLens/pull/46#issuecomment-8233711096) · `--tour-ui` 隔离桌面验证深浅窄窗、所有词位、减少动画、零模型请求、真实收藏及待同步词形零增量。`--models-ui` 首验复用，`--controls-ui` 检查授权，`--notebook-ui` 英语美音内存合成。独立版已随 0.9.0 发布，商店待验，混合 DPI 与扬声器待测 |
 | 已保存的模型连接 | Kimi 和 Magpie 分行显示当前模型。点行切换，编辑另开，添加不同地址的自定义接口后仍可切回。切换时停止旧服务的提取 | Mac 0.8.6 对照 connections-dark、connections-narrow、connection-editor。Windows 按用户反馈仅保留选中勾，不再显示目录绿点和图例；匿名本机服务自动入列。`--models-ui` 验证四项同存、独立授权、首验复用，详见[本批证据](#windows-多连接复测)。独立版已随 0.9.0 发布，商店待验 |
 | 多模型 API | 配置后完成精读、查词、跟看；取消和恢复行为可验证 | [Windows PR #33](https://github.com/WhatsFish/LineLens/pull/33) 随 [0.8.0](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.8.0) 发布；[分项检查](#多模型-api)九类服务模拟通过，真实服务待测。DeepSeek 首译优化已在两端源码对齐 |

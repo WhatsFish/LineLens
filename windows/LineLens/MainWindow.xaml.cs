@@ -32,7 +32,9 @@ public partial class MainWindow : Window
     internal SettingsPage? Preferences => SettingsHost.Content as SettingsPage;
     internal System.Net.Http.HttpClient? SettingsTransport { get; init; }
     internal FirstRun? Tour => TourHost.Content as FirstRun;
-    private bool Configuring => Preferences != null || Tour != null;
+    internal OfflineLesson? Preview => LessonHost.Content as OfflineLesson;
+    private bool Configuring => Preferences != null || Tour != null || Preview != null;
+    private bool LocalMode => PermissionCandidate() == null;
     private UIElement? settingsOrigin;
     internal Func<bool, Task<string?>> VideoCheck { get; init; } = CaptionOcr.VideoIssueAsync;
     private double readingOffset;
@@ -187,6 +189,7 @@ public partial class MainWindow : Window
         Closed += (_, _) => theme.ColorValuesChanged -= ColorsChanged;
         SourceLine.Lookup += LookupWord;
         BindCard(Answer);
+        Book.Changed += UpdateExample;
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         SizeChanged += (_, e) => Result.MaxLines = e.NewSize.Height < 680 ? 3 : 5;
         ResetWindowMenu();
@@ -209,7 +212,6 @@ public partial class MainWindow : Window
         }
         catch (StudyException ex) { ShowError(ex.Message); }
         UpdateModel();
-        UpdateFollowControls();
         Follow.MaskChanged += () =>
         {
             MaskToggle.Content = Follow.MaskTarget == null ? "遮中文 · 选择窗口" : "停止遮挡";
@@ -251,6 +253,7 @@ public partial class MainWindow : Window
         notebookWindow?.ApplyTheme(dark);
         Answer.DarkTheme = dark;
         Tour?.ApplyTheme(dark);
+        if (Preview != null) Preview.Card.DarkTheme = dark;
         Preferences?.ApplyTheme(dark);
         ApplyCaption();
     }
@@ -330,7 +333,11 @@ public partial class MainWindow : Window
         nearby = found;
         FollowPanel?.RefreshLearning();
         if (settings == null)
+        {
             ModelButton.ToolTip = nearby.Length > 0 ? $"已检测到 {nearby.Length} 个本机服务" : "打开模型设置";
+            UpdateActions();
+            UpdateFollowControls();
+        }
     }
 
     private async Task DiscoverAsync(string address)
@@ -351,7 +358,7 @@ public partial class MainWindow : Window
         catch (StudyException ex)
         {
             if (current.IsCancellationRequested) return;
-            ModelName.Text = "连接模型";
+            ModelName.Text = "本地查词";
             ConnectionError.Text = $"Magpie 未连接。{ex.Message}";
             ConnectionError.Visibility = Visibility.Visible;
         }
@@ -376,6 +383,8 @@ public partial class MainWindow : Window
         ShortcutError.Visibility = error == 0 ? Visibility.Collapsed : Visibility.Visible;
         Placeholder.Text = error == 0 ? $"粘贴英文台词，或在视频窗口按 {ShortcutLabel.Text}"
             : "粘贴英文台词，或点「本地取句」识别字幕";
+        UpdateFollowControls();
+        UpdateExample();
     }
 
     protected override void OnClosing(CancelEventArgs e)
@@ -392,6 +401,7 @@ public partial class MainWindow : Window
             LeaveSettings(false);
         }
         standbyHidden = true;
+        if (Preview != null) CloseLesson();
         Standby?.Hide();
         CloseReading();
         notebookWindow?.Close();
@@ -450,6 +460,11 @@ public partial class MainWindow : Window
 
     internal bool HandleShortcut(Key key, ModifierKeys modifiers)
     {
+        if (Preview != null && key == Key.Escape)
+        {
+            CloseLesson();
+            return true;
+        }
         if (Configuring) return false;
         if (key == Key.Escape)
         {
@@ -527,7 +542,7 @@ public partial class MainWindow : Window
             Notice("未发送文字。");
         }
         settingsOrigin = sender as UIElement;
-        SettingsBackLabel.Text = "返回精读";
+        SettingsBackLabel.Text = LocalMode ? "返回查词" : "返回精读";
         readingOffset = Page.VerticalOffset;
         discovery?.Cancel();
         var page = new SettingsPage(store, settings, models, Timings, SettingsTransport, nearby);
@@ -569,7 +584,7 @@ public partial class MainWindow : Window
                 DisplayCard();
                 Notice("已启用模型。", showOnHome: false);
             }
-            else Notice(settings == null ? "未选择模型，仅本地识别。" : !settings.AllowText ? "已保存，仅本地识别。"
+            else Notice(settings == null ? "" : !settings.AllowText ? "已保存，仅本地识别。"
                 : Follow.Live ? "已保存。在跟看浮窗打开「AI 提取」即可从当前句开始。" : "已启用模型。");
         }
         UpdateLayout();
@@ -597,9 +612,10 @@ public partial class MainWindow : Window
         ConnectionError.Visibility = Visibility.Collapsed;
         string? provider = settings == null ? null : ModelPreset.Resolve(settings.Provider, settings.PresetId)?.Name
             ?? (settings.Provider == Provider.Custom ? "兼容服务" : settings.Provider.ToString());
-        ModelName.Text = settings == null ? "连接模型" : settings.AllowText ? settings.Model : $"仅本地 · {settings.Model}";
+        if (settings != null) ModelName.Text = settings.AllowText ? settings.Model : $"仅本地 · {settings.Model}";
         ModelButton.ToolTip = settings == null ? "打开模型设置" : $"{provider} · {settings.Model}";
         FollowPanel?.RefreshLearning();
+        UpdateFollowControls();
         if (operation != null) return;
         ClearAnswer();
     }
@@ -656,9 +672,65 @@ public partial class MainWindow : Window
 
     private void FillExample(object sender, RoutedEventArgs e)
     {
+        if (LocalMode)
+        {
+            Result.Text = StudyLesson.Line;
+            studySession = StudySession.LocalSentence(StudyLesson.Line, example: true);
+            DisplayCard();
+            SourceLine.Focus();
+            return;
+        }
         Result.Text = "I am asking you to take a few ounces of lukewarm coffee";
         Result.Focus();
         Result.CaretIndex = Result.Text.Length;
+    }
+
+    private void ReplaceExample(object sender, RoutedEventArgs e)
+    {
+        Result.Clear();
+        Result.Focus();
+    }
+
+    private async void PreviewLesson(object sender, RoutedEventArgs e)
+    {
+        if (Configuring || operation != null) return;
+        var lesson = new OfflineLesson();
+        lesson.Card.DarkTheme = Answer.DarkTheme;
+        lesson.Exit += CloseLesson;
+        lesson.Connect += () => { CloseLesson(); Configure(ModelButton, new()); };
+        LessonHost.Content = lesson;
+        Home.Visibility = Visibility.Collapsed;
+        LessonHost.Visibility = Visibility.Visible;
+        await lesson.PlayAsync(!SystemParameters.ClientAreaAnimation, studySession?.Example == true ? studySession.Selection : null);
+    }
+
+    private void CloseLesson()
+    {
+        Preview?.Stop();
+        LessonHost.Content = null;
+        LessonHost.Visibility = Visibility.Collapsed;
+        Home.Visibility = Visibility.Visible;
+        (studySession?.Example == true ? PreviewExample : PreviewGuide).Focus();
+    }
+
+    private void UpdateExample()
+    {
+        bool example = studySession?.Example == true;
+        bool word = studySession?.Selection != null;
+        ReplaceLine.Visibility = PreviewExample.Visibility = example ? Visibility.Visible : Visibility.Collapsed;
+        ExampleShortcut.Visibility = example && !word && StudyKey.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        if (!example)
+        {
+            ExampleInfo.Visibility = Visibility.Collapsed;
+            return;
+        }
+        bool saved = Book.Entries.Any(entry => entry.Sentence == StudyLesson.Line);
+        ExampleInfo.Visibility = saved || !word ? Visibility.Visible : Visibility.Collapsed;
+        ExampleSaved.Visibility = saved ? Visibility.Visible : Visibility.Collapsed;
+        ExampleTip.Visibility = !saved && !word ? Visibility.Visible : Visibility.Collapsed;
+        ExampleTip.Text = $"点一下 {StudyLesson.Word}，看看它和整段短语的意思。";
+        PreviewExample.Content = word ? "✧  看 AI 语境释义" : "✧  看 AI 如何讲解这句";
+        ExampleShortcut.Text = $"看视频时，暂停后按 {ShortcutLabel.Text} 即可查当前台词。";
     }
 
     private void ShowSample(object sender, RoutedEventArgs e)
@@ -727,10 +799,16 @@ public partial class MainWindow : Window
         bool canRestore = studySession?.CanRestore == true;
         bool hasSentence = studySession?.HasSentence == true;
         Study.IsEnabled = idle && hasLine && !hasSentence;
-        Study.Content = studySession is { Retry: true, Request.IsSentence: true } ? "重试精读" : "精读整句";
+        bool local = LocalMode;
+        if (settings == null) ModelName.Text = local ? "本地查词" : "连接模型";
+        ReadLabel.Text = local ? "暂停查词" : "暂停后精读英文字幕";
+        PreviewGuide.Visibility = local ? Visibility.Visible : Visibility.Collapsed;
+        SourceButton.Visibility = studySession?.Example == true ? Visibility.Collapsed : Visibility.Visible;
+        UpdateExample();
+        Study.Content = local ? "查看台词" : studySession is { Retry: true, Request.IsSentence: true } ? "重试精读" : "精读整句";
         Study.Visibility = hasSentence || awaitingPermission != null ? Visibility.Collapsed : Visibility.Visible;
         Lookup.IsEnabled = idle && hasLine && WordLookup.Candidates(Result.Text).Any();
-        Lookup.Visibility = Lookup.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+        Lookup.Visibility = Lookup.IsEnabled && studySession?.Example != true ? Visibility.Visible : Visibility.Collapsed;
         TryLine.Visibility = hasLine ? Visibility.Collapsed : Visibility.Visible;
         Back.Visibility = canRestore ? Visibility.Visible : Visibility.Collapsed;
         PendingBack.Visibility = !idle && canRestore ? Visibility.Visible : Visibility.Collapsed;
@@ -878,7 +956,17 @@ public partial class MainWindow : Window
             }
             if (!study) return;
             service ??= PermissionCandidate();
-            if (service == null) throw new StudyException("请先连接模型，再重试。");
+            if (service == null)
+            {
+                var source = Result.Text.Trim();
+                if (source.Length == 0) throw new StudyException("请先输入英文台词。");
+                if (studySession?.Local != true || request.IsSentence)
+                    studySession = StudySession.LocalSentence(source);
+                Notice("");
+                if (request.WordIndex is int index && !studySession.LookupLocal(new(request.Word, index)))
+                    ShowError($"离线词典未收录「{request.Word}」。");
+                return;
+            }
             if (!service.AllowText)
             {
                 AskPermission(service, request);
@@ -919,7 +1007,7 @@ public partial class MainWindow : Window
         {
             if (operation != current || token.IsCancellationRequested) return;
             Timings.Finish("失败");
-            studySession?.Interrupt();
+            if (studySession?.Local != true) studySession?.Interrupt();
             ShowError(ex switch
             {
                 StudyException => ex.Message,

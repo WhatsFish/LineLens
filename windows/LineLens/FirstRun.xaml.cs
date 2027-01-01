@@ -1,25 +1,11 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 
 namespace LineLens;
-
-internal static class StudyLesson
-{
-    internal static string Line { get; } = LoadLine();
-    internal static string DisplayLine => Line.Replace(", but ", ",\nbut ");
-
-    private static string LoadLine()
-    {
-        using var stream = typeof(StudyLesson).Assembly.GetManifestResourceStream("LineLens.lesson.json")!;
-        using var scene = JsonDocument.Parse(stream);
-        return scene.RootElement.GetProperty("line").GetString()!;
-    }
-}
 
 internal enum SetupStep { Welcome, Model, Local, Memo, Video, Ready }
 

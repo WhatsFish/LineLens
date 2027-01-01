@@ -1,4 +1,5 @@
 using System.IO;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Net;
@@ -31,10 +32,10 @@ internal static class TourCheck
             string json = (step, endpoint) switch
             {
                 (2, "query_study_records") => """{"count":1}""",
-                (3, "query") => """{"voc":[{"id":"1","spelling":"call it a day"}]}""",
+                (3, "query") => """{"voc":[{"id":"1","spelling":"turn down"},{"id":"2","spelling":"turn"}]}""",
                 (4, "query_study_records") => """{"records":[]}""",
-                (5, "add_words") => """{"added_count":1}""",
-                (6, "query_study_records") => """{"records":[{"voc_id":"1"}]}""",
+                (5, "add_words") => """{"added_count":2}""",
+                (6, "query_study_records") => """{"records":[{"voc_id":"1"},{"voc_id":"2"}]}""",
                 _ => throw new InvalidOperationException("Duplicate or unexpected request")
             };
             return new(HttpStatusCode.OK) { Content = new StringContent(json) };
@@ -47,13 +48,15 @@ internal static class TourCheck
         try
         {
             var store = new SettingsStore(Path.Combine(folder.FullName, "model.dat"));
-            var scene = ReferenceScene.Load();
             await CheckSetup(store, folder.FullName, directory);
+            string local = folder.CreateSubdirectory("local").FullName;
+            await CheckLocal(local, directory);
             await using var mock = new MockTutor();
             await mock.StartAsync();
             store.Save(ModelSettings.Magpie("mock", mock.Address, allowText: true));
-            var book = new Notebook(null);
-            await book.SaveAsync(NotebookEntry.Create(new("短语", scene.Phrase, scene.Meaning), scene.Line, scene.Translation));
+            var book = new Notebook(Path.Combine(local, "Notebook.sqlite"));
+            await book.InitializeAsync();
+            Require(book.Terms.ToHashSet().SetEquals(["turn", "turn down"]), "Local entries lost after restart");
             using (var blank = new MaiMemoSync(book, null, new RecoveryApi()))
             {
                 var list = new NotebookWindow(book, blank);
@@ -111,12 +114,12 @@ internal static class TourCheck
             await dialog;
             await Until(() => sync.Connected, "replacement");
             await sync.Completion.WaitAsync(TimeSpan.FromSeconds(12));
-            Require(recovery.Calls == 6 && book.Imported.SetEquals([scene.Phrase]) && sync.Automatic, "Recovery did not add once");
+            Require(recovery.Calls == 6 && book.Imported.SetEquals(["turn", "turn down"]) && sync.Automatic, "Recovery did not add once");
             await sync.SetAutomaticAsync(false);
             await book.ReconcileAsync(book.Imported, []);
             await CompareMemo("ready");
             await sync.DisconnectAsync();
-            Require(!window.Recover.IsVisible && book.Imported.Count == 0 && book.Entries.Count == 1 &&
+            Require(!window.Recover.IsVisible && book.Imported.Count == 0 && book.Entries.Count == 2 &&
                 !File.Exists(file) && !sync.PreferAutomatic, "Disconnect left state");
             window.Close();
             Console.WriteLine("PASS DPAPI retry, 401, replacement, one add, disconnect");
@@ -140,7 +143,7 @@ internal static class TourCheck
                     await Task.Delay(60);
                     Require(panel.Commands.IsVisible && !panel.Login.IsVisible && !panel.Connect.IsVisible &&
                         panel.Check.IsEnabled != paused && Equals(panel.Sync.Content, paused ? "重试读取" : "立即同步") &&
-                        panel.Pending.Text == (paused ? "同步已暂停" : "1 个词条待同步"), "Wrong primary action");
+                        panel.Pending.Text == (paused ? "同步已暂停" : "2 个词条待同步"), "Wrong primary action");
                     Capture(sheet, directory, "memo-sheet-" + suffix);
                     Click(panel.Replace);
                     panel.Secret.Password = "discard";
@@ -436,6 +439,177 @@ internal static class TourCheck
         File.Delete(file);
         File.Delete(file + ".auto");
         Console.WriteLine("PASS five-step resume, draft isolation, anonymous probes, SSE, retry, token lock, fallback, local switch");
+    }
+
+    private static async Task CheckPreview(MainWindow main, string? directory)
+    {
+        Click(main.PreviewGuide);
+        var preview = main.Preview!;
+        var play = preview.PlayAsync(false);
+        Capture(main, directory, "waiting");
+        Require(preview.Waiting.IsVisible && preview.Source.Text.Replace("\r", "") == StudyLesson.DisplayLine, "Incomplete source");
+        CardUiCheck.ClickWord(preview.Source, "turn");
+        await play;
+        var card = preview.Card;
+        Require(card.Heading.Text == "turn" && card.ParentHeading.Text == "turn down" &&
+            card.WordVoices.Children.Count == 2 && card.ParentVoice.Children.Count == 1, "Skip or voices");
+        Click(card.Star);
+        Click(card.ParentStar);
+        await Until(() => Equals(card.Star.Content, "★") && Equals(card.ParentStar.Content, "★"), "separate bookmarks");
+        Capture(main, directory, "word");
+        Click(preview.ReturnPhrase);
+        Require(card.Sections.Children.Count == 6 && Equals(card.Star.Content, "★"), "Missing full phrase");
+        Capture(main, directory, "phrase");
+        string[] labels = ["turn down", "perks", "I was about to", "win someone over"];
+        for (int i = 0; i < labels.Length; i++)
+        {
+            Click((Button)card.Choices.Children[i]);
+            Require(card.Heading.Text == labels[i] && card.Sections.Children.Count > 0, labels[i]);
+            if (i == 1)
+            {
+                Click((Button)card.Pages.Children[1]);
+                Require(card.Sections.Children.OfType<TextBlock>().Single().Text == "例句", "Perks example");
+            }
+        }
+        foreach (var target in WordLookup.Tokens(StudyLesson.Line))
+        {
+            CardUiCheck.ClickWord(preview.Source, target.Word);
+            Require(card.Heading.Text == target.Word && card.Form.Text.Length > 0, target.Word);
+        }
+        Click(preview.ReturnPhrase);
+        Require(card.Heading.Text == labels[^1], "Lost choice after word lookup");
+        await preview.PlayAsync(true);
+        Require(!preview.Waiting.IsVisible && card.Sections.Children.Count == 6 &&
+            Equals(card.Star.Content, "☆"), "Reduced motion or stale bookmarks");
+        var clock = Stopwatch.StartNew();
+        play = preview.PlayAsync(false);
+        await Until(() => card.Translation.Text.Length > 0 && card.IsVisible, "first translation");
+        var first = clock.ElapsedMilliseconds;
+        Require(first >= 350 && card.Translation.Text.Length < StudyLesson.Translation.Length, "No timed reveal");
+        await Until(() => card.Sections.Children.Count == 2, "first section");
+        Capture(main, directory, "stream");
+        await play;
+        Require(card.Sections.Children.Count == 6 && preview.Scroll.ScrollableWidth == 0, "Narrow layout");
+        main.HandleShortcut(System.Windows.Input.Key.Escape, System.Windows.Input.ModifierKeys.None);
+        Require(main.Preview == null && main.Book.Entries.Count == 0 && !main.Memo.Busy &&
+            main.Book.Imported.Count == 0 && main.Result.Text == "", "Sample escaped to production");
+    }
+
+    private static async Task CheckLocal(string folder, string? directory)
+    {
+        var store = new SettingsStore(Path.Combine(folder, "model.dat"));
+        store.Write(new([], null, LocalOnly: true));
+        var video = new SampleWindow();
+        string line = "Good idea. What do you think?";
+        var follow = new FollowSession((_, _) => Task.FromResult(line), folder);
+        var main = new MainWindow(store, null, dataFolder: folder, follow: follow, availableWindows: () => []);
+        try
+        {
+            video.Show();
+            main.Show();
+            main.ShowStudyShortcut(VideoChord.Study);
+            main.ShowFollowShortcut(VideoChord.Follow);
+            main.MaskHint.Text = VideoChord.Mask.ToString();
+            main.MaskKey.Visibility = Visibility.Visible;
+            main.ApplyTheme(false);
+            await main.Book.InitializeAsync();
+            Capture(main, directory, "local-home");
+            await CheckPreview(main, directory);
+            Click(main.TryLine);
+            Require(main.Result.Text == StudyLesson.Line && main.Answer.Translation.Text == StudyLesson.Translation &&
+                main.ExampleTip.IsVisible, "Local lesson");
+            Capture(main, directory, "local-first");
+            main.ApplyTheme(true);
+            main.Width = main.MinWidth;
+            main.Height = main.MinHeight;
+            VisualTreeHelper.SetRootDpi(main, new DpiScale(1.5, 1.5));
+            main.InvalidateMeasure();
+            await Task.Delay(100);
+            CardUiCheck.ClickWord(main.SourceLine, "turn");
+            Require(main.Answer.Heading.Gloss.Contains("转弯") && main.Answer.ParentHeading.Gloss.Contains("拒绝") &&
+                main.Answer.WordVoices.Children.Count == 2 && main.Back.IsVisible, "Real word and phrase");
+            Capture(main, directory, "local-word");
+            Click(main.PreviewExample);
+            var lesson = main.Preview!;
+            Capture(main, directory, "offline-word");
+            Require(lesson.Card.Heading.Gloss.Contains("拒绝") && lesson.Card.Choices.Children.Count == 4, "Context preview");
+            Click(lesson.Card.Star);
+            Click(lesson.Card.ParentStar);
+            await Until(() => Equals(lesson.Card.ParentStar.Content, "★"), "temporary example star");
+            Click(lesson.ReturnPhrase);
+            Capture(main, directory, "offline-narrow");
+            Click(lesson.Card.Star);
+            await Until(() => Equals(lesson.Card.Star.Content, "☆"), "temporary unstar");
+            main.Width = 580;
+            main.Height = 750;
+            await Task.Delay(100);
+            Capture(main, directory, "offline");
+            main.HandleShortcut(System.Windows.Input.Key.Escape, System.Windows.Input.ModifierKeys.None);
+            Require(main.Book.Entries.Count == 0 && main.Answer.Heading.Gloss.Contains("转弯") &&
+                main.Answer.Star.IsVisible, "Preview leaked into local");
+            Click(main.Answer.Star);
+            await Until(() => main.Book.Entries.Count == 1, "local word");
+            Click(main.Answer.ParentStar);
+            await Until(() => main.Book.Entries.Count == 2, "local phrase");
+            Require(main.Book.Terms.ToHashSet().SetEquals(["turn", "turn down"]) && main.ExampleSaved.IsVisible &&
+                main.Book.Entries.All(e => !e.Pending && e.Translation == StudyLesson.Translation), "Local sync candidates");
+            Click(main.Back);
+            Click(main.ReplaceLine);
+            main.Result.Text = "The perks include xyzzyqqq.";
+            Click(main.Study);
+            CardUiCheck.ClickWord(main.SourceLine, "perks");
+            Require(main.Answer.Form.Text.StartsWith("perk  /") && !main.Answer.Translation.IsVisible, "Real inflection");
+            CardUiCheck.ClickWord(main.SourceLine, "xyzzyqqq");
+            Require(main.Status.Text.Contains("未收录") && !main.Answer.Star.IsVisible && main.Back.IsVisible, "Dictionary miss");
+            Click(main.Back);
+            var target = Program.Target(video);
+            main.OnShortcut(() => target);
+            var panel = main.Reading!;
+            async Task Settle()
+            {
+                await Task.Delay(300);
+                await panel.Dispatcher.InvokeAsync(panel.UpdateLayout, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            }
+            await Settle();
+            Require(panel.ActualHeight < 260 && panel.Explanation.OfflineHint.IsVisible &&
+                !panel.Retry.IsVisible && !panel.Copy.IsVisible, "Short sentence panel");
+            Capture(panel, directory, "local-sentence-panel");
+            line = "Maybe we should try a cake assortment from the bakery.";
+            main.OnShortcut(() => target);
+            await Settle();
+            double height = panel.ActualHeight;
+            CardUiCheck.ClickWord(panel.Explanation.SourceLine, "assortment");
+            await Settle();
+            Require(panel.ActualHeight > height && panel.Explanation.Heading.Gloss.Contains("分类") &&
+                panel.Explanation.WordVoices.TranslatePoint(new Point(0, panel.Explanation.WordVoices.ActualHeight), panel).Y
+                    <= panel.Footer.TranslatePoint(new Point(), panel).Y, "Panel did not grow");
+            Capture(panel, directory, "local-word-panel");
+            Click(panel.Back);
+            await Settle();
+            Require(Math.Abs(panel.ActualHeight - height) < 1, "Panel did not shrink");
+            Capture(panel, directory, "local-restored-panel");
+            line = string.Join(" ", Enumerable.Repeat(line, 35));
+            main.OnShortcut(() => target);
+            await Settle();
+            var scroll = panel.Explanation.DetailScroll!;
+            scroll.ScrollToEnd();
+            await Settle();
+            Require(scroll.VerticalOffset > 0 && scroll.ScrollableWidth == 0 && panel.Dismiss.IsVisible, "Long panel scroll");
+            Capture(panel, directory, "local-scroll");
+            line = "Let's call it a day.";
+            main.OnFollowShortcut(target);
+            await Until(() => follow.History.Current != null, "local history");
+            Require(!follow.Learning.Enabled && !main.FollowPanel!.OptIn.IsEnabled, "Unconfigured AI enabled");
+            Click(main.FollowPanel!.LiveCard);
+            await Until(() => main.Reading?.Explanation.OfflineHint.IsVisible == true, "history reading");
+            CardUiCheck.ClickWord(main.Reading!.Explanation.SourceLine, "call");
+            Require(main.Reading.Explanation.ParentHeading.Text == "call it a day", "Local history phrase");
+            follow.Stop();
+            await follow.Completion;
+            Require(follow.History.Lines.Count == 1 && !follow.Learning.Used, "History lost or extracted");
+            Console.WriteLine("PASS local study, offline preview isolation, panel resize/scroll, follow history");
+        }
+        finally { main.Close(); video.Close(); }
     }
 
     private static void Capture(Window window, string? directory, string name)

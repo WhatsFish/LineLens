@@ -174,12 +174,15 @@ internal static class ViewingCheck
         var start = Process.GetCurrentProcess().StartTime;
         var temp = Directory.CreateTempSubdirectory("LineLens-startup-");
         var app = new Application();
-        var main = new MainWindow(new SettingsStore(Path.Combine(temp.FullName, "test.dat")), null, dataFolder: temp.FullName)
+        var store = new SettingsStore(Path.Combine(temp.FullName, "test.dat"));
+        store.Write(new([], null, LocalOnly: true));
+        var main = new MainWindow(store, null, dataFolder: temp.FullName)
             { ShowActivated = false, ShowInTaskbar = false };
         main.ContentRendered += async (_, _) =>
         {
             await main.Dispatcher.InvokeAsync(() => Click(main.TryLine), DispatcherPriority.Input);
-            Require(main.Study.IsEnabled && main.Result.Text.Contains("lukewarm"), "Editor not usable");
+            Require(main.SourceLine.IsVisible && main.Result.Text == StudyLesson.Line && main.PreviewExample.IsVisible,
+                "Local example not usable");
             Console.WriteLine($"Cold process to first rendered editor action: {(DateTime.Now - start).TotalMilliseconds:F1} ms");
             await main.Book.InitializeAsync();
             main.Close();

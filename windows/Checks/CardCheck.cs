@@ -35,6 +35,17 @@ internal static class CardCheck
 
     public static void CheckRules()
     {
+        var local = StudySession.LocalSentence("Let's call it a day. The perks are great.");
+        Require(local.LookupLocal(new("call", 6)) && local.DisplayParent?.Selected?.Expression == "call it a day" &&
+            local.Card?.Selected?.Expression == "call", "Longest phrase and exact word");
+        Require(local.LookupLocal(new("perks", 25)) && local.DisplayParent == null &&
+            local.Card?.Sections[0].Rows[0].StartsWith("perk  /") == true, "Inflected lookup and stale phrase");
+        local.Restore();
+        Require(local.Card is { Selected: null, Translation.Length: 0 } && !local.CanRestore, "Offline return");
+        var example = StudySession.LocalSentence(StudyLesson.Line);
+        foreach (var word in WordLookup.Tokens(StudyLesson.Line))
+            Require(example.LookupLocal(word), $"Missing local lesson word: {word.Word}");
+        Require(ReadingWindow.ReadingHeight(50, 300, local: true) == 110, "Local panel minimum");
         Require(ReadingWindow.ReadingHeight(489.3, 830) == 490 && ReadingWindow.ReadingHeight(1300, 800) == 624 &&
             ReadingWindow.ReadingHeight(1300, 1600) == 760 && ReadingWindow.ReadingHeight(50, 300) == 234,
             "Panel height, rounding or small work area");

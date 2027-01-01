@@ -113,8 +113,9 @@ public partial class ReadingWindow : Window
         }, DispatcherPriority.Render);
     }
 
-    internal static double ReadingHeight(double required, double available) =>
-        Math.Min(Math.Ceiling(Math.Max(260, required)), Math.Min(760, Math.Floor(available * .78)));
+    internal bool Local { get; set; }
+    internal static double ReadingHeight(double required, double available, bool local = false) =>
+        Math.Min(Math.Ceiling(Math.Max(local ? 110 : 260, required)), Math.Min(760, Math.Floor(available * .78)));
 
     internal double FitContent(double width, double availableHeight)
     {
@@ -130,7 +131,7 @@ public partial class ReadingWindow : Window
         }
         double pinned = pad.Top + pad.Bottom + border.Top + border.Bottom + gap.Top + gap.Bottom +
             Measure(Header) + Measure(Explanation.Overview) + Measure(StatusArea) + Measure(Footer);
-        double height = ReadingHeight(pinned + Measure(Explanation.Sections), availableHeight);
+        double height = ReadingHeight(pinned + Measure(Explanation.Sections), availableHeight, Local);
         Explanation.PinOverview(ReadingHeight(double.PositiveInfinity, availableHeight) - pinned >= 80);
         return height;
     }
@@ -174,12 +175,14 @@ public partial class ReadingWindow : Window
     {
         Original.Text = line.Length == 0 ? "等待画面中的英文字幕" : line;
         Title = word ? "LineLens · 本句词义" : "LineLens · 随看精读";
+        Full.Header = Local ? "在主页查看" : "查看原句与完整精读";
+        More.ToolTip = Local ? "指定查词、在主页查看" : "指定查词、原句与完整精读";
         Activity.Text = message;
         bool empty = !busy && !ready && line.Length == 0;
         Paste.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
         ContentArea.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
         Activity.MaxHeight = empty ? Math.Max(80, SystemParameters.WorkArea.Height / 2) : 40;
-        StatusArea.Visibility = busy || error || !canCopy || message.StartsWith("已复制") ? Visibility.Visible : Visibility.Collapsed;
+        StatusArea.Visibility = busy || error || (!canCopy && !Local) || message.StartsWith("已复制") ? Visibility.Visible : Visibility.Collapsed;
         Activity.Foreground = (Brush)FindResource(error ? "Amber" : busy ? "Ink" : "Secondary");
         Previous.Visibility = hasPrevious ? Visibility.Visible : Visibility.Collapsed;
         Wave.Visibility = Track.Visibility = Cancel.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
@@ -188,9 +191,11 @@ public partial class ReadingWindow : Window
         bool asking = Permission.Visibility == Visibility.Visible;
         ProgressRow.Visibility = asking && !error ? Visibility.Collapsed : Visibility.Visible;
         Original.MaxHeight = asking ? 88 : double.PositiveInfinity;
-        Retry.Visibility = !asking && !busy && !canCopy && line.Length != 0 ? Visibility.Visible : Visibility.Collapsed;
+        Retry.Visibility = !Local && !asking && !busy && !canCopy && line.Length != 0 ? Visibility.Visible : Visibility.Collapsed;
         Lookup.IsEnabled = canLookup && !busy;
-        Copy.Visibility = canCopy ? Visibility.Visible : Visibility.Collapsed;
+        OpenBook.Visibility = Local ? Visibility.Visible : Visibility.Collapsed;
+        CopyLocal.Visibility = Local && canCopy ? Visibility.Visible : Visibility.Collapsed;
+        Copy.Visibility = !Local && canCopy ? Visibility.Visible : Visibility.Collapsed;
         QueueResize();
     }
 

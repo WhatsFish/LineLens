@@ -145,7 +145,14 @@
                     <TextBlock x:Name="ContextCount" TextAlignment="Right" VerticalAlignment="Center"
                                Foreground="{DynamicResource Secondary}" FontSize="13"/>
                 </DockPanel>
+                <StackPanel x:Name="ExampleInfo" Visibility="Collapsed" Margin="0,15,0,0">
+                    <TextBlock x:Name="ExampleTip" Foreground="{DynamicResource Secondary}"/>
+                    <Button x:Name="ExampleSaved" Style="{StaticResource Link}" HorizontalAlignment="Left"
+                            Content="★  已收藏，去单词本查看" Click="ShowNotebook"/>
+                </StackPanel>
                 <DockPanel x:Name="Actions" Margin="0,15,0,0">
+                    <Button x:Name="ReplaceLine" DockPanel.Dock="Right" Style="{StaticResource Link}" Foreground="{DynamicResource Secondary}"
+                            Content="换成我的台词" Click="ReplaceExample" Visibility="Collapsed"/>
                     <Button x:Name="SourceButton" DockPanel.Dock="Right" Click="OpenLocal" Style="{StaticResource Link}"
                             ToolTip="选择窗口、打开示例或识别字幕"
                             AutomationProperties.Name="本地取句">
@@ -179,6 +186,7 @@
                         <Button x:Name="Retry" Click="RetryStudy" Content="重试" Margin="0,0,8,0" Visibility="Collapsed"/>
                         <Button x:Name="Back" Click="GoBack" Content="返回整句" Margin="0,0,8,0"
                                 Visibility="Collapsed" ToolTip="返回刚才的讲解"/>
+                        <Button x:Name="PreviewExample" Style="{StaticResource Link}" Click="PreviewLesson" Visibility="Collapsed"/>
                         <Button x:Name="Study" Content="精读整句" Click="Submit" Margin="0,0,8,0"
                                 Foreground="{DynamicResource Paper}" Background="{DynamicResource Accent}" IsEnabled="False"/>
                         <Button x:Name="Lookup" Click="ChooseWord" AutomationProperties.Name="指定查词"
@@ -190,6 +198,7 @@
                         </Button>
                     </WrapPanel>
                 </DockPanel>
+                <TextBlock x:Name="ExampleShortcut" Margin="0,14,0,0" Foreground="{DynamicResource Secondary}" Visibility="Collapsed"/>
                 <local:TextPermission x:Name="Permission" Margin="0,16,0,0"/>
                 <DockPanel x:Name="Feedback" Visibility="Collapsed" Margin="0,9,0,0">
                     <Button DockPanel.Dock="Right" x:Name="Stop" Content="取消" Click="Cancel" Margin="12,0,0,0"
@@ -207,7 +216,7 @@
                 <StackPanel x:Name="Guide">
                     <TextBlock Text="看视频时" FontSize="15" FontWeight="SemiBold"/>
                     <DockPanel Margin="0,16,0,0">
-                        <TextBlock Text="暂停后精读英文字幕" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="ReadLabel" Text="暂停后精读英文字幕" VerticalAlignment="Center"/>
                         <Border x:Name="StudyKey" DockPanel.Dock="Right" Style="{StaticResource Keycap}">
                             <TextBlock x:Name="ShortcutLabel"/>
                         </Border>
@@ -235,6 +244,8 @@
                     </DockPanel>
                     <TextBlock x:Name="GuideText"
                                TextWrapping="Wrap" LineHeight="23" Foreground="{DynamicResource Secondary}" Margin="0,16,0,0"/>
+                    <Button x:Name="PreviewGuide" Click="PreviewLesson" Content="✧  看看 AI 如何结合前文讲解台词"
+                            Style="{StaticResource Link}" HorizontalAlignment="Left" Margin="0,12,0,0" Visibility="Collapsed"/>
                 </StackPanel>
                 <local:StudyView x:Name="Answer" Visibility="Collapsed" Foreground="{DynamicResource Ink}"/>
             </StackPanel>
@@ -254,6 +265,8 @@
         </Border>
     </Grid>
     <ContentControl x:Name="TourHost" Visibility="Collapsed" Focusable="False"
+                    HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+    <ContentControl x:Name="LessonHost" Visibility="Collapsed" Focusable="False"
                     HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
     </Grid>
 </Window>
