@@ -501,7 +501,9 @@ internal static class TourCheck
         store.Write(new([], null, LocalOnly: true));
         var video = new SampleWindow();
         string line = "Good idea. What do you think?";
-        var follow = new FollowSession((_, _) => Task.FromResult(line), folder);
+        var jpeg = Task.Run(() => CaptionStill.Encode(Enumerable.Repeat((byte)135, 320 * 180 * 4).ToArray(), 320, 180, null));
+        var follow = new FollowSession(dataFolder: folder,
+            readFrame: (_, _) => Task.FromResult(new CaptionFrame(line, Still: new("Sample", jpeg))));
         var main = new MainWindow(store, null, dataFolder: folder, follow: follow, availableWindows: () => []);
         try
         {
@@ -606,6 +608,12 @@ internal static class TourCheck
             Require(main.Reading.Explanation.ParentHeading.Text == "call it a day", "Local history phrase");
             follow.Stop();
             await follow.Completion;
+            var star = main.Reading.Explanation.Star;
+            Click(star);
+            await Until(() => star.IsEnabled && main.Book.Stills.Count == 1, "offline history picture");
+            Require(main.Book.Stills.Values.Single() == follow.History.Lines.Single().Still?.Id, "Wrong offline frame");
+            Click(star);
+            await Until(() => star.IsEnabled && main.Book.Stills.Count == 0, "offline unstar");
             Require(follow.History.Lines.Count == 1 && !follow.Learning.Used, "History lost or extracted");
             Console.WriteLine("PASS local study, offline preview isolation, panel resize/scroll, follow history");
         }

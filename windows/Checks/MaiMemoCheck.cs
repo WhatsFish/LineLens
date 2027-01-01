@@ -22,6 +22,13 @@ internal sealed class MaiMemoCheck : HttpMessageHandler
         """;
     private string token { get; init; } = Guid.NewGuid().ToString("N");
 
+    internal async Task ConnectForScene(MaiMemoSync sync)
+    {
+        replies.Enqueue((Records, 200, Verify));
+        Require(await sync.ConnectAsync(token, false), "Scene mock connection");
+        await sync.SetAutomaticAsync(false);
+    }
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         var (path, status, text) = replies.Dequeue();
@@ -157,6 +164,13 @@ internal sealed class MaiMemoCheck : HttpMessageHandler
         Require(book.Entries.SequenceEqual(original) && book.Imported.Count == 5 && book.MatchedSpellings.Count == 3 &&
             book.MatchedSpellings["be a cakewalk"] == "a cakewalk" && !NotebookExchange.Backup(original).Contains("matchedSpellings"),
             "Shared remote IDs or original text");
+        Require(sync.Status(book.Entries.Single(e => e.Term == "defer to him")) == "墨墨已收录 · defer to" &&
+            sync.Status(book.Entries.Single(e => e.Term == "in cuffs")).Contains("未匹配"), "Matched spelling labels");
+        api.expectedQueries.Enqueue(["in cuffs"]);
+        api.replies.Enqueue((Query, 200, """{"voc":[{"id":"6","spelling":"in cuffs"}]}"""));
+        api.replies.Enqueue((Records, 200, """{"records":[{"voc_id":"6"}]}"""));
+        await sync.SyncAsync(false);
+        Require(book.Imported.Count == 6 && api.calls.Count(p => p == Add) == 1, "Retry unmatched only");
         var reopened = new Notebook(path);
         await reopened.InitializeAsync();
         Require(reopened.MatchedSpellings.Count == 3 && reopened.MatchedSpellings["defer to him"] == "defer to", "Restart");
@@ -170,6 +184,7 @@ internal sealed class MaiMemoCheck : HttpMessageHandler
         var cleared = new Notebook(path);
         await cleared.InitializeAsync();
         Require(cleared.MatchedSpellings.Count == 0 && cleared.Imported.Count == 0 && cleared.Entries.Count == 6, "Disconnect");
+        Console.WriteLine("PASS exact-first variants, shared IDs, negative examples, unmatched retry, restart, check-only and disconnect");
     }
 
     private static async Task CheckAccessAsync(string folder)

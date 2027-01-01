@@ -4,12 +4,130 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using LineLens;
 using static StudyCheck;
 
 internal static class NotebookUiCheck
 {
+    private static CaptionStill Landscape()
+    {
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawRectangle(new LinearGradientBrush(Color.FromRgb(32, 65, 102), Color.FromRgb(255, 176, 102), 90),
+                null, new Rect(0, 0, 960, 540));
+            dc.DrawEllipse(Brushes.PeachPuff, null, new Point(660, 270), 75, 75);
+            dc.DrawGeometry(Brushes.DarkSlateGray, null, Geometry.Parse("M0,200 L290,350 455,240 720,365 960,260 960,540 0,540 Z"));
+            dc.DrawGeometry(new SolidColorBrush(Color.FromRgb(22, 39, 54)), null,
+                Geometry.Parse("M0,280 L385,435 720,380 960,315 960,540 0,540 Z"));
+        }
+        var bitmap = new RenderTargetBitmap(960, 540, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        var bytes = new byte[960 * 540 * 4];
+        bitmap.CopyPixels(bytes, 960 * 4, 0);
+        return new("Evening in the valley", Task.Run(() => CaptionStill.Encode(bytes, 960, 540, null)));
+    }
+
+    internal static async Task Scenes(string? directory)
+    {
+        var folder = Directory.CreateTempSubdirectory("LineLens-scenes-");
+        var book = new Notebook(Path.Combine(folder.FullName, "scene.sqlite"));
+        var mock = new MaiMemoCheck();
+        using var sync = new MaiMemoSync(book, null, mock);
+        var window = new NotebookWindow(book, sync);
+        // Attach the real client to a non-visible presentation source; no screen or keyboard capture.
+        using var source = new HwndSource(new HwndSourceParameters("Notebook scenes") { WindowStyle = 0, Width = 960, Height = 1100 });
+        var content = (Grid)window.Content;
+        window.Content = null;
+        var root = new Border { Child = content, Resources = window.Resources, HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top };
+        root.SetResourceReference(Border.BackgroundProperty, "Paper");
+        TextElement.SetFontFamily(root, window.FontFamily);
+        TextElement.SetFontSize(root, window.FontSize);
+        root.SetResourceReference(TextElement.ForegroundProperty, "Ink");
+        source.RootVisual = root;
+        var still = Landscape();
+        const string line = "I’m gonna make sure they dot their i’s and cross their t’s.";
+        var dot = NotebookEntry.Create(new("词汇", "dot", "给字母加点"), line, pending: false);
+        var day = NotebookEntry.Create(new("短语", "call it a day", "收工，结束今天的工作"),
+            "We’ve been at this since sunrise. Let’s call it a day.", pending: false);
+        var phrase = NotebookEntry.Create(new("短语", "dot the i’s and cross the t’s", "仔细核对每个细节"),
+            line, "我会保证他们不漏掉一些细节。", pending: false);
+        IEnumerable<Border> Thumbs() => LearningUiCheck.Descendants(window.Items).OfType<Border>()
+            .Where(b => b.Name == "Thumbnail" && b.Background is ImageBrush);
+        async Task Draw(string name, int width, int height, bool dark, double scale = 1)
+        {
+            root.Width = width;
+            root.Height = height;
+            window.ApplyTheme(dark);
+            VisualTreeHelper.SetRootDpi(root, new DpiScale(scale, scale));
+            root.Measure(new Size(width, height));
+            root.Arrange(new Rect(0, 0, width, height));
+            await root.Dispatcher.InvokeAsync(root.UpdateLayout, DispatcherPriority.ApplicationIdle);
+            if (window.Detail.Visibility == Visibility.Visible)
+                await Until(() => LearningUiCheck.Descendants(window.Preview).OfType<Image>().Any(i => i.Source != null), "detail image");
+            else
+                await Until(() => Thumbs().Count() >= 2, "mixed thumbnails");
+            root.UpdateLayout();
+            Require(VisualTreeHelper.GetDpi(root).PixelsPerDip == scale && (window.Detail.Visibility == Visibility.Visible ||
+                Thumbs().All(b => b.ActualWidth == 112 && b.ActualHeight == 63)), $"{name}: DPI or thumbnail size");
+            if (directory != null) UiCapture.Save(UiCapture.Render(root, root.Background, 96 * scale), Path.Combine(directory, name + ".png"));
+        }
+        try
+        {
+            await book.SaveAsync(dot, still);
+            await book.SaveAsync(day);
+            await book.SaveAsync(phrase, still);
+            await Draw("still-list", 465, 540, true);
+            window.Items.SelectedIndex = 0;
+            await Draw("still-detail", 420, 540, false);
+            Click(window.Back);
+            await mock.ConnectForScene(sync);
+            await book.ReconcileAsync([], [dot.Term, day.Term]);
+            await Draw("still-list-light", 520, 680, false);
+            await Draw("still-list-150", 520, 680, false, 1.5);
+            var labels = LearningUiCheck.Descendants(window.Items).OfType<TextBlock>().Select(t => t.Text).ToArray();
+            Require(labels.Count(t => t == "✓") == 2 && labels.Contains("已收藏 · 墨墨待确认") &&
+                !labels.Contains("已在墨墨学习计划"), "Confirmation hierarchy");
+            window.Items.SelectedIndex = 0;
+            Click(window.RemoveStill);
+            await Until(() => book.Stills.Count == 1 && window.IsEnabled, "single removal");
+            Require(book.Entries.Count == 3 && book.Stills[dot.Id] == still.Id, "Shared picture removed");
+            Click(window.Back);
+            for (int i = 0; i < 120; i++)
+            {
+                var entry = (i % 5) switch
+                {
+                    0 => dot, 1 => day, 2 => phrase with { Kind = "搭配" },
+                    3 => dot with { Kind = "语境", Expression = "context" }, _ => day with { Kind = "句式", Expression = "pattern" }
+                };
+                await book.SaveAsync(entry with { Id = Guid.NewGuid(), Sentence = $"{i}. {entry.Sentence}" }, i % 3 == 0 ? null : still);
+            }
+            await Draw("still-mixed", 465, 540, true);
+            window.Items.ScrollIntoView(window.Items.Items[^1]);
+            await root.Dispatcher.InvokeAsync(root.UpdateLayout, DispatcherPriority.ApplicationIdle);
+            Require(window.Items.ItemContainerGenerator.ContainerFromIndex(122) != null &&
+                window.Memo.TranslatePoint(new Point(0, window.Memo.ActualHeight), root).Y <= root.ActualHeight &&
+                window.Feedback.Text == "已收藏 3 项", "Scroll or sync statistics");
+            window.Kind.SelectedItem = "短语";
+            window.Query.Text = "收工";
+            Click(window.Select);
+            window.Items.SelectAll();
+            Require(window.Count.Text == "123 项" && window.Items.SelectedItems.Count == 25 && window.Delete.IsEnabled,
+                "Total count, filtered selection or batch action");
+            Console.WriteLine("PASS notebook scenes: 96/144 DPI, 112x63 DIP, 123 entries / 3 terms, last row, 25 filtered selections");
+        }
+        finally
+        {
+            source.RootVisual = null;
+            window.Close();
+            folder.Delete(true);
+        }
+    }
+
     public static async Task RunAsync(string? directory)
     {
         var folder = Directory.CreateTempSubdirectory("LineLens-book-ui-");
@@ -21,8 +139,11 @@ internal static class NotebookUiCheck
         var release = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         mock.StudyChunks = [brief];
         mock.StudyReply = (_, _) => release.Task;
+        var picture = Landscape();
+        var capture = new FollowSession(dataFolder: folder.FullName,
+            readFrame: (_, _) => Task.FromResult(new CaptionFrame(source, Still: picture)));
         var main = new MainWindow(new SettingsStore(Path.Combine(folder.FullName, "test.dat")), null,
-            mock.Address, _ => throw new InvalidOperationException("Unexpected copy"), () => [], folder.FullName);
+            mock.Address, _ => throw new InvalidOperationException("Unexpected copy"), () => [], folder.FullName, follow: capture);
         async Task Shot(Window window, string name)
         {
             await window.Dispatcher.InvokeAsync(window.UpdateLayout, DispatcherPriority.ApplicationIdle);
@@ -33,7 +154,9 @@ internal static class NotebookUiCheck
             main.Show();
             await Until(() => main.ModelName.Text.Contains(ModelSettings.DefaultModel), "mock ready");
             await SetPermission(main, true);
-            main.Result.Text = source;
+            Click(main.Sample);
+            await main.ReadCaptionAsync();
+            Require(main.Result.Text == source, "Controlled caption");
             Click(main.Study);
             await Until(() => main.Answer.Star.IsVisible, "draft");
             var watch = Stopwatch.StartNew();
@@ -55,7 +178,9 @@ internal static class NotebookUiCheck
             await WordCheck.ChooseAsync(main, "regulations");
             await Until(() => main.CopyNotes.IsEnabled, "word");
             Click(main.Answer.Star);
-            await Until(() => main.Book.Entries.Count == 2, "word saved");
+            await Until(() => main.Book.Entries.Count == 2 && main.Book.Stills.Count == 2, "word saved");
+            Require(main.Book.Stills.Values.All(id => id == picture.Id) &&
+                !System.Text.Json.JsonSerializer.Serialize(mock.Requests).Contains(picture.Source), "AI frame identity or privacy");
             Click(main.Back);
             Click((Button)main.Answer.Choices.Children[1]);
             Require(Equals(main.Answer.Star.Content, "★") && mock.Requests.Count == 2, "Supplement lost dictionary star");
@@ -113,7 +238,8 @@ internal static class NotebookUiCheck
             Require(mock.Requests.Count == 2, "Offline actions submitted a request");
             var reopened = new Notebook(Path.Combine(folder.FullName, "Notebook.sqlite"));
             await reopened.InitializeAsync();
-            Require(reopened.Entries.Count == 2 && reopened.Entries.Any(e => e.Note.Length > 0), "Offline note lost");
+            Require(reopened.Entries.Count == 2 && reopened.Entries.Any(e => e.Note.Length > 0) &&
+                reopened.Stills.Values.SequenceEqual([picture.Id, picture.Id]), "Offline note or picture lost");
             Console.WriteLine("PASS streaming bookmark, markup, dictionary and topic reuse, search, filtering, edit and reopen");
             await CheckStoppedReview();
             await CheckRepeatedWord();
@@ -151,6 +277,7 @@ internal static class NotebookUiCheck
                 Click(star);
                 await Until(() => book.Entries.Any(e => e.Sentence == line && e.Pending) && star.IsEnabled, "save first cold");
                 var draft = book.Entries.Single(e => e.Sentence == line);
+                Require(!book.Stills.ContainsKey(draft.Id), "Typed sentence inherited an unrelated picture");
                 await Shot(main, "cold-first");
                 mock.StudyChunks = [];
                 CardUiCheck.ClickWord(main.Answer.ParentHeading, "cold");
@@ -220,7 +347,7 @@ internal static class NotebookUiCheck
                 var stars = LearningUiCheck.Descendants(panel.ReviewList).OfType<BookmarkButton>().ToArray();
                 Require(stars.Length == 2, "Expected two summary stars");
                 foreach (var star in stars) Click(star);
-                await Until(() => main.Book.Entries.Count == 4 && main.Book.Stills.Count == 2, "stopped summary stars");
+                await Until(() => main.Book.Entries.Count == 4 && main.Book.Stills.Count == 4, "stopped summary stars");
                 Require(main.Book.Entries.Where(e => frames.ContainsKey(e.Sentence)).All(e => main.Book.Stills[e.Id] == frames[e.Sentence]),
                     "Review image belongs to another caption");
                 Require(main.Book.Entries.Any(e => e is { Expression: "wonder", Sentence: "He wonders why." }) &&

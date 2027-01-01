@@ -146,6 +146,7 @@ internal sealed class MaiMemoSync : IDisposable
     private HashSet<string> known = [];
     private bool rerun;
     private bool partial;
+    private bool reportedCounts;
     private int backoff = 60;
     private DateTimeOffset nextBatch;
     public bool ReadFailed { get; private set; }
@@ -279,6 +280,7 @@ internal sealed class MaiMemoSync : IDisposable
     private void OnNotebookChanged()
     {
         var terms = book.Terms.ToHashSet();
+        if (reportedCounts && !known.SetEquals(terms)) Message = Summary();
         Changed?.Invoke();
         if (known.SetEquals(terms)) return;
         known = terms;
@@ -403,11 +405,18 @@ internal sealed class MaiMemoSync : IDisposable
             failed += missing.Length - added.Length;
         }
         backoff = 60;
+        partial = failed > 0;
+        reportedCounts = true;
+        Message = Summary();
+    }
+
+    private string Summary()
+    {
         int total = book.Terms.Count();
         int unknown = book.Terms.Intersect(unmatched).Count();
-        Message = $"墨墨已确认 {book.Terms.Intersect(book.Imported).Count()}/{total}" +
+        int failed = partial ? PendingCount : 0;
+        return $"墨墨已确认 {book.Terms.Intersect(book.Imported).Count()}/{total}" +
             (unknown == 0 ? "" : $" · {unknown} 项未匹配") + (failed == 0 ? "" : $" · {failed} 项待确认，请检查学习上限");
-        partial = failed > 0;
     }
 
     private async Task RunAsync(Func<CancellationToken, Task> action, bool delayed = false, bool checkOnly = false, bool verifying = false)
@@ -420,6 +429,7 @@ internal sealed class MaiMemoSync : IDisposable
         Verifying = verifying;
         rerun = false;
         partial = false;
+        reportedCounts = false;
         int retry = 0;
         Changed?.Invoke();
         try
