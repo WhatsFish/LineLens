@@ -131,7 +131,7 @@ internal sealed record Connections(ModelSettings[] Profiles, string? Selected, b
     {
         var remaining = Profiles.Where(p => p != previous).ToList();
         if (next == null)
-            return new([.. remaining], previous == Active ? null : Selected, LocalOnly);
+            return new([.. remaining], previous?.ConnectionId == Selected ? null : Selected, LocalOnly);
         next.Endpoint();
         if (remaining.Any(p => p.ConnectionId == next.ConnectionId))
             throw new StudyException("这个服务已添加，请在列表中编辑。");
@@ -144,6 +144,40 @@ internal sealed record Connections(ModelSettings[] Profiles, string? Selected, b
 internal sealed class SettingsStore(string path)
 {
     public bool Exists => File.Exists(path);
+
+    internal bool TrayVisible => !File.Exists(path + ".hide-tray");
+    internal void SetTrayVisible(bool visible) => WritePreference(".hide-tray", visible ? null : "1");
+
+    internal SetupStep ResumeStep()
+    {
+        try
+        {
+            if (!File.Exists(path + ".setup")) return SetupStep.Welcome;
+            var raw = File.ReadAllText(path + ".setup");
+            if (!Enum.TryParse<SetupStep>(raw, out var step) || !Enum.IsDefined(step))
+                throw new StudyException("无法识别上次的设置步骤。");
+            return Exists ? step : SetupStep.Model;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { throw new StudyException("无法读取首次设置进度。"); }
+    }
+
+    internal void Remember(SetupStep step) => WritePreference(".setup", step == SetupStep.Welcome ? null : step.ToString());
+
+    private void WritePreference(string suffix, string? value)
+    {
+        string file = path + suffix;
+        try
+        {
+            if (value == null) { if (File.Exists(file)) File.Delete(file); return; }
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            string temp = file + "." + Guid.NewGuid().ToString("N");
+            try { File.WriteAllText(temp, value); File.Move(temp, file, true); }
+            finally { File.Delete(temp); }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        { throw new StudyException("无法保存偏好，请检查当前用户的数据目录后重试。"); }
+    }
 
     public static SettingsStore ForUser() => new(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LineLens", "model.dat"));

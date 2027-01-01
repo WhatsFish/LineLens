@@ -1,5 +1,6 @@
 using System.IO;
-using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
 using System.Net;
 using System.Net.Http;
 using System.Windows;
@@ -47,109 +48,10 @@ internal static class TourCheck
         {
             var store = new SettingsStore(Path.Combine(folder.FullName, "model.dat"));
             var scene = ReferenceScene.Load();
-            MainWindow Start()
-            {
-                var window = new MainWindow(store, null, availableWindows: () => [], dataFolder: folder.FullName);
-                window.StartOnboarding();
-                window.ApplyTheme(false);
-                return window;
-            }
-            var main = Start();
-            main.Show();
-            await Task.Delay(150);
-            Capture(main, directory, "start");
-            var tour = main.Tour!;
-            Require(tour.TrySample.IsVisible && tour.ConnectModel.IsVisible && tour.LocalFollow.IsVisible &&
-                !tour.ReturnHome.IsVisible, "First launch should offer the two main actions and a subtitle skip");
-            main.ApplyTheme(true);
-            Capture(main, directory, "welcome-dark");
-            var play = tour.PlayAsync(false);
-            Capture(main, directory, "waiting");
-            Require(tour.Waiting.IsVisible && tour.Source.Text.Replace("\r", "") == scene.Line.Replace(". ", ".\n"),
-                "Incomplete source or missing sentence break");
-            CardUiCheck.ClickWord(tour.Source, "call");
-            await play;
-            Require(tour.Card.Heading.Text == scene.Word && tour.Card.ParentHeading.Text == scene.Phrase &&
-                tour.Card.WordVoices.Children.Count == 2 && tour.Card.ParentVoice.Children.Count == 1, "Skip or voices");
-            Click(tour.Card.Star);
-            Click(tour.Card.ParentStar);
-            await Until(() => Equals(tour.Card.Star.Content, "★") && Equals(tour.Card.ParentStar.Content, "★"), "separate bookmarks");
-            Capture(main, directory, "word");
-            Click(tour.ReturnPhrase);
-            Require(tour.Card.Sections.Children.Count == 6 && Equals(tour.Card.Star.Content, "★"), "Missing full phrase");
-            Capture(main, directory, "phrase");
-            foreach (var target in WordLookup.Tokens(scene.Line))
-            {
-                CardUiCheck.ClickWord(tour.Source, target.Word);
-                Require(tour.Card.Heading.Text == target.Word && tour.Card.Form.Text.Length > 0, target.Word);
-            }
-            tour.Back();
-            await tour.PlayAsync(true);
-            Require(!tour.Waiting.IsVisible && tour.Card.Sections.Children.Count == 6 &&
-                Equals(tour.Card.Star.Content, "☆"), "Reduced motion or stale bookmarks");
-            tour.Back();
-            main.Width = main.MinWidth;
-            main.Height = main.MinHeight;
-            VisualTreeHelper.SetRootDpi(main, new DpiScale(1.5, 1.5));
-            main.InvalidateMeasure();
-            await Task.Delay(100);
-            Capture(main, directory, "welcome-narrow");
-            Require(tour.LocalFollow.TranslatePoint(new Point(0, tour.LocalFollow.ActualHeight), tour).Y <= tour.ActualHeight &&
-                tour.Welcome.ActualWidth <= tour.ActualWidth, "Clipped subtitle link");
-            main.ApplyTheme(false);
-            Capture(main, directory, "welcome-narrow-light");
-            main.ApplyTheme(true);
-            var clock = Stopwatch.StartNew();
-            play = tour.PlayAsync(false);
-            await Until(() => tour.Card.Translation.Text.Length > 0 && tour.Card.IsVisible, "first translation");
-            var first = clock.ElapsedMilliseconds;
-            Require(first >= 1150 && tour.Card.Translation.Text.Length < scene.Translation.Length, "No timed reveal");
-            await Until(() => tour.Card.Sections.Children.Count == 2, "first section");
-            Capture(main, directory, "stream");
-            await play;
-            Console.WriteLine($"Offline: first={first} ms, complete={clock.ElapsedMilliseconds} ms");
-            Require(tour.Card.Sections.Children.Count == 6 && tour.Scroll.ScrollableWidth == 0, "Narrow layout");
-            Capture(main, directory, "narrow");
-            tour.Back();
-            Require(main.Book.Entries.Count == 0 && !main.Memo.Busy && main.Book.Imported.Count == 0 &&
-                main.Result.Text == "" && !store.Exists, "Sample escaped to production");
-            Click(main.Tour!.LocalFollow);
-            Require(store.Read().LocalOnly && main.FollowToggle.ContextMenu.Items.OfType<MenuItem>()
-                .Single(i => i.IsCheckable) is { IsChecked: false, IsEnabled: false }, "Local picker");
-            main.FollowToggle.ContextMenu.IsOpen = false;
-            main.Close();
-            main = Start();
-            main.Show();
-            Require(main.Tour == null && store.Load() == null, "Lost local choice");
-            Click(main.TourButton);
-            main.UpdateLayout();
-            Require(main.Tour!.LocalFollow.IsVisible && main.Tour.ReturnHome.IsVisible, "Missing subtitle-only reentry");
-            Click(main.Tour.ReturnHome);
-            main.Close();
+            await CheckSetup(store, folder.FullName, directory);
             await using var mock = new MockTutor();
             await mock.StartAsync();
             store.Save(ModelSettings.Magpie("mock", mock.Address, allowText: true));
-            var original = File.ReadAllBytes(Path.Combine(folder.FullName, "model.dat"));
-            main = Start();
-            main.Show();
-            await main.Book.InitializeAsync();
-            Require(main.Tour == null, "Existing user was interrupted");
-            main.Result.Text = "Keep this draft.";
-            Click(main.TourButton);
-            Capture(main, directory, "welcome-return");
-            Require(!main.Tour!.LocalFollow.IsVisible && main.Tour.ReturnHome.IsVisible, "Skip could unset an existing service");
-            await main.Tour!.PlayAsync(true);
-            CardUiCheck.ClickWord(main.Tour.Source, scene.Word);
-            Click(main.Tour.Card.Star);
-            await Until(() => Equals(main.Tour.Card.Star.Content, "★"), "isolated bookmark");
-            main.Tour.Back();
-            Click(main.Tour.ReturnHome);
-            Require(main.Result.Text == "Keep this draft." && main.Book.Entries.Count == 0 && !main.Book.Terms.Any() &&
-                mock.CatalogRequests == 0 && mock.Requests.IsEmpty && mock.Batches.IsEmpty && mock.Validations == 0 &&
-                mock.Lookups.IsEmpty && mock.Lines.IsEmpty, "Configured tour leaked data or altered the draft");
-            main.Close();
-            Require(store.Load()?.AllowText == true && original.SequenceEqual(File.ReadAllBytes(Path.Combine(folder.FullName, "model.dat"))),
-                "Replaying the tour changed the selected service or credentials");
             var book = new Notebook(null);
             await book.SaveAsync(NotebookEntry.Create(new("短语", scene.Phrase, scene.Meaning), scene.Line, scene.Translation));
             using (var blank = new MaiMemoSync(book, null, new RecoveryApi()))
@@ -217,7 +119,7 @@ internal static class TourCheck
             Require(!window.Recover.IsVisible && book.Imported.Count == 0 && book.Entries.Count == 1 &&
                 !File.Exists(file) && !sync.PreferAutomatic, "Disconnect left state");
             window.Close();
-            Console.WriteLine("PASS offline lesson, local restart, DPAPI retry, 401, replacement, one add, disconnect");
+            Console.WriteLine("PASS DPAPI retry, 401, replacement, one add, disconnect");
 
             async Task CompareMemo(string state)
             {
@@ -267,6 +169,242 @@ internal static class TourCheck
             }
         }
         finally { folder.Delete(true); }
+    }
+
+    private sealed class SetupApi : HttpMessageHandler
+    {
+        internal int Probes, Generations, Tokens;
+        internal readonly TaskCompletionSource Cancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly System.IO.Pipelines.Pipe Stream = new();
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.Method == HttpMethod.Get)
+            {
+                Require(request.RequestUri!.IsLoopback && request.Headers.Authorization == null, "Discovery leaked credentials");
+                Probes++;
+                return request.RequestUri.Port == 3425 ? new(HttpStatusCode.OK)
+                    { Content = new StringContent("""{"data":[{"id":"English"}]}""") } : new(HttpStatusCode.NotFound);
+            }
+            if (request.RequestUri!.AbsolutePath.EndsWith("query_study_records"))
+            {
+                Tokens++;
+                return new(Tokens == 1 ? HttpStatusCode.Unauthorized : HttpStatusCode.OK)
+                    { Content = new StringContent("""{"count":0}""") };
+            }
+            string body = await request.Content!.ReadAsStringAsync(ct);
+            Require(body.Contains(StudyLesson.Line) && !body.Contains("Keep this draft") && !body.Contains(Tutor.Sample),
+                "Wrong verification sentence or draft leaked");
+            if (request.RequestUri.Port == 8910)
+            {
+                try { await Task.Delay(Timeout.Infinite, ct); }
+                finally { Cancelled.SetResult(); }
+            }
+            if (++Generations == 1) return new(HttpStatusCode.Unauthorized);
+            var content = new StreamContent(Stream.Reader.AsStream());
+            content.Headers.ContentType = new("text/event-stream");
+            return new(HttpStatusCode.OK) { Content = content };
+        }
+
+        internal async Task Write(string text) => await Stream.Writer.WriteAsync(Encoding.UTF8.GetBytes(
+            "data: " + JsonSerializer.Serialize(new { type = "response.output_text.delta", delta = text }) + "\n\n"));
+    }
+
+    private static async Task CheckSetup(SettingsStore store, string folder, string? directory)
+    {
+        var api = new SetupApi();
+        using var client = new HttpClient(api);
+        string? issue = null;
+        async Task<MainWindow> Start(bool compact = false)
+        {
+            var host = new MainWindow(store, () => null, dataFolder: folder, memoHandler: api,
+                register: (chord, _) => chord == VideoChord.Study ? throw new System.ComponentModel.Win32Exception(1409) : new MemoryStream())
+            {
+                SettingsTransport = client, VideoCheck = _ => Task.FromResult(issue),
+                Width = compact ? 492 : 536, Height = compact ? 610 : 719
+            };
+            host.StartOnboarding();
+            host.ApplyTheme(compact);
+            host.Show();
+            if (compact) VisualTreeHelper.SetRootDpi(host, new DpiScale(1.5, 1.5));
+            await host.Book.InitializeAsync();
+            await Task.Delay(80);
+            return host;
+        }
+        var main = await Start();
+        var tour = main.Tour!;
+        Capture(main, directory, "01-welcome");
+        Require(tour.Welcome.IsVisible && api.Probes == 0, "Welcome probed services");
+        Click(tour.ConnectModel);
+        await Until(() => tour.Detected.Children.Count == 1, "anonymous discovery");
+        Capture(main, directory, "02-model");
+        Require(api.Probes == 3 && !store.Exists, "Premature save");
+        Click((Button)tour.Cloud.Children[0]);
+        Capture(main, directory, "02-key");
+        tour.Editor!.Secret.Password = "unsaved";
+        main.Close();
+        main = await Start(true);
+        tour = main.Tour!;
+        Require(tour.Choices.IsVisible && tour.Editor == null && !store.Exists, "Resumed editor draft");
+        Capture(main, directory, "02-model-compact");
+        Click(tour.Manual);
+        Click(tour.Manual.ContextMenu.Items.OfType<MenuItem>().Last());
+        var custom = tour.Editor!;
+        main.UpdateLayout();
+        Require(custom.Address.IsVisible && custom.Protocol.IsVisible && custom.Secret.Password == "", "Missing custom fields");
+        custom.Address.Text = "http://127.0.0.1:8910/v1";
+        custom.Model.Text = "fixture";
+        custom.ShareText.IsChecked = true;
+        custom.Address.Text += "/other";
+        Require(!custom.Enable.IsEnabled && custom.ShareText.IsChecked == false, "Changed receiver inherited consent");
+        custom.ShareText.IsChecked = true;
+        Click(custom.Enable);
+        tour.Manual.ContextMenu.IsOpen = false;
+        tour.Back();
+        await api.Cancelled.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Require(!store.Exists && tour.Choices.IsVisible, "Back persisted custom receiver");
+        Click(tour.Skip);
+        Require(store.Read().LocalOnly && api.Generations == 0, "Local skip sent data");
+        Capture(main, directory, "02-local");
+        Click(tour.Next);
+        tour.Token.Password = "not-saved";
+        main.Close();
+        main = await Start();
+        tour = main.Tour!;
+        Require(tour.Step == SetupStep.Memo && tour.Token.Password == "" && !tour.Next.IsEnabled, "Restored token draft");
+        Capture(main, directory, "03-memo");
+        issue = "Windows 当前不支持窗口取帧。";
+        Click(tour.Skip);
+        Capture(main, directory, "04-screen");
+        Click(tour.Skip);
+        Capture(main, directory, "05-manual");
+        tour.Back();
+        issue = null;
+        Click(tour.Next);
+        Require(tour.Step == SetupStep.Video && tour.Skip.Visibility == Visibility.Collapsed, "Recheck failed");
+        Capture(main, directory, "04-granted");
+        Click(tour.Next);
+        Capture(main, directory, "05-local");
+        Require(tour.Ready.Children.Count == 3 && main.Bindings!.Study == VideoChord.AlternateStudy, "Wrong shortcut fallback");
+        Click(tour.Next);
+        main.Close();
+        int probes = api.Probes;
+        main = await Start();
+        Require(main.Tour == null && api.Probes == probes, "Local-only upgrade restarted onboarding or probed");
+        main.Result.Text = "Keep this draft.";
+        Click(main.TourButton);
+        tour = main.Tour!;
+        Click(tour.ConnectModel);
+        await Until(() => tour.Detected.Children.Count == 1, "re-entered discovery");
+        Click((Button)tour.Detected.Children[0]);
+        var editor = tour.Editor!;
+        Capture(main, directory, "02-magpie");
+        Require(!editor.Enable.IsEnabled && editor.Model.Text == "English", "Missing detected model or implicit consent");
+        editor.ShareText.IsChecked = true;
+        Click(editor.Enable);
+        await Until(() => editor.Error.Text.Contains("API Key"), "retryable validation failure");
+        Require(store.Load() == null && api.Generations == 1, "Failed validation saved");
+        Capture(main, directory, "02-failed");
+        Click(editor.Enable);
+        Click(editor.Enable);
+        await api.Write("我本来都想推掉这份工作了，可那些福利让我动了心。\n");
+        await Until(() => editor.Error.Text.Contains("福利"), "streamed verification");
+        Require(store.Load() == null, "Saved before final response");
+        Capture(main, directory, "02-stream");
+        await api.Write("短语｜turn down｜拒绝，婉拒\n词汇｜perks｜额外福利\n句式｜I was about to｜我正要……\n短语｜won me over｜赢得某人的好感或支持\n本句用法｜turn down the job 是拒绝这份工作。换成 turn down the volume，意思就变成了调低音量。\n关键结构｜turn down + 名词\n例句｜Why turn it down? 干吗拒绝？");
+        await api.Stream.Writer.WriteAsync("data: {\"type\":\"response.completed\"}\n\n"u8.ToArray());
+        await Until(() => tour.Verified.IsVisible, "verified result");
+        Require(api.Generations == 2 && tour.Translation.Text.Contains("福利") && main.Result.Text == "Keep this draft." &&
+            store.Load() is { AllowText: true, Model: "English" }, "Duplicate validation, lost draft or incorrect card");
+        Capture(main, directory, "02-verified");
+        tour.Back();
+        Capture(main, directory, "02-saved");
+        Click(tour.Next);
+        tour.Token.Password = "bad";
+        Click(tour.Next);
+        await Until(() => api.Tokens == 1 && !main.Memo.Busy, "token failure");
+        Require(!main.Memo.Connected && tour.Login.IsVisible, "Failed token advanced");
+        Capture(main, directory, "03-failed");
+        tour.Automatic.IsChecked = false;
+        tour.Token.Password = "valid";
+        Click(tour.Next);
+        await Until(() => tour.Step == SetupStep.Video, "validated memo transition");
+        tour.Back();
+        Capture(main, directory, "03-connected");
+        Require(main.Memo.Connected && !main.Memo.Automatic && !tour.Login.IsVisible, "Wrong saved preference");
+        main.Close();
+        string file = Path.Combine(folder, "maimemo.dat");
+        using (var locked = File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            main = await Start();
+            Capture(main, directory, "03-locked");
+            main.Close();
+            main = await Start(true);
+            tour = main.Tour!;
+            Capture(main, directory, "03-locked-compact");
+            Click(tour.Next);
+            Require(main.Memo.ReadFailed && api.Tokens == 2 && tour.Next.IsEnabled, "Locked retry sent request");
+        }
+        Click(tour.Next);
+        Require(main.Memo.Connected && !main.Memo.Automatic && api.Tokens == 2, "Manual recovery submitted");
+        issue = "Windows 当前不支持窗口取帧。";
+        Click(tour.Next);
+        Capture(main, directory, "04-screen-compact");
+        Click(tour.Skip);
+        Capture(main, directory, "05-manual-ai");
+        main.Close();
+        issue = null;
+        main = await Start();
+        Require(main.Tour?.Step == SetupStep.Ready, "Ready step lost");
+        Capture(main, directory, "05-ready");
+        Click(main.Tour!.Next);
+        main.Close();
+        main = await Start();
+        Require(main.Tour == null, "Configured upgrade interrupted");
+        Click(main.Settings);
+        var page = main.Preferences!;
+        Require(!page.Troubleshooting.IsExpanded && page.ShowTray.IsChecked == true, "Preference defaults");
+        page.ShowTray.IsChecked = false;
+        page.ShowTray.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        page.RecheckVideo.BringIntoView();
+        await Task.Delay(60);
+        main.ApplyTheme(true);
+        Capture(main, directory, "permission-on");
+        main.ApplyTheme(false);
+        issue = "Windows 当前不支持窗口取帧。";
+        Click(page.RecheckVideo);
+        Capture(main, directory, "permission-off");
+        page.ShowTray.BringIntoView();
+        page.SettingsScroll.ScrollToEnd();
+        await Task.Delay(60);
+        Capture(main, directory, "menu-bar");
+        Click(page.LocalChoice);
+        Require(store.Read() is { LocalOnly: true, Profiles: [{ AllowText: true }] }, "Local erased permission");
+        Click(main.Settings);
+        Capture(main, directory, "settings-local");
+        Require(main.Preferences!.ShowTray.IsChecked == false, "Lost tray preference");
+        Click(ConnectionButton(main.Preferences, 0, false));
+        Require(store.Load() is { AllowText: true, Model: "English" } && api.Generations == 2, "Switch revalidated");
+        main.Close();
+        File.WriteAllBytes(file, System.Security.Cryptography.ProtectedData.Protect(
+            """{"Token":"","Automatic":false,"Expired":true}"""u8.ToArray(), null,
+            System.Security.Cryptography.DataProtectionScope.CurrentUser));
+        store.Remember(SetupStep.Memo);
+        main = await Start();
+        tour = main.Tour!;
+        Require(main.Memo.Expired && tour.Login.IsVisible && !tour.Next.IsEnabled &&
+            tour.Automatic.IsChecked == false && tour.Instruction.Text.Contains("同一"), "Expired credentials lost preference");
+        Capture(main, directory, "03-expired");
+        tour.Token.Password = "replacement";
+        Click(tour.Next);
+        await Until(() => tour.Step == SetupStep.Video, "renewed token");
+        Require(main.Memo.Connected && !main.Memo.Automatic && api.Tokens == 3, "Renewal changed automatic mode");
+        Click(tour.Next);
+        Click(tour.Next);
+        main.Close();
+        File.Delete(file);
+        File.Delete(file + ".auto");
+        Console.WriteLine("PASS five-step resume, draft isolation, anonymous probes, SSE, retry, token lock, fallback, local switch");
     }
 
     private static void Capture(Window window, string? directory, string name)

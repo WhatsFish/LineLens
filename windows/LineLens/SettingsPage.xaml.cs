@@ -22,7 +22,8 @@ public partial class SettingsPage : UserControl, IDisposable
     private readonly SettingsStore store;
     internal ModelSettings? Value { get; private set; }
     internal string[] Models { get; private set; } = [];
-    private bool FirstConnection => editing == null || editing.NeedsValidation || !editing.AllowText ||
+    private bool guided;
+    private bool FirstConnection => guided || editing == null || editing.NeedsValidation || !editing.AllowText ||
         editing.Provider != SelectedProvider || editing.PresetId != SelectedId || editing.Address != Address.Text.Trim();
     private readonly HttpClient? transport;
     private StudyCard? SampleCard { get; set; }
@@ -39,6 +40,7 @@ public partial class SettingsPage : UserControl, IDisposable
         Build.Text = $"LineLens · Windows {version[0]} · 构建 {revision[..Math.Min(10, revision.Length)]}";
         Entries.Text = timings?.Entries.Count > 0 ? string.Join("\n\n", timings.Entries) : "还没有精读或查词记录。";
         this.store = store;
+        ShowTray.IsChecked = store.TrayVisible;
         this.transport = transport;
         if (!store.Exists && current is { Model.Length: > 0 }) temporary = current;
         local = nearby ?? [];
@@ -55,7 +57,12 @@ public partial class SettingsPage : UserControl, IDisposable
         Loaded += (_, _) =>
         {
             if (disposed) return;
-            if (Shortcuts.IsExpanded) LoadShortcuts(Shortcuts, new RoutedEventArgs());
+            if (guided) return;
+            CheckVideo(this, new());
+            bool showShortcuts = Shortcuts.IsExpanded;
+            Shortcuts.IsExpanded = true;
+            LoadShortcuts();
+            if (showShortcuts) RevealSection(Shortcuts, new());
             else if (ConnectionList.IsVisible) Detect.Focus();
             else Service.Focus();
             RefreshConnections(this, new());
@@ -103,6 +110,101 @@ public partial class SettingsPage : UserControl, IDisposable
         resetPermission = (_, _) => Changed(recipient: true);
         modelText.AddValueChanged(Model, resetPermission);
         UpdateOptions();
+    }
+
+    internal void BeginSetup(string id)
+    {
+        if (unreadable) throw new StudyException("无法读取已有模型设置，请在设置中检查连接。");
+        guided = true;
+        var provider = id switch
+        {
+            "custom" => Provider.Custom, "magpie" => Provider.Magpie,
+            "deepseek" => Provider.DeepSeek, "openai" => Provider.OpenAI, _ => Provider.Catalog
+        };
+        string? catalog = provider == Provider.Catalog ? id : null;
+        var preset = ModelPreset.Resolve(provider, catalog);
+        string address = ModelSettings.DefaultAddress(provider, catalog);
+        var detected = local.FirstOrDefault(p => p.Profile.ServiceId == id);
+        var saved = connections.Profiles.FirstOrDefault(p => p.ServiceId == id && p.Address == address);
+        BeginEdit(saved ?? detected?.Profile ?? new ModelSettings
+        {
+            Provider = provider, PresetId = catalog, Model = preset?.Models.FirstOrDefault() ?? "",
+            Key = "", Chat = provider != Provider.Magpie && preset?.Protocol != "responses", Address = address
+        }, detected?.Ids);
+        Toolbar.Visibility = Preferences.Visibility = About.Visibility = Service.Visibility = ProviderLabel.Visibility =
+            Remove.Visibility = Test.Visibility = Visibility.Collapsed;
+        SettingsScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+        Layout.Margin = new Thickness(0);
+        ProviderTitle.Visibility = Visibility.Visible;
+        ProviderTitle.Text = preset?.Name ?? (provider == Provider.Magpie ? "Magpie" : "自定义接口");
+        ProviderHint.Text = preset?.Hint ?? "";
+        ShareText.ToolTip = ModelSettings.Disclosure;
+        Enable.HorizontalAlignment = HorizontalAlignment.Stretch;
+        Enable.Height = 40;
+        SampleNote.Text = "验证会发送固定例句，可能消耗服务商额度。精读时会发送台词和相关上下文，截图留在本机。";
+        Editor.Children.Remove(SampleNote);
+        Editor.Children.Add(SampleNote);
+        Advanced.IsExpanded = false;
+        Advanced.Margin = new Thickness(0, 14, 0, 10);
+        ModelHelp.Visibility = Visibility.Collapsed;
+        if (provider == Provider.Custom)
+        {
+            AdvancedFields.Children.Remove(AddressField);
+            AdvancedFields.Children.Remove(ProtocolField);
+            Editor.Children.Insert(2, AddressField);
+            Editor.Children.Insert(3, ProtocolField);
+        }
+        else if (provider != Provider.Magpie)
+            AddressField.Visibility = ProtocolField.Visibility = Visibility.Collapsed;
+        if (preset is { Local: false })
+        {
+            Editor.Children.Remove(ModelField);
+            AdvancedFields.Children.Insert(0, ModelField);
+        }
+        else
+        {
+            Editor.Children.Remove(ModelField);
+            Editor.Children.Insert(Editor.Children.IndexOf(Advanced), ModelField);
+            if (provider != Provider.Custom)
+            {
+                Editor.Children.Remove(KeyPanel);
+                AdvancedFields.Children.Add(KeyPanel);
+                if (detected != null)
+                {
+                    ModelLabel.Text = "模型";
+                    Refresh.Visibility = Visibility.Collapsed;
+                    Advanced.Expanded += (_, _) => Refresh.Visibility = Visibility.Visible;
+                    Advanced.Collapsed += (_, _) => Refresh.Visibility = Visibility.Collapsed;
+                }
+                else ProviderHint.Text = "请启动本机服务并加载文本模型，然后获取列表。";
+            }
+        }
+        Editor.Children.Remove(FastPanel);
+        AdvancedFields.Children.Add(FastPanel);
+        UpdateOptions();
+    }
+
+    private async void CheckVideo(object sender, RoutedEventArgs e)
+    {
+        if (Window.GetWindow(this) is not MainWindow main || !RecheckVideo.IsEnabled) return;
+        RecheckVideo.IsEnabled = false;
+        VideoStatus.Text = "检测中…";
+        string? issue = await main.VideoCheck(main.Follow.UseSystemOcr);
+        if (disposed) return;
+        VideoIssue.Text = issue ?? "";
+        VideoStatus.Text = issue == null ? "✓  组件可用" : "不可用";
+        RecheckVideo.IsEnabled = true;
+    }
+
+    private void ToggleTray(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            store.SetTrayVisible(ShowTray.IsChecked == true);
+            (Window.GetWindow(this) as MainWindow)?.UpdateTrayPreference();
+            TrayError.Text = "";
+        }
+        catch (StudyException ex) { ShowTray.IsChecked = store.TrayVisible; TrayError.Text = ex.Message; }
     }
 
     internal void ApplyTheme(bool dark)
@@ -186,9 +288,8 @@ public partial class SettingsPage : UserControl, IDisposable
         }, System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
-    private void LoadShortcuts(object sender, RoutedEventArgs e)
+    private void LoadShortcuts()
     {
-        RevealSection(sender, e);
         if (Window.GetWindow(this) is not MainWindow { Bindings: { } keys } main || ShortcutRows.Children.Count > 0) return;
         foreach (var action in Enum.GetValues<VideoAction>())
         {
@@ -221,7 +322,12 @@ public partial class SettingsPage : UserControl, IDisposable
                     ShortcutStatus.Text = ex.Message;
                 }
             };
-            var label = action switch { VideoAction.Study => "暂停精读", VideoAction.Follow => "切换跟看", _ => "遮中文" };
+            var label = action switch
+            {
+                VideoAction.Study => connections.LocalOnly ? "暂停查词" : "暂停精读",
+                VideoAction.Follow => "切换跟看",
+                _ => "遮中文"
+            };
             row.Children.Add(new TextBlock { Text = label, Width = 80, VerticalAlignment = VerticalAlignment.Center });
             row.Children.Add(modifiers);
             row.Children.Add(key);
@@ -257,6 +363,16 @@ public partial class SettingsPage : UserControl, IDisposable
         Enable.Content = FirstConnection && allowed && SampleCard == null ? "验证并保存" :
             editing != connections.Active ? "保存并使用" : "保存模型设置";
         Refresh.IsEnabled = Enable.IsEnabled = pending == null;
+        if (guided)
+        {
+            ShareText.Content = ModelPreset.Resolve(SelectedProvider, SelectedId) is { Local: false }
+                ? new TextBlock { Text = $"允许向 {ProviderTitle.Text} 的 {Model.Text} 发送文字", TextWrapping = TextWrapping.Wrap }
+                : "允许向上方服务和所选模型发送文字";
+            Enable.Content = "验证并连接";
+            Enable.IsEnabled = pending == null && allowed && !string.IsNullOrWhiteSpace(Model.Text) &&
+                !string.IsNullOrWhiteSpace(Address.Text) &&
+                (ModelPreset.Resolve(SelectedProvider, SelectedId) is not { Local: false } || !string.IsNullOrWhiteSpace(Secret.Password));
+        }
         Test.IsEnabled = allowed && pending == null;
         UpdateActivity();
     }
@@ -295,8 +411,12 @@ public partial class SettingsPage : UserControl, IDisposable
                 var card = await Tutor.ValidateAsync(draft, current.Token, progress =>
                 {
                     if (pending == current && !current.IsCancellationRequested)
-                        Error.Text = progress.WaitStatus ?? "正在验证例句…";
-                });
+                        Error.Text = progress.WaitStatus ?? (guided ? Error.Text : "正在验证例句…");
+                }, onboarding: guided, preview: guided ? partial =>
+                {
+                    if (pending == current && !current.IsCancellationRequested)
+                        Error.Text = "正在验证例句…\n" + partial.Split('\n', 2)[0];
+                } : null);
                 if (current.IsCancellationRequested) return;
                 SampleCard = card;
                 Error.Text = "精读通过 · " + card.Translation;
@@ -347,7 +467,7 @@ public partial class SettingsPage : UserControl, IDisposable
 
     private void Save(object sender, RoutedEventArgs e)
     {
-        if (pending != null) return;
+        if (disposed || pending != null || guided && !Enable.IsEnabled) return;
         if (unreadable && MessageBox.Show(Window.GetWindow(this), "无法读取原有连接。确认用新配置替换所有连接和密钥？",
             "替换模型设置", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
             return;

@@ -102,7 +102,7 @@ public partial class SettingsPage
         using var operation = new CancellationTokenSource();
         download = operation;
         UpdateActivity();
-        CheckUpdate.IsEnabled = Configuration.IsEnabled = Diagnostics.IsEnabled = false;
+        CheckUpdate.IsEnabled = Preferences.IsEnabled = Configuration.IsEnabled = Diagnostics.IsEnabled = false;
         Install.Content = "取消下载";
         UpdateStatus.Text = "正在下载并校验安装程序…";
         try
@@ -119,7 +119,7 @@ public partial class SettingsPage
         {
             download = null;
             Install.Content = "下载并退出升级";
-            CheckUpdate.IsEnabled = Configuration.IsEnabled = Diagnostics.IsEnabled = true;
+            CheckUpdate.IsEnabled = Preferences.IsEnabled = Configuration.IsEnabled = Diagnostics.IsEnabled = true;
             UpdateActivity();
         }
     }
