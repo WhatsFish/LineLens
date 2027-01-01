@@ -97,6 +97,7 @@ struct Caption: Identifiable {
     let time = Date()
     #endif
     var text: String
+    var still: CaptionStill?
     var points: [StudyPoint] = []
     var hint: String?
     var pending = false
@@ -422,7 +423,7 @@ enum FollowError: Error { case closed, changed, hidden }
                             } else { subtitleOverlay.hide() }
                         })
                     try Task.checkCancellation()
-                    if source != nil { record(capture.text) }
+                    if source != nil { record(capture.text, input: controller?.saveStills == true ? capture.still : nil) }
                     if mask == .automatic {
                         // Include capture and OCR in the frame budget instead of adding a fixed pause.
                         let remaining = Duration.milliseconds(120) - started.duration(to: .now)
@@ -482,7 +483,13 @@ enum FollowError: Error { case closed, changed, hidden }
         resize()
         controller?.updateIcon()
     }
-    func record(_ text: String, at now: Date = Date()) {
+    func clearStills() {
+        var updated = lines
+        for i in updated.indices { updated[i].still = nil }
+        lines = updated
+    }
+
+    func record(_ text: String, at now: Date = Date(), input: SceneInput? = nil) {
         guard text.contains(where: { $0.isLetter || $0.isNumber }) else {
             current = nil
             status = "等待英文字幕…"
@@ -490,6 +497,8 @@ enum FollowError: Error { case closed, changed, hidden }
         }
         status = "跟看中"
         let update = stream.ingest(text, at: now, last: lines.last?.text)
+        guard !update.sentences.isEmpty else { current = lines.last?.id; return }
+        let still = input.map(CaptionStill.init)
         for (position, sentence) in update.sentences.enumerated() {
             var caption = Caption(text: sentence)
             if position == 0, update.replace, let last = lines.last {
@@ -498,16 +507,18 @@ enum FollowError: Error { case closed, changed, hidden }
                 caption.points = []
                 caption.analyzed = false
             }
+            caption.still = still
             caption.hint = extracting ? CaptionHint.local(sentence) : nil
             caption.pending = extracting
             if position == 0 && update.replace {
                 lines[lines.count - 1] = caption
             } else {
                 lines.append(caption)
+                if lines.count > 120 { lines[lines.count - 121].still = nil }
             }
         }
         current = lines.last?.id
-        if !update.sentences.isEmpty { processPending() }
+        processPending()
     }
     func explain(_ caption: Caption) { controller?.study(caption) }
     func chooseExtraction(_ enabled: Bool) {
@@ -764,7 +775,7 @@ struct FollowView: View {
                                                 }.fixedSize(horizontal: false, vertical: true)
                                                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                                             }.buttonStyle(CaptionStyle())
-                                            BookmarkButton(book: book, entry: item.entry, original: item.point.quote)
+                                            BookmarkButton(book: book, entry: item.entry, original: item.point.quote, still: item.caption.still)
                                         }.padding(.vertical, 10)
                                         Divider()
                                     }

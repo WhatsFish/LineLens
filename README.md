@@ -2,11 +2,11 @@
 <h1 align="center">LineLens · 台词精读</h1>
 <p align="center">看英文视频时，暂停一下，弄懂刚才那句话。</p>
 <p align="center">LineLens 在本机识别视频窗口里的英文字幕，结合台词讲解生词和习语。错过一句？从跟看历史里点回来。</p>
-<p align="center"><a href="https://github.com/WhatsFish/LineLens/releases/download/stable-0.9.5/LineLens-0.9.5-arm64.dmg">下载 macOS 版</a> · <a href="https://github.com/WhatsFish/LineLens/releases/download/stable-0.9.0/LineLens-0.9.0-preview-win-x64-unsigned-setup.exe">下载 Windows 安装向导</a> · <a href="https://whatsfish.github.io/LineLens/">官网</a> · <a href="https://github.com/WhatsFish/LineLens/issues/new/choose">反馈问题</a></p>
+<p align="center"><a href="https://github.com/WhatsFish/LineLens/releases/download/stable-0.9.6/LineLens-0.9.6-arm64.dmg">下载 macOS 版</a> · <a href="https://github.com/WhatsFish/LineLens/releases/download/stable-0.9.0/LineLens-0.9.0-preview-win-x64-unsigned-setup.exe">下载 Windows 安装向导</a> · <a href="https://whatsfish.github.io/LineLens/">官网</a> · <a href="https://github.com/WhatsFish/LineLens/issues/new/choose">反馈问题</a></p>
 
 | 平台 | 当前进展 | 运行环境 |
 | --- | --- | --- |
-| **macOS** | [0.9.5 正式版](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.9.5)，应用和 DMG 均已通过 Apple 公证 | Apple 芯片 · macOS 14+ |
+| **macOS** | [0.9.6 正式版](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.9.6)，应用和 DMG 均已通过 Apple 公证 | Apple 芯片 · macOS 14+ |
 | **Windows** | [0.9.0 未签名预览版、备用 ZIP 与校验文件](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.9.0)，支持精读、跟看和[本地单词本](windows/README.md#单词本与墨墨) | Windows 11 22H2+ · x64 · 自带 .NET 10 和离线 OCR |
 
 ## 每个词都认识，整句却没看懂？
@@ -32,7 +32,7 @@
 
 ### macOS 正式版
 
-1. [下载 0.9.5 DMG](https://github.com/WhatsFish/LineLens/releases/download/stable-0.9.5/LineLens-0.9.5-arm64.dmg)，打开后把 LineLens 拖到「应用程序」。也可以[从源码构建](#从源码构建)。
+1. [下载 0.9.6 DMG](https://github.com/WhatsFish/LineLens/releases/download/stable-0.9.6/LineLens-0.9.6-arm64.dmg)，打开后把 LineLens 拖到「应用程序」。也可以[从源码构建](#从源码构建)。
 2. 点「开始设置」连接 AI、配置墨墨和开启屏幕录制，各项均可跳过。选择本地查词后，可在主页点「试一句」，再点 turn 听发音、收藏单词或短语。已有用户在「设置 → 学习方式」切换。内置 [ECDICT](shared/ECDICT-LICENSE.txt) 常用词与短语，macOS 15 起可按需下载系统语言包翻译整句。
 3. 要从视频取句，请在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」中允许 LineLens 访问屏幕，按系统提示重新打开应用。
 
@@ -74,6 +74,8 @@ Windows 默认键有冲突时，整组改用 `Ctrl+1` 和 `Ctrl+2`，以主页�
 ### macOS 单词本
 
 在精读、指定查词或跟看小结中点星标，保存当前知识点。单词本保留英文原句，尽量将词汇和短语还原为词典形式，例如 *looked up to* 收藏为 *look up to*。同一表达在不同原句中可以分别记笔记。打开「单词本」可搜索、筛选、编辑和批量删除，也可导出 Anki 文本、CSV 或 JSON 备份。
+
+**Mac 台词画面** 在设置中开启「收藏时保存台词画面」后，再从视频精读或跟看中收藏。单词本可查看画面和窗口标题，详情页可单独移除画面。跟看暂存最近 120 条字幕的画面，过早的历史、手动输入或黑屏时保存文字。浏览器按字幕位置估算裁切，可能包含页面内容。图片和来源仅保存在本机，文字备份、导出和墨墨同步均不包含图片及来源。
 
 **墨墨同步（Beta）** 在「单词本 → 连接墨墨」或设置中验证墨墨开放 API 个人令牌。请在墨墨 App 打开自动同步。启用 LineLens 的自动同步后，已有及新收藏的词汇、短语和搭配会按表达去重后加入学习计划。Mac 版先查询收藏的原表达，未命中时尝试常见词形和短语变体。单词本保留原表达，并显示墨墨实际匹配的写法。取消本地收藏不会删除墨墨学习记录。令牌存入 macOS 钥匙串，过期后仍可本地收藏。在 Mac 的「墨墨背单词 → …」中点「更新令牌」，粘贴同一账号的新令牌并选择「验证并更新」。已开启自动同步时会补同步待处理的词条。切换账号请先断开连接。
 

@@ -367,7 +367,7 @@ struct StudyView: View {
                     Text(phrase.expression).bold()
                     Text(phrase.meaning)
                     Spacer()
-                    BookmarkButton(book: state.notebook, entry: phrase, original: phrase.expression)
+                    BookmarkButton(book: state.notebook, entry: phrase, original: phrase.expression, still: state.readingStill)
                 }
             }
         } else if let card = state.lookupParent?.card ?? state.card { overview(card) }
@@ -377,7 +377,7 @@ struct StudyView: View {
                            selection: state.selectedWord, lookup: lookUp)
                 if topic.kind != "句式" { PronunciationButton(text: topic.label) }
                 if let entry = state.wordMode ? state.lookupParent?.entry : state.currentEntry {
-                    BookmarkButton(book: state.notebook, entry: entry, original: topic.expression)
+                    BookmarkButton(book: state.notebook, entry: entry, original: topic.expression, still: state.readingStill)
                 }
             }
             if state.wordMode && state.card != nil { Divider() }
@@ -401,7 +401,7 @@ struct StudyView: View {
                             .lineSpacing(3).textSelection(.enabled)
                         Spacer(minLength: 2)
                         if let entry = state.currentEntry {
-                            BookmarkButton(book: state.notebook, entry: entry, original: topic.expression)
+                            BookmarkButton(book: state.notebook, entry: entry, original: topic.expression, still: state.readingStill)
                         }
                     }
                 }

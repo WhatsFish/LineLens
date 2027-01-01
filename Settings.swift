@@ -59,6 +59,12 @@ struct SettingsView: View {
             if !state.shortcutError.isEmpty { Text(state.shortcutError).foregroundStyle(.orange) }
         }.controlSize(.regular)
         Divider()
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle("收藏时保存台词画面", isOn: $state.saveStills).toggleStyle(.switch).controlSize(.small)
+            Text("保存视频窗口画面和标题，可能包含网页内容。仅存本机，文字备份不含图片。")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        Divider()
         MaiMemoSettings(sync: state.maiMemo, book: state.notebook)
         Divider()
         MenuBarPreference(state: state)

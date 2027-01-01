@@ -5,6 +5,7 @@ struct BookmarkButton: View {
     @ObservedObject var book: Notebook
     let entry: NotebookEntry
     let original: String?
+    let still: CaptionStill?
     @State private var removing: NotebookEntry?
     var body: some View {
         let saved = book.entries.first { $0.key == entry.key } ?? book.entries.first {
@@ -16,7 +17,7 @@ struct BookmarkButton: View {
             } else {
                 book.perform {
                     if let saved { try book.remove([saved.id]) }
-                    else { try book.save(entry) }
+                    else { try book.save(entry, still: still) }
                 }
             }
         } label: {
@@ -82,7 +83,7 @@ struct NotebookView: View {
                     Button("导出 Anki 文本…") { export("Anki.txt", NotebookExport.anki(scope)) }.disabled(scope.isEmpty)
                     Button("导出 CSV…") { export("Notebook.csv", NotebookExport.csv(scope)) }.disabled(scope.isEmpty)
                     Divider()
-                    Button("备份整个单词本…") {
+                    Button("备份单词本文字…") {
                         book.perform { _ = try saveFile("LineLens-Backup.json", content: book.backup()) }
                     }.disabled(book.entries.isEmpty)
                     Button("合并本地备份…") { restore() }
@@ -164,32 +165,39 @@ struct NotebookView: View {
                 if !selection.insert(item.id).inserted { selection.remove(item.id) }
             } else { detail = item }
         } label: {
-            HStack(spacing: 10) {
-                if selecting { Image(systemName: selection.contains(item.id) ? "checkmark.circle.fill" : "circle").foregroundStyle(.tint) }
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack {
-                        Text(item.expression).font(.system(size: 17, weight: .semibold, design: .serif))
-                        Text(LearningCard.formatted(item.meaning)).foregroundStyle(.secondary).lineLimit(1)
-                        Spacer()
-                        Text(item.kind).font(.caption.bold()).foregroundStyle(.tint)
+            HStack(spacing: 14) {
+                if selecting {
+                    Image(systemName: selection.contains(item.id) ? "checkmark.circle.fill" : "circle").foregroundStyle(.tint)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(item.expression)
+                        .font(.system(size: 18, weight: .semibold, design: .serif))
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(item.kind).font(.caption.weight(.medium)).foregroundStyle(.tint).fixedSize()
+                        Text(LearningCard.formatted(item.meaning)).lineLimit(2)
+                        if item.eligible && sync.connected && book.data.imported.contains(item.term) && book.data.matchedSpellings[item.term] == nil {
+                            Image(systemName: "checkmark.circle").font(.caption).foregroundStyle(.secondary)
+                                .help("已在墨墨学习计划").accessibilityLabel("已在墨墨学习计划")
+                        }
                     }
-                    Text(item.sentence).foregroundStyle(.secondary).lineLimit(2)
+                    Text(item.sentence).font(.callout).foregroundStyle(.secondary).lineSpacing(2).lineLimit(2)
                     if item.eligible && sync.connected {
                         Group {
-                            if book.data.imported.contains(item.term) {
-                                let spelling = book.data.matchedSpellings[item.term]
-                                Label(spelling.map { "墨墨已收录 · " + $0 } ?? "已在墨墨学习计划", systemImage: "checkmark.circle")
-                                    .foregroundStyle(.tint)
+                            if let spelling = book.data.matchedSpellings[item.term] {
+                                Label("墨墨已收录 · " + spelling, systemImage: "checkmark.circle").foregroundStyle(.secondary)
                             } else if sync.unmatched.contains(item.term) {
                                 Label("仅本地 · 墨墨词库未匹配", systemImage: "internaldrive").foregroundStyle(.secondary)
-                            } else {
+                            } else if !book.data.imported.contains(item.term) {
                                 Label("已收藏 · 墨墨待确认", systemImage: "clock").foregroundStyle(.secondary)
                             }
                         }.font(.caption)
                     }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                if let id = book.data.stills[item.id] {
+                    StillView(book: book, id: id, compact: true)
                 }
-                if !selecting { Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary) }
-            }.padding(.vertical, 12).contentShape(Rectangle())
+            }.padding(.vertical, 14).contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
     private func export(_ name: String, _ text: String) {
@@ -206,7 +214,46 @@ struct NotebookView: View {
     }
 }
 
-private struct EntryDetail: View {
+private struct StillView: View {
+    let book: Notebook
+    let id: UUID
+    let compact: Bool
+    @State private var image: NSImage?
+    @State private var title = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let image {
+                if compact {
+                    Image(nsImage: image).resizable().scaledToFill().frame(width: 112, height: 63)
+                        .clipShape(RoundedRectangle(cornerRadius: 7)).help(title)
+                } else {
+                    Image(nsImage: image).resizable().scaledToFit().frame(maxHeight: 196)
+                        .clipShape(RoundedRectangle(cornerRadius: 9))
+                    Text(title).font(.caption).foregroundStyle(.secondary).lineLimit(1).help(title)
+                }
+            }
+        }
+        .frame(width: compact ? 112 : nil, height: compact ? 63 : nil)
+        .onAppear { load() }
+        .onChange(of: id) { _, _ in load() }
+    }
+
+    private func load() {
+        image = nil
+        guard let saved = book.still(id) else { return }
+        title = saved.source
+        if compact, let source = CGImageSourceCreateWithData(saved.jpeg as CFData, nil),
+           let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+               kCGImageSourceCreateThumbnailFromImageAlways: true,
+               kCGImageSourceThumbnailMaxPixelSize: 224
+           ] as CFDictionary) {
+            image = NSImage(cgImage: thumbnail, size: .zero)
+        } else { image = NSImage(data: saved.jpeg) }
+    }
+}
+
+struct EntryDetail: View {
     @ObservedObject var book: Notebook
     @State var item: NotebookEntry
     @Environment(\.dismiss) private var dismiss
@@ -250,6 +297,9 @@ private struct EntryDetail: View {
                             PronunciationRow(text: item.expression, form: form?.rows.joined(separator: "  ") ?? "")
                         }
                         Text(LearningCard.formatted(item.meaning)).font(.title3.bold())
+                        if let id = book.data.stills[item.id] {
+                            StillView(book: book, id: id, compact: false)
+                        }
                         VStack(alignment: .leading, spacing: 6) {
                             Text(item.sentence).font(.body.bold())
                             if !item.translation.isEmpty { Text(LearningCard.formatted(item.translation)).foregroundStyle(.secondary) }
@@ -270,9 +320,13 @@ private struct EntryDetail: View {
             if !editing {
                 HStack {
                     Button("删除收藏", role: .destructive) { deleting = true }
+                    if book.data.stills[item.id] != nil {
+                        Spacer()
+                        Button("移除画面") { book.perform { try book.removeStill(for: item.id) } }
+                    }
                 }
             }
-        }.padding(20).frame(width: 420, height: 460)
+        }.padding(20).frame(width: 420, height: book.data.stills[item.id] == nil ? 460 : 540)
             .onReceive(book.$data) { snapshot in
                 guard item.pending, let updated = snapshot.entries.first(where: { $0.id == item.id }), !updated.pending else { return }
                 if editing {

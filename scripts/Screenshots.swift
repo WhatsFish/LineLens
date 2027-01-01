@@ -191,6 +191,27 @@ import SwiftUI
         try state.notebook.save(entry)
         state.showingNotebook = true
         try render("notebook", 520, 680, home)
+        let fixture = URL(fileURLWithPath: "docs/assets/scene.jpg")
+        let sampleImage = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithURL(fixture as CFURL, nil)!, 0, nil)!
+        let picture = sampleImage.cropping(to: CGRect(x: 0, y: 0, width: 1280, height: 720))!
+        let still = CaptionStill(SceneInput(image: picture, app: "Player", title: "Better Call Saul", browser: false, anchor: nil))
+        let preview = Notebook(url: nil)
+        let example = NotebookEntry(kind: "短语", expression: "dot the i’s and cross the t’s", meaning: "仔细核对每个细节",
+            sentence: "I’m gonna make sure they dot their i’s and cross their t’s.", translation: "我会保证他们不漏掉一丝细节。", sections: [])
+        let word = NotebookEntry(kind: "词汇", expression: "dot", meaning: "给字母加点",
+            sentence: example.sentence, translation: example.translation, sections: [])
+        try preview.save(word, still: still)
+        try preview.save(entry)
+        try preview.save(example, still: still)
+        let timeout = ContinuousClock.now + .seconds(3)
+        while preview.data.stills.count < 2 && ContinuousClock.now < timeout { await Task.yield() }
+        guard preview.data.stills[example.id] != nil else { throw Issue("Missing still") }
+        try render("still-list", 465, 540, NotebookView(book: preview, sync: state.maiMemo), dark: true)
+        let previewSync = MaiMemoSync(book: preview, defaults: connected, session: URLSession(configuration: .ephemeral),
+                                      readToken: { _ in "" }, storeToken: { _ in })
+        try preview.recordMatches([entry.term: entry.expression, word.term: word.expression])
+        try render("still-list-light", 520, 680, NotebookView(book: preview, sync: previewSync))
+        try render("still-detail", 420, 540, EntryDetail(book: preview, item: example))
         let domain = UUID().uuidString
         let lockedDefaults = UserDefaults(suiteName: domain)!
         defer { lockedDefaults.removePersistentDomain(forName: domain) }

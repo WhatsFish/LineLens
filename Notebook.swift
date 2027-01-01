@@ -1,6 +1,66 @@
 import SwiftUI
 import SQLite3
 import NaturalLanguage
+import ImageIO
+import UniformTypeIdentifiers
+
+struct SceneInput: Sendable {
+    let image: CGImage
+    let app: String
+    let title: String
+    let browser: Bool
+    let anchor: CGRect?
+
+    func encode() -> Data? {
+        var frame = image
+        if browser {
+            // Keep the picture above the OCR anchor and avoid browser chrome and sidebars.
+            guard let anchor else { return nil }
+            let width = CGFloat(image.width), height = CGFloat(image.height)
+            let bottom = min(height, height * (1 - anchor.minY + 0.07))
+            let available = bottom - height * 0.15
+            let cropWidth = min(width * 0.96, available * 16 / 9)
+            guard cropWidth >= 240 else { return nil }
+            let x = min(width - cropWidth, max(0, anchor.midX * width - cropWidth / 2))
+            let h = cropWidth * 9 / 16
+            guard let crop = image.cropping(to: CGRect(x: x, y: bottom - h, width: cropWidth, height: h).integral) else { return nil }
+            frame = crop
+        }
+        let scale = min(1, 960 / CGFloat(max(frame.width, frame.height)))
+        let w = Int(CGFloat(frame.width) * scale), h = Int(CGFloat(frame.height) * scale)
+        guard w > 0, h > 0, let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        context.interpolationQuality = .medium
+        context.draw(frame, in: CGRect(x: 0, y: 0, width: w, height: h))
+        guard let resized = context.makeImage(), let pixels = context.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        // Ignore black video surfaces even when subtitles or controls are visible at the edges.
+        var visible = 0
+        for y in 0..<12 {
+            for x in 0..<16 {
+                let offset = (h * (y + 4) / 20) * context.bytesPerRow + (w * (x + 2) / 20) * 4
+                if max(pixels[offset], pixels[offset + 1], pixels[offset + 2]) > 12 { visible += 1 }
+            }
+        }
+        guard visible >= 5 else { return nil }
+        let bytes = NSMutableData()
+        guard let output = CGImageDestinationCreateWithData(bytes, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(output, resized, [kCGImageDestinationLossyCompressionQuality: 0.76] as CFDictionary)
+        guard CGImageDestinationFinalize(output) else { return nil }
+        return bytes as Data
+    }
+}
+
+struct CaptionStill {
+    let id = UUID()
+    let source: String
+    let jpeg: Task<Data?, Never>
+
+    init(_ input: SceneInput) {
+        let title = input.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        source = title.isEmpty || title.contains("://") || title.hasPrefix("/") ? input.app : String(title.prefix(140))
+        jpeg = Task.detached(priority: .utility) { input.encode() }
+    }
+}
 
 extension LearningCard.Topic {
     var bookmarkExpression: String { bookmarkExpression(in: expression) }
@@ -95,8 +155,9 @@ struct NotebookData: Codable, Equatable {
     var entries: [NotebookEntry] = []
     var imported: Set<String> = []
     var matchedSpellings: [String: String] = [:]
+    var stills: [UUID: UUID] = [:]
 
-    // Remote spellings belong to this account only. Keep v1 backups portable.
+    // Remote spellings and stills are local. Keep v1 backups portable.
     enum CodingKeys: String, CodingKey { case version, entries, imported }
 
     // Leave confirmed spellings and explicit edits alone. Keep both notes
@@ -151,6 +212,8 @@ struct NotebookData: Codable, Equatable {
             sqlite3_busy_timeout(db, 500)
             try execute("CREATE TABLE IF NOT EXISTS entries_v1 (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
             try execute("CREATE TABLE IF NOT EXISTS maimemo (term TEXT PRIMARY KEY)")
+            try execute("CREATE TABLE IF NOT EXISTS stills (id TEXT PRIMARY KEY, source TEXT NOT NULL, jpeg BLOB NOT NULL)")
+            try execute("CREATE TABLE IF NOT EXISTS entry_stills (entry TEXT PRIMARY KEY, still TEXT NOT NULL)")
             try execute("CREATE TABLE IF NOT EXISTS maimemo_matches (term TEXT PRIMARY KEY, spelling TEXT NOT NULL)")
             try reload()
         } catch {
@@ -189,6 +252,10 @@ struct NotebookData: Codable, Equatable {
             let pair = try self.decoder.decode([String].self, from: Data(value.utf8))
             snapshot.matchedSpellings[pair[0]] = pair[1]
         }
+        try execute("SELECT json_array(entry, still) FROM entry_stills JOIN entries_v1 ON entry = entries_v1.id") { value in
+            let pair = try self.decoder.decode([UUID].self, from: Data(value.utf8))
+            snapshot.stills[pair[0]] = pair[1]
+        }
         snapshot.resolveLegacyEntries(confirmed: snapshot.imported)
         data = snapshot
     }
@@ -201,7 +268,7 @@ struct NotebookData: Codable, Equatable {
             return false
         }
     }
-    private func change(_ edit: (inout NotebookData) throws -> Void) throws {
+    private func change(attachment: (CaptionStill, Data)? = nil, _ edit: (inout NotebookData) throws -> Void) throws {
         guard db != nil else { throw Issue("无法打开单词本，请检查本地存储后重启。") }
         var next = data
         try edit(&next)
@@ -234,6 +301,16 @@ struct NotebookData: Codable, Equatable {
             for (term, spelling) in next.matchedSpellings where data.matchedSpellings[term] != spelling {
                 try execute("INSERT OR REPLACE INTO maimemo_matches VALUES (?,?)", [term, spelling])
             }
+            if let (still, jpeg) = attachment { try insertStill(still, jpeg: jpeg) }
+            if data.stills != next.stills {
+                for entry in data.stills.keys where next.stills[entry] == nil {
+                    try execute("DELETE FROM entry_stills WHERE entry=?", [entry.uuidString])
+                }
+                for (entry, still) in next.stills where data.stills[entry] != still {
+                    try execute("INSERT OR REPLACE INTO entry_stills VALUES (?,?)", [entry.uuidString, still.uuidString])
+                }
+                try execute("DELETE FROM stills WHERE id NOT IN (SELECT still FROM entry_stills)")
+            }
             try execute("COMMIT")
             data = next
         } catch {
@@ -241,7 +318,29 @@ struct NotebookData: Codable, Equatable {
             throw error
         }
     }
-    func save(_ item: NotebookEntry) throws {
+    private func insertStill(_ still: CaptionStill, jpeg: Data) throws {
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "INSERT OR IGNORE INTO stills VALUES (?,?,?)", -1, &statement, nil) == SQLITE_OK else { throw databaseError }
+        defer { sqlite3_finalize(statement) }
+        let copy = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        guard sqlite3_bind_text(statement, 1, still.id.uuidString, -1, copy) == SQLITE_OK,
+              sqlite3_bind_text(statement, 2, still.source, -1, copy) == SQLITE_OK,
+              jpeg.withUnsafeBytes({ sqlite3_bind_blob(statement, 3, $0.baseAddress, Int32($0.count), copy) }) == SQLITE_OK,
+              sqlite3_step(statement) == SQLITE_DONE else { throw databaseError }
+    }
+
+    func still(_ id: UUID) -> (source: String, jpeg: Data)? {
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT source, jpeg FROM stills WHERE id=?", -1, &statement, nil) == SQLITE_OK else { return nil }
+        defer { sqlite3_finalize(statement) }
+        let copy = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        guard sqlite3_bind_text(statement, 1, id.uuidString, -1, copy) == SQLITE_OK,
+              sqlite3_step(statement) == SQLITE_ROW, let source = sqlite3_column_text(statement, 0),
+              let bytes = sqlite3_column_blob(statement, 1) else { return nil }
+        return (String(cString: source), Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, 1))))
+    }
+
+    func save(_ item: NotebookEntry, still: CaptionStill? = nil) throws {
         var item = item
         if let old = entries.first(where: { $0.id == item.id }) {
             if old.sentence != item.sentence { item.wordIndex = nil }
@@ -255,9 +354,24 @@ struct NotebookData: Codable, Equatable {
                 snapshot.entries.insert(item, at: 0)
             }
         }
+        // Commit the text immediately. A late compression result must never revive a removed bookmark.
+        if let still {
+            Task {
+                guard let jpeg = await still.jpeg.value, entries.contains(where: { $0.id == item.id }) else { return }
+                perform {
+                    try change(attachment: (still, jpeg)) { $0.stills[item.id] = still.id }
+                }
+            }
+        }
+    }
+    func removeStill(for id: UUID) throws {
+        try change { $0.stills[id] = nil }
     }
     func remove(_ ids: Set<UUID>) throws {
-        try change { $0.entries.removeAll { ids.contains($0.id) } }
+        try change { snapshot in
+            snapshot.entries.removeAll { ids.contains($0.id) }
+            for id in ids { snapshot.stills[id] = nil }
+        }
     }
     func clearSyncState() throws {
         try change {

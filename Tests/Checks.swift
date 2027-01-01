@@ -1,4 +1,6 @@
 import Foundation
+import ImageIO
+import CoreGraphics
 
 @main enum Checks {
     @MainActor static func main() async throws {
@@ -242,6 +244,7 @@ import Foundation
         try await checkFirstRun()
         try await checkInlineLookup()
         try checkNotebook()
+        try await checkCaptionStills()
         try await checkMaiMemoMatches()
         try await checkMaiMemo()
 
@@ -836,6 +839,58 @@ import Foundation
         }
         print("PASS landmark recovery, grounded lookup and cached topic switching")
     }
+    @MainActor private static func checkCaptionStills() async throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "stills.sqlite")
+        let book = Notebook(url: url)
+        let inputURL = URL(fileURLWithPath: "design/macos/0.8.6/web-before.png")
+        let image = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithURL(inputURL as CFURL, nil)!, 0, nil)!
+        let input = SceneInput(image: image, app: "Player", title: "Sample episode", browser: false, anchor: nil)
+        let browser = SceneInput(image: image, app: "Browser", title: "https://example.org", browser: true,
+                                 anchor: CGRect(x: 0.3, y: 0.08, width: 0.4, height: 0.05))
+        let black = CGContext(data: nil, width: 420, height: 240, bitsPerComponent: 8, bytesPerRow: 0,
+                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        precondition(SceneInput(image: black.makeImage()!, app: "Player", title: "", browser: false, anchor: nil).encode() == nil)
+        let follow = FollowSession()
+        follow.record("Let's call it a day.", input: input)
+        let first = follow.latest!.still!
+        follow.record("Let's call it a day.", input: browser)
+        precondition(follow.latest?.still?.id == first.id)
+        follow.record("We can start tomorrow.", input: browser)
+        let second = follow.latest!.still!
+        let cropped = await second.jpeg.value
+        precondition(first.id != second.id && cropped != nil && second.source == "Browser")
+        let word = NotebookEntry(kind: "词汇", expression: "call", meaning: "宣布", sentence: follow.lines[0].text,
+                                 translation: "", sections: [])
+        let phrase = NotebookEntry(kind: "短语", expression: "call it a day", meaning: "收工", sentence: word.sentence,
+                                   translation: "", sections: [])
+        try book.save(word, still: follow.lines[0].still)
+        try book.save(phrase, still: first)
+        follow.clearStills()
+        precondition(follow.lines.allSatisfy { $0.still == nil })
+        let deadline = ContinuousClock.now + .seconds(3)
+        while book.data.stills.count < 2 && ContinuousClock.now < deadline { await Task.yield() }
+        precondition(book.data.stills == [word.id: first.id, phrase.id: first.id])
+        let reopened = Notebook(url: url)
+        let saved = reopened.still(first.id)!
+        let decoded = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithData(saved.jpeg as CFData, nil)!, 0, nil)!
+        precondition(saved.source == input.title && decoded.width == 960 && decoded.height == 540)
+        precondition(reopened.data.stills == book.data.stills)
+        let backup = try reopened.backup()
+        let text = String(decoding: backup, as: UTF8.self)
+        precondition(!text.contains(first.id.uuidString) && !text.contains(input.title))
+        try reopened.removeStill(for: word.id)
+        precondition(reopened.still(first.id) != nil && reopened.entries.count == 2)
+        try reopened.remove([phrase.id])
+        precondition(reopened.still(first.id) == nil && reopened.data.stills.isEmpty)
+        try reopened.save(phrase, still: second)
+        try reopened.remove([phrase.id])
+        await Task.yield()
+        precondition(reopened.still(second.id) == nil && reopened.data.stills.isEmpty)
+        print("PASS caption still identity, black frames, shared JPEG, restart, backup isolation and removal")
+    }
+
     @MainActor private static func checkNotebook() throws {
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

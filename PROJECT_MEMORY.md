@@ -96,6 +96,7 @@ macOS 0.7.0（Build 43）优先支持看剧时收藏、在本地整理和通过�
 - 本地按「类型、忽略大小写的表达、英文原句」去重。用 lukewarm coffee 和 lukewarm response 验证同词不同语境能各自保存。流式中收藏后应只补全对应卡片，取消收藏后迟到的结果不能重新添加。
 - macOS 的墨墨同步为 Beta，0.7.1（Build 44）起同一账号可直接更新令牌，401 后暂停请求并保留自动同步偏好。更换账号先断开，再连接以重建同步记录。Windows 对齐时验证失效后仍可本地收藏，重新连接后可补同步。OAuth 自动续期需另行验证。墨墨使用[官方开放 API](https://open.maimemo.com/) 的个人令牌，设置和单词本共用连接。开启自动同步后，只发送词汇、短语、搭配的表达。跨原句去重，查询词库和学习记录后直接加入学习计划，advance 为 false。部分写入时复查实际记录。取消收藏仅影响本机，句式与语境可随 Anki 导出。测试覆盖失效授权、重复词、部分写入和断开连接。
 - macOS · 墨墨先按原表达查询，仅对未命中项批量尝试受限词形和短语变体，不截取任意子串。按墨墨 ID 去重，远端确认后将结果映射回所有对应的本地表达。差异拼写存于 maimemo_matches，随账号断开清除，不写入跨端备份。用 checkMaiMemoMatches 验证共享 ID、按原表达回写、仅核对和重开。
+- macOS · 「收藏时保存台词画面」默认关闭。开启后按识别帧关联精读、点词及跟看小结，跟看缓存最近 120 条，浏览器按 OCR 锚点估算裁剪。异步压缩，星标写入 SQLite stills 和 entry_stills；取消最后一个关联时清图。跨端 v1 备份、导出、AI 及墨墨均排除图片和来源。单词本按表达、释义、原句纵向排列，有图时右侧显示 16:9 缩略图。用 checkCaptionStills、still-list、still-list-light 和 still-detail 核对混排、共享、清理和重新打开。
 - 跨端备份参考 [Notebook.swift](Notebook.swift) 的 NotebookData v1。UTF-8 JSON 包含 version、entries、imported。每项用 UUID、ISO 8601 时间、类型、表达、释义、原句、译文、分区详解、笔记及待补全状态。恢复按 ID 和原句去重键跳过已有项，imported 字段导出为空，恢复时忽略。墨墨同步状态随本机连接维护。Windows 实现后需互测往返。
 
 **Windows · 单词本** 精读、查词和小结复用已有内容。相同原句中的重复单词可分开收藏：首次出现沿用类型、忽略大小写的表达和原句，后续出现另存 `wordIndex`（原句 UTF-16 起始偏移，从 0 开始）。SQLite 和 NotebookData v1 共用这个可选字段；按 `originalWord` 补全时也必须匹配词位。用 `--notebook-ui` 在第一个 cold 流式返回时收藏，再查第二个 cold，确认重开后两个义项独立，墨墨仍只同步一个词形。`--notebook` 核对旧词形碰撞、位置和 v1 合并，`--maimemo` 模拟令牌失效及部分写入。macOS 0.8.0 沿用相同的 UTF-16 位置与首词兼容规则，点查按实际词位还原词形。用 bash scripts/tool.sh test 验证独立补全、SQLite 重开、备份重复合并和同步去重。交换多义项备份前两端应先升级至 0.8.0。
