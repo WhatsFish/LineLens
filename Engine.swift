@@ -186,7 +186,7 @@ enum Reader {
     }
 
     static func subtitle(_ image: CGImage, web: Bool = false, title: String = "",
-                         mask: ((CGRect?) -> Void)? = nil) throws -> String {
+                         webAnchor: ((CGRect) -> Void)? = nil, mask: ((CGRect?) -> Void)? = nil) throws -> String {
         let request = VNRecognizeTextRequest()
         request.recognitionLanguages = ["en-US", "zh-Hans"]
         request.recognitionLevel = .accurate
@@ -279,6 +279,7 @@ enum Reader {
             }
             mask?(SubtitleMask.automaticBox(rows: rows, english: english, band: band))
         }
+        if web { webAnchor?(anchor.box) }
         if web, group.count == originalCount, group.allSatisfy({ abs($0.box.midX - anchor.box.midX) < 0.085 }),
            let refined = try? captionBand(image, anchor: anchor.box, title: title, band: band),
            refined.count >= anchor.text.count - 1 && (group.count == 1 || refined.count >= group.map({ $0.text.count }).reduce(0, +) - 5) {
@@ -311,6 +312,7 @@ enum Reader {
     struct Capture {
         let id: CGWindowID
         let text: String
+        let still: SceneInput?
     }
 
     static func capture(pid: pid_t, source: VideoSource? = nil, automaticMask: Bool = false,
@@ -335,6 +337,7 @@ enum Reader {
         await event?("截取画面", nil)
         try Task.checkCancellation()
         var box: CGRect?
+        var anchor: CGRect?
         var text: String?
         if automaticMask {
             if let maskHint {
@@ -342,7 +345,7 @@ enum Reader {
             }
             if box == nil {
                 try Task.checkCancellation()
-                text = try subtitle(image, web: web, title: target.title) { box = $0 }
+                text = try subtitle(image, web: web, title: target.title, webAnchor: { anchor = $0 }, mask: { box = $0 })
             }
         }
         // A blank frame leaves the last automatic tile to expire on its original deadline.
@@ -355,10 +358,12 @@ enum Reader {
         // A follow session still needs accurate English, but the overlay can already be visible.
         if readText && text == nil {
             try Task.checkCancellation()
-            text = try subtitle(image, web: web, title: target.title)
+            text = try subtitle(image, web: web, title: target.title, webAnchor: { anchor = $0 })
         }
         await event?("OCR 与字幕合并", nil)
-        return Capture(id: window.windowID, text: text ?? "")
+        let still = readText && text?.isEmpty == false ? SceneInput(image: image, app: target.name,
+            title: window.title ?? "", browser: web, anchor: anchor) : nil
+        return Capture(id: window.windowID, text: text ?? "", still: still)
     }
 }
 

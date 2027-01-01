@@ -84,12 +84,24 @@ private final class ReadingPanel: StudyPanel {
         didSet {
             if line != oldValue {
                 selected = nil
+                readingStill = nil
                 resetCards()
                 answer = ""
             }
         }
     }
     let follow = FollowSession()
+    private(set) var readingStill: CaptionStill?
+    @Published var saveStills = UserDefaults.standard.bool(forKey: "saveCaptionStills") {
+        didSet {
+            UserDefaults.standard.set(saveStills, forKey: "saveCaptionStills")
+            if !saveStills {
+                readingStill = nil
+                selected?.still = nil
+                follow.clearStills()
+            }
+        }
+    }
     lazy var notebook = Notebook()
     lazy var maiMemo = MaiMemoSync(book: notebook)
     @Published var showingNotebook = false
@@ -1019,6 +1031,7 @@ private final class ReadingPanel: StudyPanel {
         settings = false
         line = caption.text
         selected = caption
+        readingStill = saveStills ? caption.still : nil
         submit()
         presentReading()
     }
@@ -1080,13 +1093,14 @@ private final class ReadingPanel: StudyPanel {
                 accessDenied = false
                 line = text
                 if !text.isEmpty, id == follow.source?.id {
-                    follow.record(text)
+                    follow.record(text, input: saveStills ? frame.still : nil)
                     if let sentence = follow.latest {
                         line = sentence.text
                         selected = sentence
                     }
                 }
                 guard !text.isEmpty else { throw Issue("没识别到英文字幕。请确认字幕可见后重试，或直接粘贴台词。") }
+                if saveStills { readingStill = selected?.still ?? frame.still.map(CaptionStill.init) }
                 await analyze()
             } catch {
                 if Task.isCancelled { return }
