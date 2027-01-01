@@ -124,6 +124,8 @@ try {
         'licenses\PaddleOCR.txt' = (Get-FileHash -LiteralPath "$PSScriptRoot\PaddleOCR.txt").Hash
     }
     if (!$isArchive -and !$isSubmission) {
+        $digests['app\ECDICT.sqlite'] = (Get-FileHash -LiteralPath "$PSScriptRoot\..\..\shared\ECDICT.sqlite").Hash
+        $digests['app\ECDICT-LICENSE.txt'] = (Get-FileHash -LiteralPath "$PSScriptRoot\..\..\shared\ECDICT-LICENSE.txt").Hash
         $digests['app\models.dev-LICENSE.txt'] = (Get-FileHash -LiteralPath "$PSScriptRoot\..\..\shared\models.dev-LICENSE.txt").Hash
         $digests['app\provider-icons-LICENSE.txt'] = (Get-FileHash -LiteralPath "$PSScriptRoot\..\..\shared\provider-icons\LICENSE.txt").Hash
     }

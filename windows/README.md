@@ -8,13 +8,15 @@
 
 ZIP 自带 .NET 10 和 OCR 模型。内置识别需要 Microsoft Visual C++ x64 14.44 或更高版本。缺少时请[从微软下载并安装运行库](https://aka.ms/vs/17/release/vc_redist.x64.exe)。停止跟看后，也可在「本地取句」勾选「使用系统 OCR（本次运行）」，精读和跟看一起切换。取消勾选或重启恢复内置识别。
 
-**入门体验（0.9.0 起）**：首次启动可「先体验一句台词」或「连接 AI 模型」。离线例句无需配置，点 *call* 可跳过等待，按 Esc 返回；示例收藏只在当前体验中保留。不想配置模型时，点下方「暂不连接，直接跟看字幕」选择视频窗口，只在电脑上识别字幕，不调用 AI。重启后仍记住这一选择。从主页底部「入门体验」重看不会更改已有连接；已选择模型时不显示跳过链接。
+**入门体验（0.9.0 起）**：首次启动可「先体验一句台词」或「连接 AI 模型」。离线例句无需配置，点词可跳过等待，按 Esc 返回；示例收藏只在当前体验中保留。不想配置模型时，点下方「暂不连接，直接跟看字幕」选择视频窗口，只在电脑上识别字幕，不调用 AI。重启后仍记住这一选择。从主页底部「入门体验」重看不会更改已有连接；已选择模型时不显示跳过链接。
+
+**本地查词（源码，未发布）**：没有模型时粘贴英文后点「查看台词」，或从视频快捷键、跟看历史打开台词。点词查[随包词典](../shared/ECDICT-LICENSE.txt)，可听本机发音，单词和匹配的短语分别收藏到真实单词本，沿用墨墨同步偏好。点「试一句」查 *turn* 和 *turn down*，再点「看 AI 语境释义」对比离线讲解；只有演示里的收藏是临时的。例句译文为预置内容，普通台词不在本机整句翻译。自动提取仍需授权模型。
 
 1. **只试本机识别**：点「本地取句」→「打开示例」，再点「本地取句」→「识别字幕」，应读出 **We decided to call it a day.**。也可用「本地取句」→「选择视频窗口」选定播放器或浏览器。即使已配置模型，「识别字幕」也不会发送文字。
 2. **启用精读**：点模型名、「连接模型」或页头「设置」即可配置服务。选择或手填模型后，核对接收方并[授权发送文字](#模型与隐私)。首次点「验证并保存」会发送固定英文例句。粘贴或修正英文台词，也可点「试一句」填入示例；点「精读整句」才会提交。
-3. **从视频取句**：让视频窗口位于前台，暂停在英文字幕处，按主页「看视频时」显示的精读键（默认 **Alt+1**）。模型就绪后，热键会自动发送本次识别出的原句；**正在跟看同一窗口时，会使用拼合后的当前句和最多 8 句前文**。没有可用设置时只识别。热键不会捕获 LineLens 自己的窗口，内置示例请用第 1 步。
+3. **从视频取句**：让视频窗口位于前台，暂停在英文字幕处，按主页「看视频时」显示的精读键（默认 **Alt+1**）。模型就绪后，热键会自动发送本次识别出的原句；**正在跟看同一窗口时，会使用拼合后的当前句和最多 8 句前文**。没有模型时可在本机查词。热键不会捕获 LineLens 自己的窗口，内置示例请用第 1 步。
 4. **切换重点**：先看译文，再选词汇、短语、搭配或句式。最多四项，只有一项时直接显示讲解。首次只详解第一项，其他重点点开再加载。例如「试一句」里的 *lukewarm* 是温度，*a few ounces of* 是数量，*I am asking you to* 是请求。实际重点随模型和上下文而变化。
-5. **点词与指定查词**：精读后，在原句或短语、搭配、句式标题中点单词，或用 Tab 聚焦该行、左右键选词、Enter 确认。按原句位置区分重复的词，也能查 *of* 等虚词。拖选文字只用于复制。主页「指定查词」和浮窗「…」→「指定查词」仍按首次出现去重、略过常见虚词。打开菜单不发送。首次查词会发送原句、词位、相关表达和已有前文。点「返回短语」等恢复原卡和分页，不重复发送；点原句右侧的笔可重新编辑。
+5. **点词与指定查词**：精读后，在原句或短语、搭配、句式标题中点单词，或用 Tab 聚焦该行、左右键选词、Enter 确认。按原句位置区分重复的词，也能查 *of* 等虚词。拖选文字只用于复制。主页「指定查词」和浮窗「…」→「指定查词」仍按首次出现去重、略过常见虚词。打开菜单不发送。使用已授权模型时，首次查词会发送原句、词位、相关表达和已有前文。点「返回短语」等恢复原卡和分页，不重复发送；点原句右侧的笔可重新编辑。
 6. **复制笔记**：讲解完成后，点「复制笔记」复制原句、可用的译文和所选卡片的全部分区，不混入其他重点。也可选中译文、词头或正文后用 **Ctrl+C** 单独复制。
 7. **取消或重试**：点主页「取消」或精读浮窗的圆形停止按钮停止等待。点「重试」或「重试精读」重新提交刚才失败或取消的操作。按 **Esc** 先收起打开的菜单；菜单关闭时，Esc 会取消等待、关闭精读浮窗并尝试返回视频。
 
@@ -201,7 +203,7 @@ dotnet run --project .\windows\Checks -c Release --no-build -- --browser edge
 
 `--cards` sends nine synthetic requests per loopback protocol (Chat and streaming Responses) for the basic workflow, then checks bounded repair, cancellation and complete first answers separately. `StudyCard` parses complete lines; `StudyTopic` keeps original spans even when displaying a reusable label. `StudySession` holds one sentence snapshot, independent of live `LearningSession` extraction.
 
-`--tour-ui` checks the embedded lesson, interrupted and reduced-motion playback, all words, isolated bookmarks, local-only restart and the notebook footer with locked DPAPI storage and a mock 401. Pass an existing empty directory to save WPF client renders (including simulated 150% DPI).
+`--tour-ui` checks the four embedded highlights, interrupted and reduced-motion playback, all words, isolated bookmarks, ECDICT lookups, local history and panel resizing/scrolling. It reopens the real test notebook and syncs both saved terms through simulated locked storage, 401 and replacement. Pass an existing empty directory to save WPF client renders (including simulated 150% DPI).
 
 `--notebook` uses temporary Windows SQLite databases and a v1 interchange fixture. `--notebook-ui` checks streamed stars, local editing, Markdown and cached card layout. `--maimemo` injects an HTTP handler; no account, real token or plan is used. `--watch-ui` injects a shortcut registrar and an owned video window to check conflicts, restart, standby, follow and Escape without global registration. Both UI modes accept an empty screenshot directory. `--home-ready` times a fresh test process through its first sample action after rendering, without model discovery or global shortcuts.
 

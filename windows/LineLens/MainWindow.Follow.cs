@@ -111,6 +111,8 @@ public partial class MainWindow
         History.Content = Follow.Learning.Used ? "学习小结" : "历史";
         GuideText.Text = Follow.Live ? "点「跟看中」返回浮窗，可点读字幕或停止跟看。"
             : History.Visibility == Visibility.Visible ? "点「跟看视频」选择窗口。选定后会开始新一轮，清空上次历史和小结。"
+            : LocalMode ? (StudyKey.Visibility == Visibility.Visible ? $"暂停视频后按 {ShortcutLabel.Text}，" : "") +
+                "点击英文单词听发音、查释义。点 ☆ 保存单词和原句，在单词本里连接墨墨。"
             : "点「跟看视频」选择窗口和 AI 提取偏好，点字幕即可精读。";
     }
 
@@ -155,6 +157,6 @@ public partial class MainWindow
     {
         int count = string.IsNullOrEmpty(historyContext) ? 0 : historyContext.Count(c => c == '\n') + 1;
         ContextActions.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        ContextCount.Text = $"已结合前 {count} 句";
+        ContextCount.Text = LocalMode ? "" : $"已结合前 {count} 句";
     }
 }

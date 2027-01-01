@@ -55,6 +55,7 @@ internal static class EnglishForms
         switch (lower)
         {
             case "went" or "gone": return "go";
+            case "won": return "win";
             case "took" or "taken": return "take";
             case "made": return "make";
             case "threw" or "thrown": return "throw";

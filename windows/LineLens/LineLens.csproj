@@ -14,7 +14,8 @@
   <ItemGroup>
     <Resource Include="..\..\Icon.png" Link="Icon.png" />
     <EmbeddedResource Include="..\..\shared\models.json" LogicalName="LineLens.models.json" />
-    <EmbeddedResource Include="..\..\design\scene.json" LogicalName="LineLens.scene.json" />
+    <EmbeddedResource Include="..\..\design\lesson.json" LogicalName="LineLens.lesson.json" />
+    <None Include="..\..\shared\ECDICT.sqlite;..\..\shared\ECDICT-LICENSE.txt" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="..\..\shared\provider-icons\*.svg" LogicalName="LineLens.%(Filename).svg" />
     <None Include="..\..\shared\provider-icons\LICENSE.txt" Link="provider-icons-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\shared\models.dev-LICENSE.txt" Link="models.dev-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />

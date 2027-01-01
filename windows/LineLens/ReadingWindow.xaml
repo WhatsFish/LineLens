@@ -87,7 +87,9 @@
                     <Button.ContextMenu>
                         <ContextMenu Placement="Bottom">
                             <MenuItem x:Name="Lookup" Header="指定查词"/>
+                            <MenuItem x:Name="OpenBook" Header="打开单词本" Visibility="Collapsed"/>
                             <MenuItem x:Name="Full" Header="查看原句与完整精读"/>
+                            <MenuItem x:Name="CopyLocal" Header="复制笔记" Visibility="Collapsed"/>
                         </ContextMenu>
                     </Button.ContextMenu>
                 </Button>

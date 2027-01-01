@@ -34,7 +34,8 @@ public partial class MainWindow
                 RestoreWindow();
                 notebookWindow?.Hide();
                 returnToNotebook = false;
-                if (Tour != null) CloseTour();
+                if (Preview != null) CloseLesson();
+                else if (Tour != null) CloseTour();
                 else if (Configuring)
                 {
                     BackFromSettings(this, new RoutedEventArgs());
@@ -57,7 +58,8 @@ public partial class MainWindow
         Standby.Indicator.Fill = (Brush)Standby.FindResource(ready ? "Mint" : "Amber");
         Standby.Home.ToolTip = returnToNotebook ? "恢复单词本" : Tour != null ? "恢复入门体验" :
             Configuring ? "恢复设置" : ready ? "恢复 LineLens" : "返回主页更改视频快捷键";
-        Standby.Study.Content = StudyKey.Visibility == Visibility.Visible ? $"精读  {ShortcutLabel.Text}" : "精读";
+        var action = LocalMode ? "查词" : "精读";
+        Standby.Study.Content = StudyKey.Visibility == Visibility.Visible ? $"{action}  {ShortcutLabel.Text}" : action;
         Standby.Follow.Content = FollowKey.Visibility == Visibility.Visible ? $"跟看  {FollowHint.Text}" : "跟看";
         Standby.Mask.IsEnabled = !Configuring || Follow.MaskTarget != null;
         Standby.MaskOptions.IsEnabled = !Configuring;
@@ -110,6 +112,8 @@ public partial class MainWindow
             BindPermission(card.Permission);
             card.PreviewKeyDown += HandleKey;
             card.Full.Click += (_, _) => RestoreWindow();
+            card.OpenBook.Click += (_, _) => { RestoreWindow(); OpenNotebook(); };
+            card.CopyLocal.Click += Copy;
             card.Paste.Click += (_, _) =>
             {
                 RestoreWindow();
@@ -228,7 +232,7 @@ public partial class MainWindow
         studySession.Restore();
         selectedPage = parentPage;
         DisplayCard();
-        Notice(studySession.Retry ? "已返回未完成的讲解，可重试。" : "已返回原讲解", showOnHome: studySession.Retry);
+        Notice(studySession.Local ? "" : studySession.Retry ? "已返回未完成的讲解，可重试。" : "已返回原讲解", showOnHome: studySession.Retry);
     }
 
     private void DisplayCard()
@@ -239,20 +243,22 @@ public partial class MainWindow
         bool preview = card != null || studySession?.Selection != null && operation != null;
         SourcePreview.Visibility = preview ? Visibility.Visible : Visibility.Collapsed;
         Result.Visibility = preview ? Visibility.Collapsed : Visibility.Visible;
-        if (preview) SourceLine.Display(line, studySession?.Selection);
+        if (preview) SourceLine.Display(studySession?.Example == true ? StudyLesson.DisplayLine : line, studySession?.Selection);
         Answer.Display(studySession, line, selectedPage);
         var entry = Entry(operation != null || studySession?.Retry == true);
-        var parent = Entry(studySession?.Parent, studySession?.ParentPending == true);
+        var parent = Entry(studySession?.DisplayParent, studySession?.ParentPending == true);
         Answer.Star.Bind(Book, entry);
         Answer.ParentStar.Bind(Book, parent);
         Reading?.Explanation.Star.Bind(Book, entry);
         Reading?.Explanation.ParentStar.Bind(Book, parent);
         if (opening) Page.ScrollToTop();
+        if (Reading != null) Reading.Local = studySession?.Local == true;
         Reading?.Explanation.Display(studySession, line, selectedPage);
         Reading?.ShowAnswer(card != null);
         Back.Content = studySession?.Parent?.Selected?.Kind is "短语" or "搭配" or "句式" ? $"返回{studySession.Parent.Selected.Kind}" : "返回整句";
         if (Reading != null) Reading.Back.Content = Back.Content;
-        notes = operation == null && studySession?.Retry == false && card != null ? card.Notes(Result.Text.Trim()) : "";
+        notes = operation == null && studySession?.Retry == false && card != null &&
+            !(studySession.Local && card.Selected == null && card.Translation.Length == 0) ? card.Notes(line) : "";
         UpdateActions();
         RefreshReading();
     }

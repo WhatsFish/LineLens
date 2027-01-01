@@ -4,13 +4,16 @@ using System.Text.Json;
 
 namespace LineLens;
 
-// Windows 11 includes SQLite. Use its UTF-16 API so the self-contained ZIP needs no native package.
-internal sealed class NotebookDatabase : IDisposable
+// Use Windows SQLite for both the writable notebook and the read-only bundled dictionary.
+internal abstract class SqliteDatabase : IDisposable
 {
+    private readonly string name;
     private const string Library = "winsqlite3.dll";
     private readonly nint db;
     [DllImport(Library, CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern int sqlite3_open16(string path, out nint db);
+    [DllImport(Library)] private static extern int sqlite3_open_v2(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string path, out nint db, int flags, nint vfs);
     [DllImport(Library)] private static extern int sqlite3_close(nint db);
     [DllImport(Library)] private static extern int sqlite3_busy_timeout(nint db, int ms);
     [DllImport(Library, CharSet = CharSet.Unicode, ExactSpelling = true)]
@@ -21,25 +24,27 @@ internal sealed class NotebookDatabase : IDisposable
     [DllImport(Library)] private static extern nint sqlite3_column_text16(nint statement, int index);
     [DllImport(Library)] private static extern int sqlite3_finalize(nint statement);
 
-    private NotebookDatabase(string path)
+    protected SqliteDatabase(string path, string name, bool readOnly)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        int status = sqlite3_open16(path, out db);
+        this.name = name;
+        const int sqliteOpenReadOnly = 1;
+        if (!readOnly) Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        int status = readOnly ? sqlite3_open_v2(path, out db, sqliteOpenReadOnly, 0) : sqlite3_open16(path, out db);
         if (status != 0)
         {
             if (db != 0) sqlite3_close(db);
-            throw new StudyException($"无法打开本地单词本（SQLite {status}）。");
+            throw new StudyException($"无法打开本地{name}（SQLite {status}）。");
         }
         sqlite3_busy_timeout(db, 500);
     }
 
     public void Dispose() => sqlite3_close(db);
 
-    private List<string> Execute(string sql, params string[] values)
+    protected List<string> Execute(string sql, params string[] values)
     {
-        static void Check(int status)
+        void Check(int status)
         {
-            if (status != 0) throw new StudyException($"单词本读写失败（SQLite {status}），请重试。");
+            if (status != 0) throw new StudyException($"{name}读写失败（SQLite {status}），请重试。");
         }
         Check(sqlite3_prepare16_v2(db, sql, -1, out var stmt, 0));
         try
@@ -54,7 +59,10 @@ internal sealed class NotebookDatabase : IDisposable
         }
         finally { sqlite3_finalize(stmt); }
     }
+}
 
+internal sealed class NotebookDatabase(string path) : SqliteDatabase(path, "单词本", readOnly: false)
+{
     private int Revision => int.Parse(Execute("SELECT revision FROM local_revision").Single());
 
     internal static (NotebookEntry[], HashSet<string>, int) Read(string path)
