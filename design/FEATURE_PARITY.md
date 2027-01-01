@@ -8,7 +8,7 @@ Windows 0.9.0 后待复核：分步设置、跳过和重启恢复；本地查词
 
 ## 功能同步
 
-**Windows · 首次设置（[#50](https://github.com/WhatsFish/LineLens/issues/50)，未发布）**：对照 Mac Build 60 `203620e` 的步骤和 [01–05 截图](README.md)。`--tour-ui` 以临时 DPAPI 文件重开主窗：欢迎零探测，模型页三路匿名回环；自定义验证中返回取消，Magpie / English 首次 401 后手动重试，双击仅一次生成，SSE 首译先于尾段，验证只用 [turn down](lesson.json)，草稿不变。切本地再切回保留授权；墨墨跳过、同账号续期、手动模式锁定重读无提交。模拟窗口取帧不可用改为粘贴，恢复后冲突回退 Ctrl+1、Ctrl+2，遮挡 Alt+3。视频组件状态在快捷键前，默认收起排障，独立托盘偏好在墨墨后。
+**Windows · 首次设置（[#50](https://github.com/WhatsFish/LineLens/issues/50)，未发布）**：[PR #53 · 22 组对照图](https://github.com/WhatsFish/LineLens/pull/53#issuecomment-8273534042)，`393757e` 对照 Mac Build 60 `203620e` 的步骤和 [01–05 截图](README.md)。`--tour-ui` 以临时 DPAPI 文件重开主窗：欢迎零探测，模型页三路匿名回环；自定义验证中返回取消，Magpie / English 首次 401 后手动重试，双击仅一次生成，SSE 首译先于尾段，验证只用 [turn down](lesson.json)，草稿不变。切本地再切回保留授权；墨墨跳过、同账号续期、手动模式锁定重读无提交。模拟窗口取帧不可用改为粘贴，恢复后冲突回退 Ctrl+1、Ctrl+2，遮挡 Alt+3。视频组件状态在快捷键前，默认收起排障，独立托盘偏好在墨墨后。
 
 Windows 11 Pro 26200 x64，Ryzen 7 7800X3D，私有桌面 WPF 客户区 520×680（96 DPI）及最小窗口 492×610 DIP（模拟 144 DPI）。Release 默认 Checks、`--tour-ui`、`--models-ui`、`--controls-ui`、`--notebook-ui`、`--maimemo`、`--cards-ui`、`--watch-ui` 通过。未测实体托盘、系统缩放切换、真实热键与 WGC、线上账号、安装升级或 Store；独立版仍为 0.9.0。实际本地查词与离线示例需和 [#52](https://github.com/WhatsFish/LineLens/pull/52) 联调，不提供 Mac 翻译包入口。
 
