@@ -2,11 +2,11 @@
 <h1 align="center">LineLens · 台词精读</h1>
 <p align="center">看英文视频时，暂停一下，弄懂刚才那句话。</p>
 <p align="center">LineLens 在本机识别视频窗口里的英文字幕，结合台词讲解生词和习语。错过一句？从跟看历史里点回来。</p>
-<p align="center"><a href="https://github.com/WhatsFish/LineLens/releases/download/stable-0.9.1/LineLens-0.9.1-arm64.dmg">下载 macOS 版</a> · <a href="https://github.com/WhatsFish/LineLens/releases/download/stable-0.9.0/LineLens-0.9.0-preview-win-x64-unsigned-setup.exe">下载 Windows 安装向导</a> · <a href="https://whatsfish.github.io/LineLens/">官网</a> · <a href="https://github.com/WhatsFish/LineLens/issues/new/choose">反馈问题</a></p>
+<p align="center"><a href="https://github.com/WhatsFish/LineLens/releases/download/stable-0.9.2/LineLens-0.9.2-arm64.dmg">下载 macOS 版</a> · <a href="https://github.com/WhatsFish/LineLens/releases/download/stable-0.9.0/LineLens-0.9.0-preview-win-x64-unsigned-setup.exe">下载 Windows 安装向导</a> · <a href="https://whatsfish.github.io/LineLens/">官网</a> · <a href="https://github.com/WhatsFish/LineLens/issues/new/choose">反馈问题</a></p>
 
 | 平台 | 当前进展 | 运行环境 |
 | --- | --- | --- |
-| **macOS** | [0.9.1 正式版](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.9.1)，应用和 DMG 均已通过 Apple 公证 | Apple 芯片 · macOS 14+ |
+| **macOS** | [0.9.2 正式版](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.9.2)，应用和 DMG 均已通过 Apple 公证 | Apple 芯片 · macOS 14+ |
 | **Windows** | [0.9.0 未签名预览版、备用 ZIP 与校验文件](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.9.0)，支持精读、跟看和[本地单词本](windows/README.md#单词本与墨墨) | Windows 11 22H2+ · x64 · 自带 .NET 10 和离线 OCR |
 
 ## 每个词都认识，整句却没看懂？
@@ -32,8 +32,8 @@
 
 ### macOS 正式版
 
-1. [下载 0.9.1 DMG](https://github.com/WhatsFish/LineLens/releases/download/stable-0.9.1/LineLens-0.9.1-arm64.dmg)，打开后把 LineLens 拖到「应用程序」。也可以[从源码构建](#从源码构建)。
-2. 选择「开始本地查词」，点例句中的 call 听发音、收藏单词或短语。已有用户在「设置 → 学习方式」切换。内置 [ECDICT](shared/ECDICT-LICENSE.txt) 常用词与短语，macOS 15 起可按需下载系统语言包翻译整句。
+1. [下载 0.9.2 DMG](https://github.com/WhatsFish/LineLens/releases/download/stable-0.9.2/LineLens-0.9.2-arm64.dmg)，打开后把 LineLens 拖到「应用程序」。也可以[从源码构建](#从源码构建)。
+2. 点「开始设置」连接 AI、配置墨墨和开启屏幕录制，各项均可跳过。选择本地查词后，可在主页点「试一句」，再点 turn 听发音、收藏单词或短语。已有用户在「设置 → 学习方式」切换。内置 [ECDICT](shared/ECDICT-LICENSE.txt) 常用词与短语，macOS 15 起可按需下载系统语言包翻译整句。
 3. 要从视频取句，请在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」中允许 LineLens 访问屏幕，按系统提示重新打开应用。
 
 ### Windows 预览版
@@ -44,9 +44,9 @@
 
 ### 连接模型
 
-两端首次打开可体验离线精读，译文和讲解逐步显示，点词即可直接查义。已有用户可从 Mac 的「LineLens → 入门体验…」或 Windows 主页底部的「入门体验」进入。打开设置中的「学习方式」（Mac）或「模型与连接」（Windows），点服务行切换，点右侧图标编辑或测试。勾选表示正在使用。Mac 上的绿点表示模型列表中有当前模型。
+Mac 首次设置会展示模型对测试台词的解读。本地查词模式可从主页查看离线 AI 示例。Windows 首次打开可体验离线精读。已有用户可从 Mac 的「LineLens → 入门体验…」或 Windows 主页底部的「入门体验」进入。打开设置中的「学习方式」（Mac）或「模型与连接」（Windows），点服务行切换，点右侧图标编辑或测试。勾选表示正在使用。Mac 上的绿点表示模型列表中有当前模型。
 
-macOS 和 Windows 从 0.8.0 起均提供模型预设（Beta），包括 DeepSeek、通义千问（百炼北京）、Kimi（国内）、小米 MiMo 和 OpenAI。选择服务并粘贴自己的 API Key，使用预填模型或手动选择账号可用的模型。Mac 首次配置时点「验证并开始」。Windows 可在精读时核对接收方并点「允许并继续」，也可在设置中授权或撤回。测试和使用可能消耗服务商额度。具体模型的可用性以账号权限和实际测试为准。
+macOS 和 Windows 从 0.8.0 起均提供模型预设（Beta），包括 DeepSeek、通义千问（百炼北京）、Kimi（国内）、小米 MiMo 和 OpenAI。选择服务并粘贴自己的 API Key，使用预填模型或手动选择账号可用的模型。Mac 首次设置时点「验证并连接」。Windows 可在精读时核对接收方并点「允许并继续」，也可在设置中授权或撤回。测试和使用可能消耗服务商额度。具体模型的可用性以账号权限和实际测试为准。
 
 本机服务可选 Magpie、Ollama 或 LM Studio。先启动对应服务，后两者需要加载模型。自建网关、不同端口或套餐专属接口请选择「自定义」，填写 API 基础地址和协议。
 
