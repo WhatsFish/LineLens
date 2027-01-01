@@ -477,7 +477,8 @@ public partial class FirstRun : UserControl
         Buttons("开始使用");
         Ready.Children.Clear();
         Ready.Visibility = Visibility.Visible;
-        bool local = model?.AllowText != true;
+        // A selected profile without consent still opens reading and asks before sending.
+        bool local = model == null;
         if (issue == null && main.Bindings is { StudyError: 0 } keys)
         {
             Head("\uE73E", "准备就绪", "打开视频，暂停在想学的台词上，试试下面的快捷键。");

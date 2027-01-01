@@ -386,6 +386,37 @@ internal static class TourCheck
         Click(ConnectionButton(main.Preferences, 0, false));
         Require(store.Load() is { AllowText: true, Model: "English" } && api.Generations == 2, "Switch revalidated");
         main.Close();
+        var active = store.Load()!;
+        store.SetPermission(active, false, unsaved: false);
+        issue = null;
+        main = await Start();
+        Require(main.Tour == null && store.Load()?.AllowText == false, "Revocation forced setup or granted consent");
+        Click(main.TourButton);
+        tour = main.Tour!;
+        await Until(() => tour.IsLoaded, "configured tour reentry");
+        Click(tour.ConnectModel);
+        Click(tour.Next);
+        Click(tour.Next);
+        Click(tour.Next);
+        main.UpdateLayout();
+        Require(tour.Step == SetupStep.Ready && tour.Ready.Children.OfType<DockPanel>().First().Children.OfType<TextBlock>()
+            .Any(label => label.Text == "暂停精读"),
+            "Revoked profile got local dictionary instructions instead of the selected model path");
+        Capture(main, directory, "05-revoked");
+        issue = "Windows 当前不支持窗口取帧。";
+        tour.Back();
+        Click(tour.Skip);
+        Require(tour.Ready.Children.OfType<DockPanel>().SelectMany(row => row.Children.OfType<TextBlock>())
+            .Any(label => label.Text.Contains("精读整句")), "Revoked profile got incorrect paste instructions");
+        issue = null;
+        Click(tour.Next);
+        main.Result.Text = "Keep this draft.";
+        Require(Equals(main.Study.Content, "精读整句"), "Finish and home disagree on study mode");
+        Click(main.Study);
+        await Until(() => main.Permission.IsVisible, "permission after setup");
+        Require(store.Load()?.AllowText == false && api.Generations == 2, "Setup granted or submitted a revoked draft");
+        Click(main.Permission.Decline);
+        main.Close();
         File.WriteAllBytes(file, System.Security.Cryptography.ProtectedData.Protect(
             """{"Token":"","Automatic":false,"Expired":true}"""u8.ToArray(), null,
             System.Security.Cryptography.DataProtectionScope.CurrentUser));
