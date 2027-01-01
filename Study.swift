@@ -32,7 +32,7 @@ extension View {
 
 // Measure intrinsic heights at the panel width. A window resize must never
 // feed the previous scroll viewport back into the next height calculation.
-private struct ReadingSize: PreferenceKey {
+struct ReadingSize: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value += nextValue()
@@ -274,7 +274,8 @@ struct StudyView: View {
     private var sourceText: some View {
         let hits = LookupWords.tokens(in: state.line).map { LookupWords.Hit(range: $0.range, target: $0) }
         // A space and a newline occupy the same UTF-16 offset, so word hits stay aligned.
-        let text = sampleOwner == nil && state.localExample == nil ? state.line : state.line.replacingOccurrences(of: ". ", with: ".\n")
+        let text = sampleOwner == nil && state.localExample == nil ? state.line
+            : state.line.replacingOccurrences(of: ", but ", with: ",\nbut ")
         return LookupText(text: text, hits: hits, selection: state.selectedWord, lookup: lookUp)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -391,6 +392,7 @@ struct StudyView: View {
             }
             let selection = state.wordMode ? $wordPage : $page
             let selected = pages.contains(selection.wrappedValue) ? selection.wrappedValue : (pages.first ?? "释义与用法")
+            let form = card.sections.first { $0.title == "音标与词性" }?.rows.joined(separator: "  ") ?? ""
             let heading = VStack(alignment: .leading, spacing: 7) {
                 if state.wordMode || state.expressionTopic == nil {
                     let term = Text(topic.label).font(.system(size: 20, weight: .semibold, design: .serif))
@@ -403,7 +405,6 @@ struct StudyView: View {
                         }
                     }
                 }
-                let form = card.sections.first { $0.title == "音标与词性" }?.rows.joined(separator: "  ") ?? ""
                 if topic.kind == "词汇" {
                     PronunciationRow(text: topic.label, form: form)
                 } else if !form.isEmpty {
@@ -431,7 +432,9 @@ struct StudyView: View {
                     .scrollPosition(id: $section, anchor: .top)
                     .id(topic.id + selected)
             } else {
-                heading
+                if state.wordMode || state.expressionTopic == nil || topic.kind == "词汇" || !form.isEmpty {
+                    heading
+                }
                 content
             }
         }
@@ -558,7 +561,7 @@ struct StudyView: View {
     private func sampleLesson(owner: Controller) -> some View {
         VStack(spacing: 0) {
             HStack {
-                Button { owner.setupPage = owner.sampleFromWelcome ? .welcome : nil } label: {
+                Button { owner.setupPage = nil } label: {
                     Label("返回", systemImage: "chevron.left")
                 }.keyboardShortcut(.cancelAction)
                 Spacer()
@@ -591,10 +594,6 @@ struct StudyView: View {
                 Text("示例收藏仅在本次体验中保留").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 if owner.localMode {
-                    Button("本地查词") {
-                        owner.useLocalMode()
-                        owner.startLocalExample()
-                    }
                     Button("连接 AI") { owner.connectModel() }.buttonStyle(.borderedProminent)
                 } else {
                     Button("返回主页") { owner.setupPage = nil }
@@ -698,6 +697,9 @@ struct StudyView: View {
                             }
                         }
                     }.padding(14).background(accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
+                    if state.localMode && (state.localExample != nil || state.line.isEmpty), #available(macOS 15, *) {
+                        LocalTranslation(state: state)
+                    }
                     if let example = state.localExample {
                         if book.entries.contains(where: { $0.sentence == example.line }) {
                             Button { state.showingNotebook = true } label: {

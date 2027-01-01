@@ -198,9 +198,50 @@ private final class ReadingPanel: StudyPanel {
     @Published var localMode = false
     enum SetupPage {
         case welcome, sample(Controller), services, connect(Provider, [String])
+        case tour(SetupStep), tourConnect(Provider, [String]), verified(String, LearningCard)
+
+        var step: SetupStep? {
+            switch self {
+            case .tour(let step): return step
+            case .tourConnect, .verified: return .model
+            default: return nil
+            }
+        }
     }
     @Published var setupPage: SetupPage?
-    private(set) var returnToWelcome = false
+    private var setupDefaults = UserDefaults.standard
+    private let progressKey = "onboardingStep"
+    @Published var screenAuthorized = false
+
+    func advanceSetup(_ step: SetupStep) {
+        if step == .screen { notice = "" }
+        setupDefaults.set(step.rawValue, forKey: progressKey)
+        setupPage = .tour(step)
+    }
+
+    func backToWelcome() {
+        setupDefaults.removeObject(forKey: progressKey)
+        setupPage = .welcome
+    }
+
+    func chooseLocalSetup() {
+        useLocalMode(defaults: setupDefaults)
+        advanceSetup(.local)
+    }
+
+    func finishSetup() {
+        if localMode { setupDefaults.set(true, forKey: "preferLocalStudy") }
+        setupDefaults.removeObject(forKey: progressKey)
+        setupPage = nil
+    }
+
+    func refreshScreenAccess() {
+        #if !LINELENS_TOOLS
+        screenAuthorized = CGPreflightScreenCaptureAccess()
+        if screenAuthorized && accessDenied { accessDenied = false; notice = "" }
+        #endif
+    }
+
 
     func activate(_ connection: Service, replacing previous: Service? = nil, keyChanged: Bool = false, defaults: UserDefaults = .standard) {
         if connection != service || keyChanged { follow.setExtraction(false) }
@@ -218,7 +259,6 @@ private final class ReadingPanel: StudyPanel {
     }
 
     func browseServices() {
-        returnToWelcome = false
         setupPage = .services
     }
 
@@ -227,6 +267,12 @@ private final class ReadingPanel: StudyPanel {
             && defaults.string(forKey: "model") == nil
         let prefersLocal = defaults.bool(forKey: "preferLocalStudy")
         localMode = unconfigured || prefersLocal
+        setupDefaults = defaults
+        if let raw = defaults.string(forKey: progressKey), let step = SetupStep(rawValue: raw) {
+            let resume = unconfigured && !prefersLocal ? SetupStep.model : step
+            setupPage = .tour(resume == .local && !localMode ? .model : resume)
+            return
+        }
         setupPage = unconfigured && !prefersLocal && !defaults.bool(forKey: "localFollowOnly") ? .welcome : nil
     }
 
@@ -262,26 +308,15 @@ private final class ReadingPanel: StudyPanel {
     func connectModel() {
         showingNotebook = false
         switch setupPage {
-        case .connect, .services: return
-        case .welcome, .sample:
-            if !localMode || !Service.saved().isEmpty {
-                setupPage = nil
-                settings = true
-                return
-            }
-            if case .welcome = setupPage { returnToWelcome = true }
-            else { returnToWelcome = sampleFromWelcome }
-            setupPage = .services
-        case nil:
-            if localMode && Service.saved().isEmpty { browseServices() }
-            else { settings = true }
+        case .sample: setupPage = nil
+        case nil: break
+        default: return
         }
+        if localMode && Service.saved().isEmpty { browseServices() }
+        else { settings = true }
     }
 
-    private(set) var sampleFromWelcome = false
     func previewAI() {
-        if case .welcome = setupPage { sampleFromWelcome = true }
-        else { sampleFromWelcome = false }
         do {
             let lesson = try Controller.sampleLesson()
             if localExample != nil, let selectedWord { lesson.lookup(selectedWord) }
@@ -350,21 +385,21 @@ private final class ReadingPanel: StudyPanel {
     func playSample() async {
         guard sampleStage == .loading, let card else { return }
         do {
-            try await Task.sleep(for: .milliseconds(1200))
-            for length in stride(from: 2, to: card.translation.count, by: 2) {
+            try await Task.sleep(for: .milliseconds(380))
+            for length in stride(from: 2, to: card.translation.count, by: 3) {
                 guard sampleStage != .complete else { return }
                 sampleStage = .translation(String(card.translation.prefix(length)))
-                try await Task.sleep(for: .milliseconds(55))
+                try await Task.sleep(for: .milliseconds(30))
             }
             guard sampleStage != .complete else { return }
             sampleStage = .detail(0, 0)
             for (index, section) in card.sections.enumerated() {
-                try await Task.sleep(for: .milliseconds(180))
+                try await Task.sleep(for: .milliseconds(65))
                 let length = section.rows.reduce(0) { $0 + LearningCard.formatted($1).characters.count }
-                for count in stride(from: 4, to: length + 4, by: 4) {
+                for count in stride(from: 6, to: length + 6, by: 6) {
                     guard sampleStage != .complete else { return }
                     sampleStage = .detail(index, count)
-                    try await Task.sleep(for: .milliseconds(55))
+                    try await Task.sleep(for: .milliseconds(30))
                 }
             }
             sampleStage = .complete
@@ -376,8 +411,18 @@ private final class ReadingPanel: StudyPanel {
         let lesson = Controller()
         lesson.notebook = Notebook(url: nil)
         lesson.explain = { _, _, _, _, _, _, _ in throw Issue("示例仅支持离线内容。") }
-        let card = try Tutor.validatedSample(scene.answer, source: scene.line)
-        lesson.showValidatedLesson(line: scene.line, reply: scene.answer, card: card)
+        let highlights = scene.highlights ?? []
+        let reply = ([scene.translation, "短语｜" + scene.phrase + "｜" + scene.meaning]
+                     + highlights.map { $0.heading } + scene.detail).joined(separator: "\n")
+        let card = try Tutor.validatedSample(reply, source: scene.line)
+        lesson.showValidatedLesson(line: scene.line, reply: reply, card: card)
+        guard card.topics.count == highlights.count + 1 else { throw Issue("示例重点不完整。") }
+        for (topic, highlight) in zip(card.topics.dropFirst(), highlights) {
+            guard highlight.heading.components(separatedBy: "｜").dropFirst().first == topic.expression else {
+                throw Issue("示例重点缺少讲解。")
+            }
+            lesson.cachedAnswers[topic.id] = highlight.detail.joined(separator: "\n")
+        }
         for target in LookupWords.tokens(in: scene.line) {
             guard let definition = scene.definition(for: target.word) else { throw Issue("示例词条不完整。") }
             lesson.cachedWords[target] = ([target.word] + definition).joined(separator: "\n")
@@ -459,6 +504,7 @@ private final class ReadingPanel: StudyPanel {
 
     func choose(_ topic: LearningCard.Topic) {
         guard let base = sentenceCard, let topic = base.topics.first(where: { $0.id == topic.id }) else { return }
+        sampleStage = .complete
         cancel()
         activeTopic = topic
         selectedWord = nil
@@ -647,7 +693,12 @@ private final class ReadingPanel: StudyPanel {
         main.addItem(withTitle: "编辑", action: nil, keyEquivalent: "").submenu = edit
         NSApp.mainMenu = main
     }
-    @objc func openStudy() { setupPage = nil; showingNotebook = false; settings = false; show() }
+    @objc func openStudy() {
+        if setupPage?.step == nil { setupPage = nil }
+        showingNotebook = false
+        settings = false
+        show()
+    }
     @objc func openSettings() { setupPage = nil; showingNotebook = false; settings = true; show() }
     private var maskMenuItem: NSMenuItem?
     private var automaticItem: NSMenuItem?
@@ -754,8 +805,8 @@ private final class ReadingPanel: StudyPanel {
             layer.add(expand, forKey: "expandReading")
         }
     }
-    static func readingHeight(required: CGFloat, available: CGFloat) -> CGFloat {
-        min(ceil(max(260, required)), floor(available * 0.78), 760)
+    static func readingHeight(required: CGFloat, available: CGFloat, local: Bool = false) -> CGFloat {
+        min(ceil(max(local ? 110 : 260, required)), floor(available * 0.78), 760)
     }
     func resizeReading(required: CGFloat? = nil, presenting: Bool = false) {
         guard let reading, presenting || reading.isVisible, let screen = reading.screen ?? NSScreen.main else { return }
@@ -764,7 +815,7 @@ private final class ReadingPanel: StudyPanel {
         if line.isEmpty && !readingReady {
             height = min(bounds.height, ceil(required ?? 110))
         } else {
-            height = required.map { Self.readingHeight(required: $0, available: bounds.height) }
+            height = required.map { Self.readingHeight(required: $0, available: bounds.height, local: localMode) }
                 ?? min(bounds.height, busy ? 154 : 216)
         }
         var frame = reading.frame
@@ -816,6 +867,11 @@ private final class ReadingPanel: StudyPanel {
         #endif
     }
 
+    func openSetupLink(_ url: URL) {
+        panel.level = .normal
+        if !NSWorkspace.shared.open(url) { panel.level = .floating }
+    }
+
     func openScreenPermissions() {
         // Let System Settings cover the normally floating main window.
         panel.level = .normal
@@ -847,7 +903,9 @@ private final class ReadingPanel: StudyPanel {
         defer { checkingAccess = false }
         do {
             _ = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+            screenAuthorized = true
             accessDenied = false
+            if setupPage?.step == .screen { return }
             notice = "屏幕录制权限已开启，请回到视频窗口按 \(shortcut(.read).label)。"
         } catch {
             notice = captureMessage(error)

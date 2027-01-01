@@ -122,12 +122,15 @@ private struct ModelConnections: View {
                     Image(systemName: "book.closed").font(.title2).frame(width: 34)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("本地查词").font(.headline)
-                        Text("点词、发音、收藏和墨墨同步").font(.callout).foregroundStyle(.secondary)
+                        Text("词典已内置 · 点词、发音、收藏和墨墨同步").font(.callout).foregroundStyle(.secondary)
                     }
                     Spacer()
                     if state.localMode { Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint) }
                 }.padding(12).background(Color.teal.opacity(state.localMode ? 0.12 : 0.03), in: RoundedRectangle(cornerRadius: 12))
             }.buttonStyle(.plain).accessibilityAddTraits(state.localMode ? .isSelected : [])
+            if state.localMode, #available(macOS 15, *) {
+                LocalTranslation(state: state).padding(.horizontal, 12)
+            }
             if services.isEmpty {
                 HStack {
                     Label("AI 精读与跟看重点", systemImage: "sparkles").font(.headline)
@@ -268,6 +271,7 @@ struct ServiceEditor: View {
     @State private var loadedAccount = ""
     @State private var originalKey = ""
     @State private var manualModel = false
+    @State private var previewTranslation = ""
 
     @Environment(\.dismiss) private var dismiss
     private let editing: Service?
@@ -286,6 +290,10 @@ struct ServiceEditor: View {
         }
         _draft = State(initialValue: service)
         _models = State(initialValue: discovered)
+        #if LINELENS_SCREENSHOTS
+        _keyReady = State(initialValue: true)
+        _loadedAccount = State(initialValue: service.account)
+        #endif
     }
 
     init(state: Controller, editing: Service) {
@@ -348,6 +356,7 @@ struct ServiceEditor: View {
     @ViewBuilder private var status: some View {
         if loading {
             ProgressView(message).progressViewStyle(.circular).controlSize(.small)
+            if !previewTranslation.isEmpty { Text(previewTranslation).font(.headline) }
         } else if !message.isEmpty {
             Text(message).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
         }
@@ -401,7 +410,7 @@ struct ServiceEditor: View {
             }.controlSize(.regular)
             status
             Button { fetch(test: true, start: true) } label: {
-                Text("验证并开始").frame(maxWidth: .infinity, minHeight: 30)
+                Text(state.setupPage?.step == .model ? "验证并连接" : "验证并开始").frame(maxWidth: .infinity, minHeight: 30)
             }.disabled(!valid || loading).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
             Text("验证会发送固定例句，可能消耗服务商额度。精读时会发送台词和相关上下文，截图留在本机。")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -476,6 +485,7 @@ struct ServiceEditor: View {
     func fetch(test: Bool = false, start: Bool = false) {
         request?.cancel()
         loading = true
+        previewTranslation = ""
         message = test ? "正在测试与 \(draft.model) 的连接…" : "正在获取模型列表…"
         draft.model = draft.model.trimmingCharacters(in: .whitespacesAndNewlines)
         let initial = draft
@@ -509,9 +519,16 @@ struct ServiceEditor: View {
                     draft.model = match
                 }
                 let selected = draft
-                let sample = "I like lukewarm coffee."
-                let reply = try await Tutor.explainWithKey(sample, context: "", service: selected, key: token)
+                let onboarding = start && state.setupPage?.step == .model
+                let sample = onboarding ? try StudyScene.load().line : "I like lukewarm coffee."
+                let reply = try await Tutor.explainWithKey(sample, context: "", service: selected, key: token) { _, partial in
+                    guard onboarding, !Task.isCancelled, let partial, selected == draft, token == cleanKey else { return }
+                    previewTranslation = String(partial.prefix(while: { !$0.isNewline }))
+                }
                 try Task.checkCancellation()
+                if onboarding {
+                    guard case .tourConnect(let provider, _) = state.setupPage, provider == selected.provider else { return }
+                }
                 guard selected == draft, token == cleanKey else {
                     message = "配置已更改，请重新测试。"
                     return
@@ -520,7 +537,8 @@ struct ServiceEditor: View {
                 message = "精读通过 · " + card.translation
                 if start {
                     try save()
-                    if !state.settings { state.showValidatedLesson(line: sample, reply: reply, card: card) }
+                    if onboarding { state.setupPage = .verified(sample, card) }
+                    else if !state.settings { state.showValidatedLesson(line: sample, reply: reply, card: card) }
                 }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -538,8 +556,8 @@ struct ServiceEditor: View {
         guard ready else { throw Issue("请重新确认服务地址和密钥。") }
         if cleanKey != originalKey { try Secrets.store(cleanKey, account: draft.account) }
         state.activate(draft, replacing: editing, keyChanged: cleanKey != originalKey)
-        if guided { state.setupPage = nil }
-        else { dismiss() }
+        if !guided { dismiss() }
+        else if state.setupPage?.step == nil { state.setupPage = nil }
     }
 }
 

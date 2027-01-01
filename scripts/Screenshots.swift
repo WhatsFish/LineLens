@@ -6,7 +6,8 @@ import SwiftUI
         let app = NSApplication.shared
         app.appearance = NSAppearance(named: .aqua)
         app.applicationIconImage = NSImage(contentsOfFile: "Icon.png")
-        let scene = try StudyScene.load()
+        let scene = try StudyScene.load("scene")
+        let demo = try StudyScene.load()
         let output = CommandLine.arguments.dropFirst().first
         let destination = URL(fileURLWithPath: output ?? ".build/ui")
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
@@ -38,6 +39,7 @@ import SwiftUI
             window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
             window.contentView = host
             host.layoutSubtreeIfNeeded()
+            host.layoutSubtreeIfNeeded()
             guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw Issue("No preview") }
             host.cacheDisplay(in: host.bounds, to: bitmap)
             guard let png = bitmap.representation(using: .png, properties: [:]) else { throw Issue("No PNG") }
@@ -46,13 +48,92 @@ import SwiftUI
         let home = StudyView(state: state)
         state.localMode = true
         state.setupPage = .welcome
-        try render("welcome", 520, 680, home)
+        try render("welcome", 520, 680, home, dark: true)
+        try render("welcome-narrow", 465, 540, home)
+        func tour(_ name: String, _ page: Controller.SetupPage) throws {
+            state.setupPage = page
+            try render(name, 520, 680, home)
+            try render(name + "-compact", 465, 540, home, dark: true)
+        }
+        try tour("01-welcome", .welcome)
+        try tour("02-model", .tour(.model))
+        try tour("02-magpie", .tourConnect(.magpie, ["English", "Local model"]))
+        try tour("02-key", .tourConnect(Provider.presets.first { !$0.local }!, []))
+        state.localMode = false
+        try tour("02-verified", .verified(demo.line, try Controller.sampleLesson().card!))
+        state.localMode = true
+        try tour("02-local", .tour(.local))
+        state.localMode = false
+        try tour("03-memo", .tour(.memo))
+        let previousSync = state.maiMemo
+        let suite = UUID().uuidString
+        let connected = UserDefaults(suiteName: suite)!
+        defer { connected.removePersistentDomain(forName: suite) }
+        connected.set(true, forKey: "maimemo.connected")
+        state.maiMemo = MaiMemoSync(book: state.notebook, defaults: connected, session: URLSession(configuration: .ephemeral),
+                                   readToken: { _ in "" }, storeToken: { _ in })
+        try tour("03-connected", .tour(.memo))
+        state.maiMemo = previousSync
+        try tour("04-screen", .tour(.screen))
+        state.localMode = true
+        try tour("05-manual", .tour(.ready))
+        state.screenAuthorized = true
+        try tour("05-local", .tour(.ready))
+        state.localMode = false
+        try tour("02-saved", .tour(.model))
+        try tour("04-granted", .tour(.screen))
+        try tour("05-ready", .tour(.ready))
+        state.screenAuthorized = false
+        try tour("05-manual-ai", .tour(.ready))
+        state.localMode = true
         state.setupPage = nil
         state.line = ""
         try render("local-home", 465, 540, home)
+        state.settings = true
+        try render("local-settings", 465, 540, home, dark: true)
+        state.settings = false
+        do {
+            var measured: CGFloat = 0
+            let view = StudyView(state: state, compact: true).playbackPanelStyle()
+                .onPreferenceChange(ReadingSize.self) { measured = $0 + 32 }
+                .environment(\.colorScheme, .dark)
+            let host = NSHostingView(rootView: view)
+            host.sizingOptions = []
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 376, height: 260),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            window.contentView = host
+            func localPanel(_ name: String) async throws -> CGFloat {
+                for _ in 0..<4 {
+                    host.layoutSubtreeIfNeeded()
+                    try await Task.sleep(for: .milliseconds(30))
+                    let height = Controller.readingHeight(required: measured, available: 800, local: true)
+                    window.setContentSize(NSSize(width: 376, height: height))
+                }
+                guard measured > 32, host.bounds.height >= measured else { throw Issue("Invalid local panel height") }
+                print(name, host.bounds.height)
+                guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw Issue("No panel") }
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                guard let png = bitmap.representation(using: .png, properties: [:]) else { throw Issue("No PNG") }
+                try png.write(to: destination.appending(path: name + ".png"))
+                return host.bounds.height
+            }
+            state.line = "Good idea. What do you think?"
+            state.lookup(LookupWords.tokens(in: state.line)[0])
+            state.restoreSentence()
+            state.finishTranslation("好主意。你觉得呢？", request: state.translationRequest!)
+            let short = try await localPanel("local-sentence-panel")
+            state.line = "Maybe we should try a cake assortment from the bakery."
+            state.lookup(LookupWords.tokens(in: state.line).first { $0.word == "assortment" }!)
+            state.finishTranslation("也许我们可以试试面包店的什锦蛋糕。", request: state.translationRequest!)
+            let word = try await localPanel("local-word-panel")
+            state.restoreSentence()
+            let restored = try await localPanel("local-restored-panel")
+            guard short < 150, word > restored, restored >= short else { throw Issue("Local panel did not fit content") }
+            state.line = ""
+        }
         state.startLocalExample()
         try render("local-first", 465, 540, home)
-        state.lookup(LookupWords.tokens(in: state.line).first { $0.word == scene.word }!)
+        state.lookup(LookupWords.tokens(in: state.line).first { $0.word == demo.word }!)
         try render("local-word", 465, 540, home, dark: true)
         state.line = ""
         state.line = scene.line
@@ -63,7 +144,7 @@ import SwiftUI
         try render("offline-stream", 465, 540, home, dark: true)
         lesson.sampleStage = .complete
         try render("offline", 520, 680, home, dark: true)
-        lesson.lookup(LookupWords.tokens(in: lesson.line).first { $0.word == scene.word }!)
+        lesson.lookup(LookupWords.tokens(in: lesson.line).first { $0.word == demo.word }!)
         try render("offline-word", 465, 540, home, dark: true)
         state.setupPage = .services
         try render("services", 520, 680, home)

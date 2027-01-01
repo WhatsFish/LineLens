@@ -299,6 +299,7 @@ private struct EntryDetail: View {
 }
 
 struct MaiMemoSettings: View {
+    static let tokenURL = URL(string: "https://open.maimemo.com/open/api/v1/tokens/openapi")!
     @ObservedObject var sync: MaiMemoSync
     @State private var token = ""
     @State private var automatic = true
@@ -312,7 +313,7 @@ struct MaiMemoSettings: View {
                 Text("墨墨背单词").font(.headline)
                 Spacer()
                 if editing {
-                    Link("获取个人令牌 ↗", destination: URL(string: "https://open.maimemo.com/open/api/v1/tokens/openapi")!)
+                    Link("获取个人令牌 ↗", destination: Self.tokenURL)
                 } else {
                     Button("更新令牌") { replacing = true }.buttonStyle(.link)
                 }

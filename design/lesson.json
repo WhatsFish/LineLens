@@ -1,0 +1,54 @@
+{
+  "line": "I was about to turn down the job, but the perks won me over.",
+  "translation": "我本来都想推掉这份工作了，可那些福利让我动了心。",
+  "phrase": "turn down",
+  "meaning": "拒绝，婉拒",
+  "detail": [
+    "本句用法｜**turn down the job** 是拒绝这份工作。换成 **turn down the volume**，意思就变成了调低音量。",
+    "关键结构｜**was about to** 说明差一点就拒绝了。后面的 **but** 带出让人改主意的原因。",
+    "例句｜It was a good offer. Why turn it down? 条件挺好的，干吗拒绝？"
+  ],
+  "highlights": [
+    {
+      "heading": "词汇｜perks｜额外福利",
+      "detail": [
+        "音标与词性｜英 /pɜːks/ 美 /pɝːks/ n. 复数",
+        "本句用法｜**perks** 指工资之外的好处，比如免费午餐、健身补贴。说话人正是被这些待遇打动了。",
+        "例句｜Free flights are one of the perks of the job. 这份工作的一大福利是能免费坐飞机。"
+      ]
+    },
+    {
+      "heading": "句式｜I was about to｜我正要……",
+      "detail": [
+        "本句用法｜**I was about to** 把时间拉回做决定前的那一刻。听到这里，对方还没正式回绝。",
+        "关键结构｜**be about to + 动词原形** 表示马上就要做某事，常用 **when** 引出突然发生的变化。",
+        "例句｜I was about to leave when you called. 你打来电话时，我正准备出门。"
+      ]
+    },
+    {
+      "heading": "短语｜won me over｜win someone over｜赢得某人的好感或支持",
+      "detail": [
+        "本句用法｜说话人原本打算回绝，福利却让人改了主意。英语里也可以让 **the perks** 做主语。",
+        "关键结构｜**won** 是 **win** 的过去式。换个人来说，可以用 **won her over** 或 **won them over**。",
+        "例句｜I had my doubts, but the first episode won me over. 我起初有点怀疑，看完第一集就喜欢上了。"
+      ]
+    }
+  ],
+  "word": "turn",
+  "definition": ["拒绝（与 down 连用）", "音标与词性｜/tɝːn/ v. 动词", "本句用法｜把 **turn down** 连起来读，表示拒绝这份工作。"],
+  "words": {
+    "I": ["我", "音标与词性｜/aɪ/ pron. 代词", "本句用法｜说话人正在回忆自己当时的决定。"],
+    "was": ["当时处于……状态", "音标与词性｜/wəz/ v. be 的过去式", "本句用法｜**was about to** 说明当时正准备做某事。"],
+    "about": ["即将", "音标与词性｜/əˈbaʊt/ adv. 副词", "本句用法｜**about to** 表示动作马上就要发生。"],
+    "to": ["引出动词原形", "音标与词性｜/tə/ 不定式标记", "本句用法｜**to** 后接动词原形 turn。"],
+    "down": ["与 turn 连用表示拒绝", "音标与词性｜/daʊn/ adv. 副词", "本句用法｜宾语换成代词时放在中间，说 **turn it down**。"],
+    "the": ["特指双方知道的人或事物", "音标与词性｜/ðə/ 定冠词", "本句用法｜**the job** 和 **the perks** 指谈到的这份工作和相应的福利。"],
+    "job": ["工作，职位", "音标与词性｜/dʒɑːb/ n. 名词", "本句用法｜**turn down the job** 指回绝对方提供的职位。"],
+    "but": ["可是，然而", "音标与词性｜/bət/ conj. 连词", "本句用法｜**but** 引出转折，原本想拒绝的人动心了。"],
+    "perks": ["额外福利", "音标与词性｜/pɝːks/ n. perk 的复数", "本句用法｜指这份工作在工资之外提供的好处。"],
+    "won": ["赢得，争取到", "音标与词性｜/wʌn/ v. win 的过去式", "本句用法｜**won me over** 说明说话人的态度有了转变。"],
+    "me": ["我", "音标与词性｜/miː/ pron. 宾格", "本句用法｜**me** 是被打动的人，放在 won 和 over 之间。"],
+    "over": ["与 win 连用表示争取到支持", "音标与词性｜/ˈoʊvər/ adv. 副词", "本句用法｜**win someone over** 表示让原本犹豫的人转而支持。"]
+  },
+  "history": []
+}

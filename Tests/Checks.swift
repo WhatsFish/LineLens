@@ -197,6 +197,8 @@ import Foundation
         precondition(corrected?.topics.first?.expression == "lukewarm" && corrected?.topics.first?.kind == "词汇")
         precondition(Controller.readingHeight(required: 489.3, available: 830) == 490)
         precondition(Controller.readingHeight(required: 1300, available: 800) == 624)
+        precondition(Controller.readingHeight(required: 124.5, available: 830, local: true) == 125)
+        precondition(Controller.readingHeight(required: 124.5, available: 830) == 260)
         print("PASS redundant modifiers and bounded reading height")
 
         let copySource = "My assistant needs to make a copy."
@@ -434,6 +436,21 @@ import Foundation
         let state = Controller()
         state.prepareLaunch(defaults: defaults)
         guard case .welcome = state.setupPage else { preconditionFailure("Missing welcome") }
+        state.advanceSetup(.model)
+        state.chooseLocalSetup()
+        let local = Controller()
+        local.prepareLaunch(defaults: defaults)
+        precondition(local.localMode && local.setupPage?.step == .local)
+        local.advanceSetup(.memo)
+        local.advanceSetup(.screen)
+        let reopened = Controller()
+        reopened.prepareLaunch(defaults: defaults)
+        precondition(reopened.localMode && reopened.setupPage?.step == .screen)
+        reopened.advanceSetup(.ready)
+        reopened.finishSetup()
+        reopened.prepareLaunch(defaults: defaults)
+        precondition(reopened.localMode && reopened.setupPage == nil)
+        defaults.removePersistentDomain(forName: domain)
         defaults.set(true, forKey: "localFollowOnly")
         state.prepareLaunch(defaults: defaults)
         precondition(state.localMode && state.setupPage == nil)
@@ -445,14 +462,14 @@ import Foundation
         state.explain = { _, _, _, _, _, _, _ in preconditionFailure("Local reading called AI") }
         state.startLocalExample()
         precondition(state.localExample != nil && state.translationRequest == nil)
-        state.lookup(LookupWords.tokens(in: state.line).first { $0.word == "call" }!)
-        precondition(state.localPhrase?.term == "call it a day")
+        state.lookup(LookupWords.tokens(in: state.line).first { $0.word == "turn" }!)
+        precondition(state.localPhrase?.term == "turn down")
         state.previewAI()
         guard case .sample(let demo) = state.setupPage else { preconditionFailure("Missing preview") }
-        precondition(demo.selectedWord == state.selectedWord && demo.currentEntry?.term == "call")
+        precondition(demo.selectedWord == state.selectedWord && demo.currentEntry?.term == "turn")
         try demo.notebook.save(demo.currentEntry!)
         state.useLocalMode(defaults: defaults)
-        precondition(state.notebook.entries.isEmpty && state.currentEntry?.term == "call")
+        precondition(state.notebook.entries.isEmpty && state.currentEntry?.term == "turn")
         state.line = "Let's call it a day."
         state.submit()
         while state.busy { await Task.yield() }
@@ -493,14 +510,21 @@ import Foundation
         precondition(state.line == "Keep this caption." && state.card == nil)
         let sample = try Controller.sampleLesson()
         sample.explain = { _, _, _, _, _, _, _ in preconditionFailure("Offline example issued a request") }
-        precondition(sample.sampleStage == .loading && sample.line.hasSuffix("Let’s call it a day."))
+        precondition(sample.sampleStage == .loading && sample.line == scene.line)
         let phrase = sample.currentEntry!
-        precondition(phrase.expression == "call it a day" && !phrase.sections.isEmpty)
+        precondition(phrase.expression == "turn down" && !phrase.sections.isEmpty)
+        let highlights = sample.card!.topics
+        precondition(highlights.map(\.expression) == ["turn down", "perks", "I was about to", "won me over"])
+        for topic in highlights.reversed() {
+            sample.choose(topic)
+            precondition(sample.sampleStage == .complete && !sample.busy && sample.displayedTopic == topic)
+            precondition(sample.card?.topics == highlights && sample.currentEntry?.sections.isEmpty == false)
+        }
         try sample.notebook.save(phrase)
         for token in LookupWords.tokens(in: sample.line) {
             sample.lookup(token)
             precondition(!sample.busy && sample.selectedWord == token && sample.currentEntry?.originalWord == token.word)
-            if token.word == "call" { try sample.notebook.save(sample.currentEntry!) }
+            if token.word == "turn" { try sample.notebook.save(sample.currentEntry!) }
         }
         sample.restoreSentence()
         precondition(sample.currentEntry?.key == phrase.key && sample.notebook.entries.count == 2)
@@ -513,7 +537,7 @@ import Foundation
         interrupted.lookup(last)
         pending.cancel()
         await pending.value
-        precondition(last.word == "day" && interrupted.selectedWord == last && interrupted.sampleStage == .complete)
+        precondition(last.word == "over" && interrupted.selectedWord == last && interrupted.sampleStage == .complete)
         let playback = Task { await another.playSample() }
         let deadline = ContinuousClock.now + .seconds(5)
         var sawTranslation = false
@@ -1014,6 +1038,24 @@ extension Checks {
         precondition(!sync.connected && credential.isEmpty)
         await sync.connect("test-only", automatically: true)
         precondition(sync.connected && sync.automatic && credential == "test-only")
+        let tour = Controller()
+        tour.prepareLaunch(defaults: defaults)
+        tour.advanceSetup(.model)
+        let model = Service(provider: .magpie, address: Provider.magpie.address, model: "Study", chat: false)
+        tour.activate(model, defaults: defaults)
+        tour.advanceSetup(.memo)
+        tour.advanceSetup(.screen)
+        let reopened = Controller()
+        reopened.prepareLaunch(defaults: defaults)
+        let savedSync = MaiMemoSync(book: Notebook(url: nil), defaults: defaults, session: URLSession(configuration: config),
+                                    readToken: { _ in credential }, storeToken: { _ in })
+        precondition(savedSync.connected && savedSync.automatic && reopened.setupPage?.step == .screen)
+        precondition(!reopened.localMode && Service.saved(defaults: defaults).contains(model))
+        reopened.advanceSetup(.ready)
+        reopened.finishSetup()
+        reopened.prepareLaunch(defaults: defaults)
+        precondition(!reopened.localMode && reopened.setupPage == nil)
+        print("PASS setup resumes at screen permission with saved AI and MaiMemo, then completes")
         for word in ["audit", "coffee", "trial", "unknown term", "example pattern"] {
             try book.save(NotebookEntry(kind: word == "example pattern" ? "句式" : "词汇", expression: word,
                                         meaning: "词义", sentence: "Private text.", translation: "", sections: []))
