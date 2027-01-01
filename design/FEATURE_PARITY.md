@@ -1,5 +1,9 @@
 # 跨端验收表
 
+[Mac 0.9.3 Build 59 截图](README.md) · [0.9.0 以来的变化](https://github.com/WhatsFish/LineLens/compare/stable-0.9.0...stable-0.9.3)
+
+Windows 0.9.0 后待复核：分步设置、跳过和重启恢复；本地查词、点词浮窗与离线示例隔离；单词本、设置、引导三处墨墨恢复。模拟凭据不可读时显示暂停，授权重试不依赖待同步数量，关闭自动同步后仅手动补交。下表保留 0.9.0 验收记录。
+
 [0.9.0 联合发布](https://github.com/WhatsFish/LineLens/releases/tag/stable-0.9.0) · [Mac 0.8.6 Build 55 参考图](README.md) · [Windows 实机验收](https://github.com/WhatsFish/LineLens/issues/42#issuecomment-8247566435) · [安装和升级验证](https://github.com/WhatsFish/LineLens/actions/runs/52921754359)
 
 ## 功能同步

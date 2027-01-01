@@ -2,11 +2,25 @@
 
 功能、API、异常恢复与渠道差异请先看[跨端验收表](FEATURE_PARITY.md)。
 
+## macOS 0.9.3 · Build 59
+
+[发布源码 000c47f](https://github.com/WhatsFish/LineLens/tree/stable-0.9.3) · [从 0.9.0 起的变化](https://github.com/WhatsFish/LineLens/compare/stable-0.9.0...stable-0.9.3) · [本地与精读例句](lesson.json)
+
+Windows 首次设置、单词本、墨墨和本地查词优先对照本节。34 张 SwiftUI 离屏图使用临时单词本及模拟服务、权限和令牌状态。引导标准窗 520 × 680，compact 为深色 465 × 540。按文件名前缀 01–05 查看主流程和分支。Windows 按实际录屏能力和 DPAPI 恢复方式调整操作与措辞。
+
+| 场景 | 参考图 |
+| --- | --- |
+| 引导 · 起点与选择模型 | [01-welcome](macos/0.9.3/01-welcome.png) · [02-model](macos/0.9.3/02-model.png) · [02-model-compact](macos/0.9.3/02-model-compact.png) · [02-magpie](macos/0.9.3/02-magpie.png) · [02-key](macos/0.9.3/02-key.png) · [02-saved](macos/0.9.3/02-saved.png) · [02-verified](macos/0.9.3/02-verified.png) |
+| 引导 · 本地与墨墨分支 | [02-local](macos/0.9.3/02-local.png) · [03-memo](macos/0.9.3/03-memo.png) · [03-connected](macos/0.9.3/03-connected.png) · [03-locked](macos/0.9.3/03-locked.png) · [03-locked-compact](macos/0.9.3/03-locked-compact.png) |
+| 引导 · 授权与完成 | [04-screen](macos/0.9.3/04-screen.png) · [04-screen-compact](macos/0.9.3/04-screen-compact.png) · [04-granted](macos/0.9.3/04-granted.png) · [05-ready](macos/0.9.3/05-ready.png) · [05-local](macos/0.9.3/05-local.png) · [05-manual-ai](macos/0.9.3/05-manual-ai.png) · [05-manual](macos/0.9.3/05-manual.png) |
+| 单词本与墨墨 | [notebook](macos/0.9.3/notebook.png) · [notebook-retry](macos/0.9.3/notebook-retry.png) · [memo-sheet-connect](macos/0.9.3/memo-sheet-connect.png) · [memo-sheet-ready](macos/0.9.3/memo-sheet-ready.png) · [memo-sheet-locked](macos/0.9.3/memo-sheet-locked.png) · [memo-settings-ready](macos/0.9.3/memo-settings-ready.png) · [memo-settings-locked](macos/0.9.3/memo-settings-locked.png) |
+| 本地查词与示例 | [local-home](macos/0.9.3/local-home.png) · [local-first](macos/0.9.3/local-first.png) · [local-word](macos/0.9.3/local-word.png) · [local-sentence-panel](macos/0.9.3/local-sentence-panel.png) · [local-word-panel](macos/0.9.3/local-word-panel.png) · [local-restored-panel](macos/0.9.3/local-restored-panel.png) · [offline](macos/0.9.3/offline.png) · [offline-word](macos/0.9.3/offline-word.png) |
+
 ## macOS 0.8.6 · Build 55
 
 [发布源码 7d868d1](https://github.com/WhatsFish/LineLens/tree/stable-0.8.6) · [从 0.8.0 起的变化](https://github.com/WhatsFish/LineLens/compare/stable-0.8.0...stable-0.8.6) · [固定场景](scene.json) · [交互原则](DESIGN_PRINCIPLES.md)
 
-Windows 优先参考本节。下表包含 26 张 SwiftUI 离屏图和 2 张自制字幕帧。动画、实际窗口高度、毛玻璃和避让在桌面复核。
+下表包含 26 张 SwiftUI 离屏图和 2 张自制字幕帧。动画、实际窗口高度、毛玻璃和避让在桌面复核。
 
 ![跟看历史与精读](macos/0.8.6/follow-study.png)
 
