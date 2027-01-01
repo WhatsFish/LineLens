@@ -71,7 +71,7 @@ import SwiftUI
         defer { connected.removePersistentDomain(forName: suite) }
         connected.set(true, forKey: "maimemo.connected")
         state.maiMemo = MaiMemoSync(book: state.notebook, defaults: connected, session: URLSession(configuration: .ephemeral),
-                                   readToken: { _ in "" }, storeToken: { _ in })
+                                   readToken: { _ in "offline-example" }, storeToken: { _ in })
         try tour("03-connected", .tour(.memo))
         state.maiMemo = previousSync
         try tour("04-screen", .tour(.screen))
@@ -198,6 +198,18 @@ import SwiftUI
         while !locked.needsUnlock && ContinuousClock.now < deadline { await Task.yield() }
         guard locked.needsUnlock else { throw Issue("Missing Keychain retry") }
         try render("notebook-retry", 465, 540, NotebookView(book: state.notebook, sync: locked), dark: true)
+        locked.setAutomatic(true)
+        try render("memo-settings-locked", 424, 272, MaiMemoSettings(sync: locked, book: state.notebook).padding(20))
+        let manual = MaiMemoSync(book: state.notebook, defaults: connected, session: URLSession(configuration: .ephemeral),
+                                 readToken: { _ in "offline-example" }, storeToken: { _ in })
+        try render("memo-settings-ready", 424, 210, MaiMemoSettings(sync: manual, book: state.notebook).padding(20))
+        try render("memo-sheet-locked", 424, 202, MaiMemoSettings(sync: locked, book: state.notebook, close: {}).padding(22))
+        try render("memo-sheet-ready", 424, 170, MaiMemoSettings(sync: manual, book: state.notebook, close: {}).padding(22))
+        try render("memo-sheet-connect", 424, 285, MaiMemoSettings(sync: previousSync, book: state.notebook, close: {}).padding(22))
+        state.maiMemo = locked
+        try tour("03-locked", .tour(.memo))
+        state.setupPage = nil
+        state.maiMemo = previousSync
         state.showingNotebook = false
         let rows = scene.history + [[scene.line, scene.phrase, scene.meaning]]
         let captions = try rows.enumerated().map { index, row -> Caption in

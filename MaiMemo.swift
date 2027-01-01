@@ -160,8 +160,15 @@ struct MaiMemoAPI {
         }
     }
     private var pending: [String] {
-        book.data.terms(book.entries, newOnly: true).map { $0.lowercased() }.filter { !unmatched.contains($0) }
+        pendingTerms(in: book.data)
     }
+    func pendingTerms(in data: NotebookData) -> [String] {
+        data.terms(data.entries, newOnly: true).map { $0.lowercased() }.filter { !unmatched.contains($0) }
+    }
+    var settingsMessage: String {
+        message == Self.emptyMessage ? "" : message
+    }
+    private static let emptyMessage = "当前没有待同步的词条。"
     private static let expiredMessage = "墨墨授权已失效，收藏已保存在本地。请更新令牌。"
 
     @discardableResult
@@ -222,9 +229,49 @@ struct MaiMemoAPI {
         rerun = false
         schedule()
     }
+    func checkKeychainAccess() {
+        guard connected, !needsRenewal, !needsUnlock, !busy else { return }
+        _ = loadToken(interactive: false)
+    }
+
+    func authorizeKeychain() {
+        guard connected, needsUnlock, !needsRenewal, !busy, loadToken(interactive: true) else { return }
+        message = ""
+        if automatic && !pending.isEmpty { schedule(delay: 0) }
+    }
+
+    private func loadToken(interactive: Bool) -> Bool {
+        if cachedToken != nil { return true }
+        do {
+            let token = try readToken(interactive)
+            needsUnlock = false
+            guard !token.isEmpty else {
+                requireRenewal()
+                return false
+            }
+            cachedToken = token
+            return true
+        } catch {
+            needsUnlock = true
+            message = "无法读取钥匙串，墨墨同步已暂停。"
+            return false
+        }
+    }
+
+    private func requireRenewal() {
+        cachedToken = nil
+        needsRenewal = true
+        defaults.set(true, forKey: renewalKey)
+        message = Self.expiredMessage
+    }
+
     func syncNow(checkOnly: Bool = false) {
         guard connected, !needsRenewal, !busy else { return }
-        needsUnlock = false
+        // Retry access on the user's click, even if the pending list has since emptied.
+        if needsUnlock {
+            guard loadToken(interactive: true) else { return }
+            message = "已读取墨墨令牌。"
+        }
         unmatched.removeAll()
         schedule(manual: true, checkOnly: checkOnly)
     }
@@ -259,19 +306,10 @@ struct MaiMemoAPI {
         do {
             var remaining = checkOnly ? book.data.terms(book.entries, newOnly: false).map { $0.lowercased() } : pending
             guard !remaining.isEmpty else {
-                if unmatched.isEmpty { message = "当前没有待同步的词条。" }
+                if unmatched.isEmpty { message = Self.emptyMessage }
                 return
             }
-            if cachedToken == nil {
-                do { cachedToken = try readToken(interactive) }
-                catch {
-                    needsUnlock = true
-                    message = "钥匙串未授权，同步已暂停。"
-                    return
-                }
-            }
-            let token = cachedToken ?? ""
-            guard !token.isEmpty else { throw MaiMemoAPI.Failure.authorization }
+            guard loadToken(interactive: interactive), let token = cachedToken else { return }
             let api = MaiMemoAPI(token: token, session: session)
             var failed = 0
             while !remaining.isEmpty {
@@ -309,10 +347,7 @@ struct MaiMemoAPI {
             guard !Task.isCancelled else { return }
             message = error.localizedDescription
             if case MaiMemoAPI.Failure.authorization = error {
-                cachedToken = nil
-                needsRenewal = true
-                defaults.set(true, forKey: renewalKey)
-                message = Self.expiredMessage
+                requireRenewal()
             } else if checkOnly {
                 return
             } else if case MaiMemoAPI.Failure.rejected(_, let code, _) = error, code < 500 {

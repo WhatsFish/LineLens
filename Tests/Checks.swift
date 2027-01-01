@@ -1077,11 +1077,24 @@ extension Checks {
         let backup = try book.backup()
         precondition(!String(decoding: backup, as: UTF8.self).contains("test-only"))
         sync.setAutomatic(false)
+        var accessChecks: [Bool] = []
+        let manual = MaiMemoSync(book: Notebook(url: nil), defaults: defaults, session: URLSession(configuration: config),
+                                 readToken: { interactive in
+                                     accessChecks.append(interactive)
+                                     guard interactive && accessChecks.count > 2 else { throw Issue("locked") }
+                                     return credential
+                                 }, storeToken: { _ in })
+        manual.checkKeychainAccess()
+        precondition(manual.needsUnlock && !manual.automatic && accessChecks == [false])
+        manual.authorizeKeychain()
+        precondition(manual.needsUnlock && !manual.needsRenewal)
+        manual.authorizeKeychain()
+        precondition(!manual.needsUnlock && !manual.automatic && !manual.busy && accessChecks == [false, true, true])
         var modes: [Bool] = []
         let renewed = MaiMemoSync(book: book, defaults: defaults, session: URLSession(configuration: config),
                                   readToken: { interactive in
                                       modes.append(interactive)
-                                      guard interactive else { throw Issue("locked") }
+                                      guard interactive, modes.count > 2 else { throw Issue("locked") }
                                       return credential
                                   }, storeToken: { credential = $0 })
         MemoProtocol.replies = [("vocabulary/query", 401, "{}")]
@@ -1091,12 +1104,15 @@ extension Checks {
         precondition(modes == [false] && renewed.needsUnlock && !renewed.busy)
         precondition(!renewed.needsRenewal && renewed.automatic && MemoProtocol.replies.count == 1)
         renewed.syncNow()
+        precondition(renewed.needsUnlock && renewed.automatic && !renewed.needsRenewal)
+        precondition(MemoProtocol.replies.count == 1)
+        renewed.authorizeKeychain()
         precondition(!renewed.needsUnlock)
         let expiryDeadline = ContinuousClock.now + .seconds(3)
         while !renewed.needsRenewal && ContinuousClock.now < expiryDeadline {
             try await Task.sleep(for: .milliseconds(20))
         }
-        precondition(modes == [false, true])
+        precondition(modes == [false, true, true])
         precondition(renewed.needsRenewal && !renewed.needsUnlock && renewed.automatic && book.data.imported == ["audit"])
         MemoProtocol.expectedToken = "replacement"
         MemoProtocol.replies = [(records, 401, "{}"), (records, 200, #"{"count":1}"#)]

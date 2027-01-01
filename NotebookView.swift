@@ -125,10 +125,10 @@ struct NotebookView: View {
                     Text("连接墨墨，将收藏的生词加入学习计划。")
                         .font(.callout).foregroundStyle(.secondary).lineLimit(2)
                 } else if sync.needsUnlock && !sync.busy {
-                    Text("钥匙串未授权").font(.callout).foregroundStyle(.secondary)
-                    Button("立即同步") { sync.syncNow() }
+                    Label("同步已暂停", systemImage: "lock.fill").font(.callout).foregroundStyle(.orange)
+                    Button("授权钥匙串") { sync.authorizeKeychain() }
                         .buttonStyle(.link).fixedSize()
-                        .help("重新请求钥匙串授权并同步待确认的收藏")
+                        .help("允许 LineLens 读取墨墨令牌")
                 } else {
                     Text(sync.verifying ? "正在验证令牌…" : sync.busy ? "正在同步墨墨…" : sync.message.isEmpty ? "已收藏 \(book.entries.count) 项" : sync.message)
                         .font(.callout).foregroundStyle(.secondary).lineLimit(2).help(sync.message)
@@ -143,13 +143,8 @@ struct NotebookView: View {
             .onChange(of: kind) { selection.removeAll() }
             .sheet(item: $detail) { item in EntryDetail(book: book, item: item) }
             .sheet(isPresented: $showConnection) {
-                VStack(alignment: .leading, spacing: 16) {
-                    MaiMemoSettings(sync: sync)
-                    HStack {
-                        Spacer()
-                        Button("完成") { showConnection = false }.keyboardShortcut(.cancelAction)
-                    }
-                }.padding(20).frame(width: 424)
+                MaiMemoSettings(sync: sync, book: book, close: { showConnection = false })
+                    .padding(22).frame(width: 424)
             }
             .alert("删除所选的 \(scope.count) 条收藏？", isPresented: $deleting) {
                 Button("取消", role: .cancel) {}
@@ -301,37 +296,54 @@ private struct EntryDetail: View {
 struct MaiMemoSettings: View {
     static let tokenURL = URL(string: "https://open.maimemo.com/open/api/v1/tokens/openapi")!
     @ObservedObject var sync: MaiMemoSync
+    @ObservedObject var book: Notebook
+    var close: (() -> Void)? = nil
     @State private var token = ""
     @State private var automatic = true
     @State private var replacing = false
 
     private var editing: Bool { !sync.connected || sync.needsRenewal || replacing }
 
+    @State private var confirmingDisconnect = false
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("墨墨背单词").font(.headline)
+                if let close {
+                    Button(action: close) {
+                        Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary)
+                    }.buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("关闭墨墨设置")
+                }
+                Text("墨墨背单词").font(close == nil ? .headline : .title3.bold())
                 Spacer()
-                if editing {
-                    Link("获取个人令牌 ↗", destination: Self.tokenURL)
-                } else {
-                    Button("更新令牌") { replacing = true }.buttonStyle(.link)
+                if editing { Link("获取个人令牌 ↗", destination: Self.tokenURL) }
+                if sync.connected {
+                    Menu {
+                        if !editing {
+                            Button("更新令牌…") { replacing = true }
+                            Button("仅核对全部收藏的同步记录") { sync.syncNow(checkOnly: true) }
+                                .disabled(sync.needsUnlock)
+                            Divider()
+                        }
+                        Button("断开连接…", role: .destructive) { confirmingDisconnect = true }
+                    } label: {
+                        Image(systemName: "ellipsis.circle").font(.title3)
+                    }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .accessibilityLabel("管理墨墨连接").help("管理墨墨连接").disabled(sync.busy)
                 }
             }
+            if close != nil { Divider() }
             if editing {
                 SecureField("粘贴墨墨开放 API 令牌", text: $token).disabled(sync.verifying)
-                Text(sync.connected ? "请使用同一墨墨账号的新令牌。切换账号请先断开连接。" : "请在墨墨 App 开启自动同步。令牌保存在这台 Mac 的钥匙串。")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text(sync.connected ? "请使用同一账号的新令牌。切换账号请先断开连接。" : "请在墨墨 App 开启自动同步。令牌保存在这台 Mac 的钥匙串。")
+                    .font(.callout).foregroundStyle(.secondary)
             }
-            Toggle("自动同步收藏到墨墨学习计划", isOn: sync.connected ? Binding(get: { sync.automatic }, set: sync.setAutomatic) : $automatic)
+            Toggle("自动同步收藏到墨墨", isOn: sync.connected ? Binding(get: { sync.automatic }, set: sync.setAutomatic) : $automatic)
                 .toggleStyle(.switch).controlSize(.small).disabled(sync.verifying)
-            Text("同步会查重并添加已有和新收藏的词汇、短语及搭配，仅发送表达。取消收藏仅影响本机。墨墨学习接口处于公测期。")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack {
-                if !editing {
-                    Button("核对学习计划") { sync.syncNow(checkOnly: true) }.disabled(sync.busy)
-                    Button("立即同步") { sync.syncNow() }.disabled(sync.busy)
-                } else {
+            if editing {
+                Text("同步时只发送收藏的词汇、短语及搭配。取消收藏只影响本机。")
+                    .font(.callout).foregroundStyle(.secondary)
+                HStack {
                     Button(sync.connected ? "验证并更新" : "验证并连接") {
                         Task {
                             if await sync.connect(token, automatically: sync.connected ? sync.automatic : automatic) {
@@ -340,22 +352,48 @@ struct MaiMemoSettings: View {
                             }
                         }
                     }.disabled(token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || sync.busy)
+                    if replacing && !sync.needsRenewal {
+                        Button("取消") { replacing = false; token = "" }.disabled(sync.verifying)
+                    }
+                    if sync.busy { ProgressView().controlSize(.small) }
                 }
-                if replacing && sync.connected && !sync.needsRenewal {
-                    Button("取消") { replacing = false; token = "" }.disabled(sync.verifying)
+            } else if sync.needsUnlock {
+                HStack {
+                    Label("同步已暂停", systemImage: "lock.fill").foregroundStyle(.orange)
+                    Spacer()
+                    Button("授权钥匙串") { sync.authorizeKeychain() }
+                        .buttonStyle(.borderedProminent).disabled(sync.busy)
                 }
-                if sync.connected {
-                    Button("断开连接") {
-                        sync.disconnect()
-                        replacing = false
-                        token = ""
-                    }.disabled(sync.verifying)
+                Text(sync.automatic ? "允许读取墨墨令牌后，将恢复自动同步。" : "允许读取墨墨令牌后，可手动同步收藏。")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else {
+                let count = sync.pendingTerms(in: book.data).count
+                HStack {
+                    if sync.busy {
+                        ProgressView().controlSize(.small)
+                        Text("正在同步…")
+                    } else {
+                        Text(count > 0 ? "\(count) 个词条待同步" : "暂无待同步词条")
+                    }
+                    Spacer()
+                    Button("立即同步") { sync.syncNow() }.disabled(sync.busy)
+                        .help("先查重，再将待同步的收藏加入墨墨学习计划")
                 }
-                if sync.busy { ProgressView().controlSize(.small) }
             }
-            if !sync.message.isEmpty {
-                Text(sync.message).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if !sync.settingsMessage.isEmpty && (editing || (!sync.needsUnlock && !sync.busy)) {
+                Text(sync.settingsMessage).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
+        }
+        .onAppear { sync.checkKeychainAccess() }
+        .alert("断开墨墨连接？", isPresented: $confirmingDisconnect) {
+            Button("取消", role: .cancel) {}
+            Button("断开连接", role: .destructive) {
+                sync.disconnect()
+                replacing = false
+                token = ""
+            }
+        } message: {
+            Text("将移除本机令牌和同步记录。单词本中的收藏和墨墨学习计划都会保留。")
         }
     }
 }

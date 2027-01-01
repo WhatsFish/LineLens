@@ -119,7 +119,7 @@ private struct SetupFlow: View {
     @State private var changing = false
     @State private var compact = false
     @State private var verification: Task<Void, Never>?
-    private var connected: Bool { sync.connected && !sync.needsRenewal }
+    private var connected: Bool { sync.connected && !sync.needsRenewal && !sync.needsUnlock }
     private var choosing: Bool { state.localMode || changing }
 
     var body: some View {
@@ -154,7 +154,10 @@ private struct SetupFlow: View {
             state.openSetupLink(url)
             return .handled
         })
-        .onAppear { refresh() }
+        .onAppear {
+            if step == .memo { sync.checkKeychainAccess() }
+            refresh()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
     }
 
@@ -228,7 +231,17 @@ private struct SetupFlow: View {
         }
     }
 
-    private var memo: some View {
+    @ViewBuilder private var memo: some View {
+        if sync.needsUnlock {
+            heading("lock", "墨墨同步已暂停", "LineLens 需要从钥匙串读取已保存的墨墨令牌。请在系统提示中选择「允许」，继续同步待处理的收藏。")
+            Text(sync.automatic ? "授权后会恢复自动同步。" : "自动同步已关闭，本次仅同步待处理的收藏。")
+                .foregroundStyle(.secondary)
+        } else {
+            memoSettings
+        }
+    }
+
+    private var memoSettings: some View {
         VStack(alignment: .leading, spacing: 18) {
             heading("star", connected ? "已连接墨墨背单词" : "连接墨墨背单词", connected ? "已保存个人令牌，可以继续设置。" : "将收藏加入墨墨学习计划。跳过后，收藏仍保存在本机。")
             if !connected {
@@ -318,7 +331,10 @@ private struct SetupFlow: View {
                 if choosing { skipAI } else { next(.memo) }
             case .local: next(.memo)
             case .memo:
-                if connected { next(.screen) }
+                if sync.needsUnlock {
+                    Button("稍后处理") { state.advanceSetup(.screen) }.buttonStyle(.plain)
+                    Button("授权并同步") { sync.syncNow() }.buttonStyle(SetupButton()).disabled(sync.busy)
+                } else if connected { next(.screen) }
                 else {
                     Button("跳过") { state.advanceSetup(.screen) }.buttonStyle(.plain)
                     Button(sync.verifying ? "正在验证…" : "验证并继续") {

@@ -57,7 +57,7 @@ struct SettingsView: View {
             if !state.shortcutError.isEmpty { Text(state.shortcutError).foregroundStyle(.orange) }
         }.controlSize(.regular)
         Divider()
-        MaiMemoSettings(sync: state.maiMemo)
+        MaiMemoSettings(sync: state.maiMemo, book: state.notebook)
         Divider()
         Toggle("在菜单栏显示字幕气泡图标", isOn: $state.menuVisible).toggleStyle(.switch)
         Text("可从 Dock 或 ⌘ Tab 返回。跟看视频时，菜单栏会临时显示 ON。").font(.caption).foregroundStyle(.secondary)
