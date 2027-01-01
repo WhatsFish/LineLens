@@ -1,4 +1,5 @@
 <UserControl x:Class="LineLens.SettingsPage"
+        xmlns:local="clr-namespace:LineLens"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Background="{DynamicResource Paper}" Foreground="{DynamicResource Ink}" Focusable="False">
@@ -244,10 +245,7 @@
                         </DockPanel>
                     </StackPanel>
                     <Border Style="{StaticResource SectionRule}"/>
-                    <DockPanel>
-                        <Button x:Name="Memo" DockPanel.Dock="Right" Content="管理同步" Click="ShowMemo"/>
-                        <TextBlock Style="{StaticResource Heading}" Text="墨墨背单词 · Beta"/>
-                    </DockPanel>
+                    <local:MaiMemoSettings x:Name="Memo"/>
                     <Border Style="{StaticResource SectionRule}"/>
                     <Expander x:Name="Shortcuts" Header="视频快捷键" Expanded="LoadShortcuts">
                         <StackPanel>

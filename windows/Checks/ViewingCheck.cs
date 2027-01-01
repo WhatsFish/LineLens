@@ -584,7 +584,7 @@ internal static class ViewingCheck
                 Click(main.Standby!.Expand);
                 Click(main.OpenBook);
                 var notebook = main.OwnedWindows.OfType<NotebookWindow>().Single();
-                Require(notebook.Items.SelectedItem is NotebookEntry item && item.Expression == scene.Phrase &&
+                Require(notebook.Items.Items.Cast<NotebookEntry>().Single() is { } item && item.Expression == scene.Phrase &&
                     item.Sentence == current && item.Sections.Count == 3 && !item.Pending &&
                     mock.Requests.Count == requests + 1, "Wrong notebook source or refetch");
                 await Shot(notebook, "notebook");

@@ -122,9 +122,19 @@ public partial class MainWindow : Window
         Follow = follow ?? new FollowSession(dataFolder: dataFolder);
         Book = new Notebook(dataFolder == null ? null : Path.Combine(dataFolder, "Notebook.sqlite"));
         Memo = new MaiMemoSync(Book, dataFolder);
+        async void ResumeMemo(object? sender, EventArgs args)
+        {
+            if (IsLoaded) await Memo.OnActivatedAsync();
+        }
+        if (Application.Current is { } app)
+        {
+            app.Activated += ResumeMemo;
+            Closed += (_, _) => app.Activated -= ResumeMemo;
+        }
         Closed += (_, _) => Memo.Dispose();
         Loaded += async (_, _) =>
         {
+            Memo.StartRecovery();
             try { await Book.InitializeAsync(); }
             catch (StudyException ex) { ShowError(ex.Message); }
         };
@@ -212,18 +222,24 @@ public partial class MainWindow : Window
 
     internal void ApplyTheme(bool dark)
     {
-        Resources["Paper"] = dark ? new SolidColorBrush(Color.FromRgb(41, 48, 59)) : Brushes.White;
-        Resources["Ink"] = dark ? Brushes.WhiteSmoke : new SolidColorBrush(Color.FromRgb(37, 38, 38));
-        Resources["Secondary"] = dark ? Brushes.LightGray : new SolidColorBrush(Color.FromRgb(97, 105, 107));
-        Resources["Accent"] = dark ? Brushes.Turquoise : new SolidColorBrush(Color.FromRgb(6, 110, 105));
-        Resources["Divider"] = dark ? Brushes.DimGray : new SolidColorBrush(Color.FromRgb(226, 229, 229));
-        Resources["LineSurface"] = dark ? new SolidColorBrush(Color.FromRgb(46, 64, 73)) : new SolidColorBrush(Color.FromRgb(233, 244, 243));
-        Resources["ButtonSurface"] = dark ? new SolidColorBrush(Color.FromRgb(59, 65, 75)) : new SolidColorBrush(Color.FromRgb(239, 239, 239));
-        Resources["Warning"] = dark ? Brushes.LightSalmon : Brushes.Firebrick;
+        ApplyPalette(Resources, dark);
+        notebookWindow?.ApplyTheme(dark);
         Answer.DarkTheme = dark;
         if (Tour != null) Tour.Card.DarkTheme = dark;
         Preferences?.ApplyTheme(dark);
         ApplyCaption();
+    }
+
+    internal static void ApplyPalette(ResourceDictionary resources, bool dark)
+    {
+        resources["Paper"] = dark ? new SolidColorBrush(Color.FromRgb(41, 48, 59)) : Brushes.White;
+        resources["Ink"] = dark ? Brushes.WhiteSmoke : new SolidColorBrush(Color.FromRgb(37, 38, 38));
+        resources["Secondary"] = dark ? Brushes.LightGray : new SolidColorBrush(Color.FromRgb(97, 105, 107));
+        resources["Accent"] = dark ? Brushes.Turquoise : new SolidColorBrush(Color.FromRgb(6, 110, 105));
+        resources["Divider"] = dark ? Brushes.DimGray : new SolidColorBrush(Color.FromRgb(226, 229, 229));
+        resources["LineSurface"] = dark ? new SolidColorBrush(Color.FromRgb(46, 64, 73)) : new SolidColorBrush(Color.FromRgb(233, 244, 243));
+        resources["ButtonSurface"] = dark ? new SolidColorBrush(Color.FromRgb(59, 65, 75)) : new SolidColorBrush(Color.FromRgb(239, 239, 239));
+        resources["Warning"] = dark ? Brushes.LightSalmon : Brushes.Firebrick;
     }
 
     private void ApplyCaption()
@@ -256,6 +272,7 @@ public partial class MainWindow : Window
         if (notebookWindow == null)
         {
             notebookWindow = new NotebookWindow(Book, Memo) { Owner = this };
+            notebookWindow.ApplyTheme(Answer.DarkTheme);
             notebookWindow.Closed += (_, _) => { notebookWindow = null; returnToNotebook = false; };
             notebookWindow.StateChanged += (_, _) =>
             {
@@ -507,6 +524,7 @@ public partial class MainWindow : Window
         readingOffset = Page.VerticalOffset;
         discovery?.Cancel();
         var page = new SettingsPage(store, settings, models, Timings, SettingsTransport, nearby);
+        page.Memo.Bind(Memo);
         page.Discovered += UpdateNearby;
         page.ApplyTheme(Answer.DarkTheme);
         page.Resources[typeof(Button)] = Resources[typeof(Button)];

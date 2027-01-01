@@ -185,7 +185,7 @@ internal static class ControlsCheck
             Require(privacy.Test.Focus() && privacy.Test.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)) &&
                 privacy.Enable.IsKeyboardFocused && privacy.Enable.IsDefault, "Model keyboard actions");
             Require(privacy.Enable.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)) &&
-                privacy.Memo.IsKeyboardFocused, "Tab skipped sync settings");
+                privacy.Memo.IsKeyboardFocusWithin, "Tab skipped sync settings");
             privacy.Diagnostics.IsExpanded = true;
             await Until(() => privacy.SettingsScroll.VerticalOffset > 0 && privacy.Entries.IsVisible, "short settings scroll");
             Require(main.ReturnToStudy.Focus() && main.ReturnToStudy.TranslatePoint(new Point(), main).Y <
