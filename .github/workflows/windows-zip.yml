@@ -1,5 +1,11 @@
 name: Windows release ZIP
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      installer:
+        description: Build and smoke-test the unsigned preview installer
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -26,12 +32,41 @@ jobs:
       - name: Build and verify the standalone preview
         shell: powershell
         run: .\windows\packaging\build.ps1
+      - name: Build and test the preview installer from the verified ZIP
+        if: inputs.installer
+        shell: powershell
+        run: |
+          $compiler = "$env:RUNNER_TEMP\InnoSetup"
+          $download = "$env:RUNNER_TEMP\innosetup.exe"
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe' -OutFile $download
+          if ((Get-FileHash $download).Hash -ne '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0') {
+            throw 'Unexpected Inno Setup compiler digest'
+          }
+          function Run-Installer($file, $options) {
+            $process = Start-Process -FilePath $file -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART $options" -Wait -PassThru
+            if ($process.ExitCode -ne 0) { throw "$file exited with $($process.ExitCode)" }
+          }
+          Run-Installer $download "/DIR=$compiler"
+          $out = '.\windows\packaging\out'
+          $zip = Get-Item "$out\*.zip"
+          $digest = (Get-Content "$($zip.FullName).sha256" -Raw).Split(' ')[0]
+          .\windows\packaging\build-setup.ps1 -Zip $zip.FullName -ZipSha256 $digest -Iscc "$compiler\ISCC.exe"
+          $setup = Get-Item "$out\*-unsigned-setup.exe"
+          $target = "$env:RUNNER_TEMP\LineLensTest"
+          Run-Installer $setup.FullName "/DIR=$target /LANG=zh"
+          $app = "$target\app\LineLens.exe"
+          if ((Get-Item $app).VersionInfo.ProductVersion -notlike "*+$env:GITHUB_SHA") { throw 'Installed revision mismatch' }
+          Run-Installer $setup.FullName "/DIR=$target /LANG=en"
+          Run-Installer "$target\unins000.exe" ''
+          if (Test-Path $app) { throw 'Uninstall left the application behind' }
       - uses: actions/upload-artifact@v7
         with:
           name: windows-x64
           path: |
             windows/packaging/out/*.zip
             windows/packaging/out/*.zip.sha256
+            windows/packaging/out/*-unsigned-setup.exe
+            windows/packaging/out/*-unsigned-setup.exe.sha256
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
