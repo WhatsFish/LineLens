@@ -2,7 +2,9 @@
 
 **0.10.0 联合版待验收** · [图文单词本与墨墨变体参考](README.md)。Windows 对照 0.9.5 的原词优先匹配、同 ID 去重、核对与断开，以及 0.9.6 的延迟收藏、共享画面与纯文字备份。两端均验证默认开启和保留手动关闭。
 
-Windows [#55](https://github.com/WhatsFish/LineLens/issues/55) · 基线 `6e8bf66`，Windows 11 26200，源码未发布。`--maimemo` 模拟原词优先、`defer to you` / `defer to him` 共用 ID、`in cuffs` 不截词、未匹配重试、只读核对、重启与断开。`--notebook` 临时库验证默认开、显式关、120 条缓存、旧库升级、共享 JPEG、移除与删除后迟到写入、纯文字导出。`--notebook-scenes` 用自绘山景离屏复现三张参考图，96/144 DPI 下缩略图为 112 × 63 DIP；123 项混排、3 个可同步表达，筛选「短语 / 收工」全选 25 项，滚至末条底栏仍可见。模拟 DPI 不等同于更改系统缩放。请 Mac 复核默认值、相同输入下命中写法及 v1 往返；真实账号、受保护视频及联合发布渠道另验。
+Windows [#55](https://github.com/WhatsFish/LineLens/issues/55) · 基线 `6e8bf66`，Windows 11 26200，源码未发布。`--maimemo` 模拟原词优先、`defer to you` / `defer to him` 共用 ID、`in cuffs` 不截词、未匹配重试、只读核对、重启与断开。`--notebook` 临时库验证默认开、显式关、120 条缓存、旧库升级、共享 JPEG、移除与删除后迟到写入、纯文字导出。`--notebook-scenes` 用自绘山景[离屏复现三张参考图](https://github.com/WhatsFish/LineLens/pull/56#issuecomment-8284566447)，96/144 DPI 下缩略图为 112 × 63 DIP；123 项混排、3 个可同步表达，筛选「短语 / 收工」全选 25 项，滚至末条底栏仍可见。
+
+Windows 真机 96 DPI（100%）：`--video` 播放自制 720p MP4，在第二句出现后保存第一句，SQLite 读回 JPEG 与第一帧一致、与第二帧不同。`--browser chrome` / `edge` 仅采集临时访客窗口，OCR 锚点裁剪分别为 846 × 475、818 × 460，空字幕不留图。`--notebook-ui` 和 `--tour-ui` 用注入帧、临时库及模拟接口验证精读和点词共享、详情来源、单独移除、关开持久化、本地查词、历史和小结。150% 仅为离屏模拟。请 Mac 复核默认值、相同输入下命中写法及 v1 往返；真实账号、受保护视频及联合发布渠道另验。
 
 [Mac 0.9.4 Build 60 截图](README.md) · [0.9.0 以来的变化](https://github.com/WhatsFish/LineLens/compare/stable-0.9.0...stable-0.9.4)
 

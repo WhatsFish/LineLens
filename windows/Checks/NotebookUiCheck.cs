@@ -152,6 +152,7 @@ internal static class NotebookUiCheck
         try
         {
             main.Show();
+            Console.WriteLine($"Notebook desktop DPI: {VisualTreeHelper.GetDpi(main).PixelsPerInchX}");
             await Until(() => main.ModelName.Text.Contains(ModelSettings.DefaultModel), "mock ready");
             await SetPermission(main, true);
             Click(main.Sample);
@@ -208,9 +209,14 @@ internal static class NotebookUiCheck
                 Console.WriteLine($"PASS {language} local synthesis in memory, no speaker output");
             }
             window.Items.SelectedIndex = 1;
+            await Until(() => window.RemoveStill.IsVisible && LearningUiCheck.Descendants(window.Preview)
+                .OfType<TextBlock>().Any(t => t.Text == picture.Source), "picture and source");
             await Shot(window, "Notebook");
             Require(LearningUiCheck.Descendants(window.Preview).OfType<Pronunciation>().Single().Children.Count == 1,
                 "Missing phrase pronunciation in notebook");
+            Click(window.RemoveStill);
+            await Until(() => window.IsEnabled && !window.RemoveStill.IsVisible && main.Book.Stills.Count == 1, "remove picture");
+            Require(main.Book.Entries.Count == 2 && main.Book.Stills.Values.Single() == picture.Id, "Shared still lost");
             Click(window.Back);
             Require(window.Items.IsVisible && !window.Detail.IsVisible, "Did not return to notebook list");
             Click(window.Select);
@@ -239,7 +245,19 @@ internal static class NotebookUiCheck
             var reopened = new Notebook(Path.Combine(folder.FullName, "Notebook.sqlite"));
             await reopened.InitializeAsync();
             Require(reopened.Entries.Count == 2 && reopened.Entries.Any(e => e.Note.Length > 0) &&
-                reopened.Stills.Values.SequenceEqual([picture.Id, picture.Id]), "Offline note or picture lost");
+                reopened.Stills.Values.Single() == picture.Id, "Offline note or picture lost");
+            Click(main.Settings);
+            var toggle = main.Preferences!.SaveStills;
+            Require(toggle.IsChecked == true, "Unset still preference");
+            toggle.IsChecked = false;
+            toggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+            Require(!capture.SaveStills && !new FollowSession(dataFolder: folder.FullName).SaveStills &&
+                main.Book.Stills.Count == 1, "Disabled preference erased pictures or failed to persist");
+            toggle.IsChecked = true;
+            toggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+            Require(capture.SaveStills && new FollowSession(dataFolder: folder.FullName).SaveStills, "Re-enable stills");
+            Click(main.ReturnToStudy);
+            Console.WriteLine("PASS picture and source, remove one shared still, persisted off/on preference");
             Console.WriteLine("PASS streaming bookmark, markup, dictionary and topic reuse, search, filtering, edit and reopen");
             await CheckStoppedReview();
             await CheckRepeatedWord();
@@ -347,7 +365,7 @@ internal static class NotebookUiCheck
                 var stars = LearningUiCheck.Descendants(panel.ReviewList).OfType<BookmarkButton>().ToArray();
                 Require(stars.Length == 2, "Expected two summary stars");
                 foreach (var star in stars) Click(star);
-                await Until(() => main.Book.Entries.Count == 4 && main.Book.Stills.Count == 4, "stopped summary stars");
+                await Until(() => main.Book.Entries.Count == 4 && main.Book.Stills.Count == 3, "stopped summary stars");
                 Require(main.Book.Entries.Where(e => frames.ContainsKey(e.Sentence)).All(e => main.Book.Stills[e.Id] == frames[e.Sentence]),
                     "Review image belongs to another caption");
                 Require(main.Book.Entries.Any(e => e is { Expression: "wonder", Sentence: "He wonders why." }) &&
