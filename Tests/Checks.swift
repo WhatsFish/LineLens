@@ -242,6 +242,7 @@ import Foundation
         try await checkFirstRun()
         try await checkInlineLookup()
         try checkNotebook()
+        try await checkMaiMemoMatches()
         try await checkMaiMemo()
 
         let audit = "One thing I know about Germans is they love a good audit."
@@ -899,7 +900,7 @@ import Foundation
         let singular = NotebookEntry(kind: "词汇", expression: "vendetta", meaning: "仇怨", sentence: "vendetta", translation: "", sections: [])
         try oldBook.save(plural)
         try oldBook.save(singular)
-        try oldBook.markSynced(["vendetta"])
+        try oldBook.recordMatches(["vendetta": "vendetta"])
         let upgraded = Notebook(url: oldURL)
         precondition(upgraded.entries.count == 2 && upgraded.entries.allSatisfy { $0.term == "vendetta" })
         precondition(upgraded.entries.first { $0.id == plural.id }?.note == "保留")
@@ -965,7 +966,7 @@ import Foundation
         pattern.expression = "We consult on"
         try book.save(pattern)
         precondition(book.data.terms(book.entries, newOnly: true) == ["consult on", "lukewarm"])
-        try book.markSynced(["Lukewarm"])
+        try book.recordMatches(["lukewarm": "Lukewarm"])
         let reopened = Notebook(url: url)
         precondition(reopened.entries.count == 4 && reopened.data.terms(reopened.entries, newOnly: true) == ["consult on"])
         precondition(reopened.entries.filter { $0.matches("冷淡") }.count == 1)
@@ -1010,6 +1011,63 @@ private final class MemoProtocol: URLProtocol {
 }
 
 extension Checks {
+    @MainActor static func checkMaiMemoMatches() async throws {
+        precondition(MaiMemoSpelling.candidates(for: "jackpot!") == ["jackpot"])
+        precondition(MaiMemoSpelling.candidates(for: "to our detriment") == ["to one's detriment"])
+        precondition(MaiMemoSpelling.candidates(for: "word to the wise") == ["a word to the wise"])
+        precondition(MaiMemoSpelling.candidates(for: "defer to them") == ["defer to"])
+        for term in ["swift resolution", "in cuffs", "wouldn't wish it on my worst enemy", "give it up", "u.s."] {
+            precondition(MaiMemoSpelling.candidates(for: term).isEmpty)
+        }
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let url = folder.appending(path: "aliases.sqlite")
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        defaults.set(true, forKey: "maimemo.connected")
+        let book = Notebook(url: url)
+        for term in ["Defer to you", "defer to him", "Jackpot!", "a cakewalk", "be a cakewalk", "in cuffs"] {
+            try book.save(NotebookEntry(kind: "短语", expression: term, meaning: "测试", sentence: "Example.", translation: "", sections: []))
+        }
+        let original = book.entries
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MemoProtocol.self]
+        let session = URLSession(configuration: config)
+        let sync = MaiMemoSync(book: book, defaults: defaults, session: session,
+                               readToken: { _ in "test-only" }, storeToken: { _ in })
+        let query = "vocabulary/query"
+        let records = "study/query_study_records"
+        let exact = (query, 200, #"{"voc":[{"id":"1","spelling":"Jackpot!"},{"id":"2","spelling":"a cakewalk"}]}"#)
+        let variants = (query, 200, #"{"voc":[{"id":"3","spelling":"defer to"},{"id":"4","spelling":"cakewalk"},{"id":"5","spelling":"cuffs"}]}"#)
+        MemoProtocol.replies = [exact, variants, (records, 200, #"{"records":[{"voc_id":"1"},{"voc_id":"2"}]}"#),
+                                ("study/add_words", 200, #"{"added_count":1}"#), (records, 200, #"{"records":[{"voc_id":"3"}]}"#)]
+        sync.syncNow()
+        let deadline = ContinuousClock.now + .seconds(3)
+        while book.data.imported.count < 5 && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        let expected = ["defer to you":"defer to", "defer to him":"defer to", "be a cakewalk":"a cakewalk"]
+        precondition(book.entries == original && book.data.matchedSpellings == expected)
+        precondition(book.data.imported.count == 5 && book.data.imported.contains("jackpot!"))
+        precondition(sync.unmatched == ["in cuffs"] && MemoProtocol.replies.isEmpty)
+        let backup = try book.backup()
+        precondition(!String(decoding: backup, as: UTF8.self).contains("matchedSpellings"))
+        let reopened = Notebook(url: url)
+        precondition(reopened.data.matchedSpellings == expected)
+        let audit = MaiMemoSync(book: reopened, defaults: defaults, session: session,
+                                readToken: { _ in "test-only" }, storeToken: { _ in })
+        MemoProtocol.replies = [exact, variants, (records, 200, #"{"records":[{"voc_id":"3"}]}"#)]
+        audit.syncNow(checkOnly: true)
+        let auditDeadline = ContinuousClock.now + .seconds(3)
+        while reopened.data.imported.count != 2 && ContinuousClock.now < auditDeadline { try await Task.sleep(for: .milliseconds(20)) }
+        precondition(reopened.data.imported == ["defer to you", "defer to him"] && MemoProtocol.replies.isEmpty)
+        precondition(reopened.data.matchedSpellings.count == 2)
+        audit.disconnect()
+        precondition(Notebook(url: url).data.matchedSpellings.isEmpty && reopened.entries.count == 6)
+        print("PASS MaiMemo exact-first variants, shared IDs, read-only reconciliation, persistence and disconnect")
+    }
+
     @MainActor static func checkMaiMemo() async throws {
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
         let suite = UUID().uuidString
@@ -1064,7 +1122,7 @@ extension Checks {
         while book.data.imported.count < 2 && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
         precondition(MemoProtocol.replies.isEmpty && book.data.imported == ["audit", "coffee"])
         precondition(sync.unmatched == ["unknown term"] && reads == 0)
-        try book.reconcile(["audit", "coffee"], confirmed: ["audit"])
+        try book.recordMatches(["audit": "audit"], replacing: ["audit", "coffee"])
         precondition(book.data.imported == ["audit"])
         MemoProtocol.replies = [("study/add_words", 400, #"{"success":false,"errors":[{"message":"example rejected"}]}"#)]
         do {

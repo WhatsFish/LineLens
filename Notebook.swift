@@ -94,6 +94,10 @@ struct NotebookData: Codable, Equatable {
     var version = 1
     var entries: [NotebookEntry] = []
     var imported: Set<String> = []
+    var matchedSpellings: [String: String] = [:]
+
+    // Remote spellings belong to this account only. Keep v1 backups portable.
+    enum CodingKeys: String, CodingKey { case version, entries, imported }
 
     // Leave confirmed spellings and explicit edits alone. Keep both notes
     // if a legacy pair would acquire the same key after normalization.
@@ -147,6 +151,7 @@ struct NotebookData: Codable, Equatable {
             sqlite3_busy_timeout(db, 500)
             try execute("CREATE TABLE IF NOT EXISTS entries_v1 (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
             try execute("CREATE TABLE IF NOT EXISTS maimemo (term TEXT PRIMARY KEY)")
+            try execute("CREATE TABLE IF NOT EXISTS maimemo_matches (term TEXT PRIMARY KEY, spelling TEXT NOT NULL)")
             try reload()
         } catch {
             self.error = error.localizedDescription
@@ -180,6 +185,10 @@ struct NotebookData: Codable, Equatable {
         }
         snapshot.entries.sort { $0.created > $1.created }
         try execute("SELECT term FROM maimemo") { snapshot.imported.insert($0) }
+        try execute("SELECT json_array(term, spelling) FROM maimemo_matches JOIN maimemo USING (term)") { value in
+            let pair = try self.decoder.decode([String].self, from: Data(value.utf8))
+            snapshot.matchedSpellings[pair[0]] = pair[1]
+        }
         snapshot.resolveLegacyEntries(confirmed: snapshot.imported)
         data = snapshot
     }
@@ -219,6 +228,12 @@ struct NotebookData: Codable, Equatable {
             for term in data.imported.subtracting(next.imported) {
                 try execute("DELETE FROM maimemo WHERE term=?", [term])
             }
+            for term in data.matchedSpellings.keys where next.matchedSpellings[term] == nil {
+                try execute("DELETE FROM maimemo_matches WHERE term=?", [term])
+            }
+            for (term, spelling) in next.matchedSpellings where data.matchedSpellings[term] != spelling {
+                try execute("INSERT OR REPLACE INTO maimemo_matches VALUES (?,?)", [term, spelling])
+            }
             try execute("COMMIT")
             data = next
         } catch {
@@ -245,16 +260,20 @@ struct NotebookData: Codable, Equatable {
         try change { $0.entries.removeAll { ids.contains($0.id) } }
     }
     func clearSyncState() throws {
-        try change { $0.imported.removeAll() }
-    }
-    func reconcile(_ terms: [String], confirmed: [String]) throws {
         try change {
-            $0.imported.subtract(terms)
-            $0.imported.formUnion(confirmed.map { $0.lowercased() })
+            $0.imported.removeAll()
+            $0.matchedSpellings.removeAll()
         }
     }
-    func markSynced(_ terms: [String]) throws {
-        try change { $0.imported.formUnion(terms.map { $0.lowercased() }) }
+    func recordMatches(_ confirmed: [String: String], replacing terms: [String] = []) throws {
+        try change { snapshot in
+            snapshot.imported.subtract(terms)
+            for term in terms { snapshot.matchedSpellings[term] = nil }
+            for (term, spelling) in confirmed {
+                snapshot.imported.insert(term)
+                snapshot.matchedSpellings[term] = spelling.lowercased() == term ? nil : spelling
+            }
+        }
     }
     func complete(_ item: NotebookEntry) {
         guard var saved = entries.first(where: { $0.pending && $0.key == item.key }) else { return }

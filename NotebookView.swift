@@ -177,7 +177,9 @@ struct NotebookView: View {
                     if item.eligible && sync.connected {
                         Group {
                             if book.data.imported.contains(item.term) {
-                                Label("已在墨墨学习计划", systemImage: "checkmark.circle").foregroundStyle(.tint)
+                                let spelling = book.data.matchedSpellings[item.term]
+                                Label(spelling.map { "墨墨已收录 · " + $0 } ?? "已在墨墨学习计划", systemImage: "checkmark.circle")
+                                    .foregroundStyle(.tint)
                             } else if sync.unmatched.contains(item.term) {
                                 Label("仅本地 · 墨墨词库未匹配", systemImage: "internaldrive").foregroundStyle(.secondary)
                             } else {

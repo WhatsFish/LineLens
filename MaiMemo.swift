@@ -1,6 +1,49 @@
 import SwiftUI
 import Combine
 
+// Only propose equivalent dictionary forms. Arbitrary prefixes and suffixes can
+// change the sense of an idiom even when the shorter spelling exists.
+enum MaiMemoSpelling {
+    private static let variants: [String: [String]] = [
+        "the proverbial": ["proverbial"],
+        "be a cakewalk": ["a cakewalk", "cakewalk"],
+        "cast aspersions": ["cast aspersions on"],
+        "clock's ticking": ["the clock is ticking", "the clock's ticking"],
+        "creature of habit": ["a creature of habit"],
+        "flight of fancy": ["a flight of fancy"],
+        "word to the wise": ["a word to the wise"],
+        "rightsizing": ["right-sizing"],
+        "right-sizing": ["rightsizing"],
+        "start off with": ["start with"],
+        "pull another rabbit out of the hat": ["pull a rabbit out of the hat", "pull a rabbit out of a hat"],
+        "practicing attorneys": ["practicing attorney"],
+        "practising attorneys": ["practising attorney"]
+    ]
+
+    static func candidates(for term: String) -> [String] {
+        let text = term.replacingOccurrences(of: "’", with: "'")
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "!?！？，,;:…“”\""))
+        guard text.contains(where: \.isLetter) else { return [] }
+        var forms = [text]
+        if text.wholeMatch(of: #/[a-z]{3,}\./#) != nil { forms.append(String(text.dropLast())) }
+        if let alternatives = variants[text] { forms += alternatives }
+        if text.wholeMatch(of: #/(?:defer to|rely on|depend on|listen to|look up to|count on|put up with) (?:me|you|him|her|us|them|someone|somebody)/#) != nil {
+            forms.append(text.split(separator: " ").dropLast().joined(separator: " "))
+        }
+        if text.wholeMatch(of: #/to (?:my|your|his|her|its|our|their) detriment/#) != nil {
+            forms.append("to one's detriment")
+        }
+        if text.wholeMatch(of: #/out of (?:my|your|his|her|our|their) own pocket/#) != nil {
+            forms.append("out of one's own pocket")
+        }
+        if text.wholeMatch(of: #/rub (?:my|your|his|her|our|their) noses? in it/#) != nil {
+            forms += ["rub someone's nose in it", "rub sb.'s nose in it"]
+        }
+        return forms.filter { $0 != term }
+    }
+}
+
 // https://open.maimemo.com/api_bundle.yaml — 墨墨背单词 / 学习数据（公测）
 struct MaiMemoAPI {
     struct Word: Decodable {
@@ -9,8 +52,9 @@ struct MaiMemoAPI {
     }
     struct Record: Decodable { let voc_id: String }
     struct Plan {
-        let existing: [String]
+        let existing: [String: String]
         let missing: [Word]
+        let sources: [String: [String]]
         let unmatched: [String]
     }
     private struct Vocabulary: Decodable { let voc: [Word] }
@@ -79,25 +123,58 @@ struct MaiMemoAPI {
         let result: Records = try await post("study/query_study_records", ["voc_ids": words.map(\.id), "limit": 1000])
         return Set(result.records.map(\.voc_id))
     }
-    func plan(_ terms: [String]) async throws -> Plan {
-        let vocabulary: Vocabulary = try await post("vocabulary/query", ["spellings": terms])
-        let requested = Set(terms)
-        var ids = Set<String>()
-        let matched = vocabulary.voc.filter {
-            !$0.id.isEmpty && requested.contains($0.spelling.lowercased()) && ids.insert($0.id).inserted
+    private func lookup(_ terms: [String]) async throws -> [String: Word] {
+        var result: [String: Word] = [:]
+        for start in stride(from: 0, to: terms.count, by: 500) {
+            try Task.checkCancellation()
+            let batch = Array(terms[start..<min(start + 500, terms.count)])
+            let vocabulary: Vocabulary = try await post("vocabulary/query", ["spellings": batch])
+            let requested = Set(batch)
+            for word in vocabulary.voc where !word.id.isEmpty {
+                let key = word.spelling.lowercased()
+                if requested.contains(key), result[key] == nil { result[key] = word }
+            }
         }
-        let existing = try await recorded(matched)
-        let found = Set(matched.map { $0.spelling.lowercased() })
-        return Plan(existing: matched.filter { existing.contains($0.id) }.map(\.spelling),
-                    missing: matched.filter { !existing.contains($0.id) }, unmatched: terms.filter { !found.contains($0) })
+        return result
     }
-    func add(_ words: [Word]) async throws -> [String] {
+
+    func plan(_ terms: [String]) async throws -> Plan {
+        var vocabulary = try await lookup(terms)
+        var alternatives: [String: [String]] = [:]
+        for term in terms where vocabulary[term] == nil {
+            alternatives[term] = MaiMemoSpelling.candidates(for: term)
+        }
+        let extra = Set(alternatives.values.joined()).subtracting(terms)
+        let fallback = try await lookup(extra.sorted())
+        vocabulary.merge(fallback) { original, _ in original }
+
+        // Multiple local expressions can share a single remote vocabulary ID.
+        var sources: [String: [String]] = [:]
+        var words: [Word] = []
+        var unmatched: [String] = []
+        for term in terms {
+            guard let word = vocabulary[term] ?? alternatives[term]?.compactMap({ vocabulary[$0] }).first else {
+                unmatched.append(term)
+                continue
+            }
+            if sources[word.id] == nil { words.append(word) }
+            sources[word.id, default: []].append(term)
+        }
+        let known = try await recorded(words)
+        var existing: [String: String] = [:]
+        for word in words where known.contains(word.id) {
+            for source in sources[word.id] ?? [] { existing[source] = word.spelling }
+        }
+        return Plan(existing: existing, missing: words.filter { !known.contains($0.id) },
+                    sources: sources, unmatched: unmatched)
+    }
+    func add(_ words: [Word]) async throws -> Set<String> {
         guard !words.isEmpty else { return [] }
         let result: Addition = try await post("study/add_words", ["words": words.map { ["id": $0.id] }, "advance": false])
         guard (0...words.count).contains(result.added_count) else { throw Failure.invalid }
         // A partial count cannot identify which words were added or already existed.
         let confirmed = try await recorded(words)
-        return words.filter { confirmed.contains($0.id) }.map(\.spelling)
+        return confirmed.intersection(words.map(\.id))
     }
 }
 
@@ -343,17 +420,25 @@ struct MaiMemoAPI {
                 try Task.checkCancellation()
                 unmatched.formUnion(plan.unmatched)
                 if checkOnly {
-                    try book.reconcile(batch, confirmed: plan.existing)
+                    try book.recordMatches(plan.existing, replacing: batch)
                     if !remaining.isEmpty { try await Task.sleep(for: .seconds(7)) }
                     continue
                 }
-                if !plan.existing.isEmpty { try book.markSynced(plan.existing) }
+                if !plan.existing.isEmpty { try book.recordMatches(plan.existing) }
                 let active = Set(pending)
-                let words = plan.missing.filter { active.contains($0.spelling.lowercased()) }
+                let words = plan.missing.filter { word in
+                    plan.sources[word.id]?.contains(where: active.contains) == true
+                }
                 let added = try await api.add(words)
                 try Task.checkCancellation()
-                if !added.isEmpty { try book.markSynced(added) }
-                failed += words.count - added.count
+                var confirmed: [String: String] = [:]
+                for word in words {
+                    for source in plan.sources[word.id] ?? [] where active.contains(source) {
+                        if added.contains(word.id) { confirmed[source] = word.spelling }
+                        else { failed += 1 }
+                    }
+                }
+                if !confirmed.isEmpty { try book.recordMatches(confirmed) }
                 if !remaining.isEmpty { try await Task.sleep(for: .seconds(7)) }
             }
             retryDelay = 60
