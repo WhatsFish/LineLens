@@ -112,6 +112,7 @@ internal sealed class Notebook(string? path)
     private bool loaded;
     public IReadOnlyList<NotebookEntry> Entries { get; private set; } = [];
     public IReadOnlySet<string> Imported { get; private set; } = new HashSet<string>();
+    public IReadOnlyDictionary<string, string> MatchedSpellings { get; private set; } = new Dictionary<string, string>();
     public event Action? Changed;
     public NotebookEntry? Find(NotebookEntry entry) => Entries.FirstOrDefault(e => SamePoint(e, entry));
     private static bool SamePoint(NotebookEntry saved, NotebookEntry detail) => saved.Key == detail.Key ||
@@ -152,10 +153,16 @@ internal sealed class Notebook(string? path)
             Translation = detail.Translation.Length == 0 ? old.Translation : detail.Translation };
     });
 
-    public Task ReconcileAsync(IEnumerable<string> checkedTerms, IEnumerable<string> confirmed) => Change((_, imported) =>
+    public Task ReconcileAsync(IEnumerable<string> checkedTerms, IEnumerable<string> confirmed,
+        IReadOnlyDictionary<string, string>? spellings = null) => Change((_, imported) =>
     {
         imported.ExceptWith(checkedTerms);
         imported.UnionWith(confirmed.Select(t => t.ToLowerInvariant()));
+    }, matches =>
+    {
+        foreach (var term in checkedTerms) matches.Remove(term);
+        foreach (var term in confirmed)
+            if (spellings != null && spellings[term].ToLowerInvariant() != term) matches[term] = spellings[term];
     });
 
     public async Task<int> RestoreAsync(string json)
@@ -190,14 +197,15 @@ internal sealed class Notebook(string? path)
     }
 
     // Serialize mutations, but keep disk access and JSON work off the dispatcher.
-    private async Task Change(Action<List<NotebookEntry>, HashSet<string>>? update)
+    private async Task Change(Action<List<NotebookEntry>, HashSet<string>>? update,
+        Action<Dictionary<string, string>>? reconcile = null)
     {
         await gate.WaitAsync();
         try
         {
             if (!loaded)
             {
-                if (path != null) (Entries, Imported, revision) = await Task.Run(() => NotebookDatabase.Read(path));
+                if (path != null) (Entries, Imported, MatchedSpellings, revision) = await Task.Run(() => NotebookDatabase.Read(path));
                 loaded = true;
                 Changed?.Invoke();
             }
@@ -209,12 +217,15 @@ internal sealed class Notebook(string? path)
                 update(items, terms);
                 return (items, terms);
             });
-            if (next.SequenceEqual(Entries) && imported.SetEquals(Imported)) return;
+            var matches = MatchedSpellings.ToDictionary();
+            reconcile?.Invoke(matches);
+            if (next.SequenceEqual(Entries) && imported.SetEquals(Imported) && matches.Count == MatchedSpellings.Count &&
+                !matches.Except(MatchedSpellings).Any()) return;
             if (path != null)
             {
-                if (!await Task.Run(() => NotebookDatabase.Write(path, revision, Entries, next, Imported, imported)))
+                if (!await Task.Run(() => NotebookDatabase.Write(path, revision, Entries, next, Imported, imported, MatchedSpellings, matches)))
                 {
-                    (Entries, Imported, revision) = await Task.Run(() => NotebookDatabase.Read(path));
+                    (Entries, Imported, MatchedSpellings, revision) = await Task.Run(() => NotebookDatabase.Read(path));
                     Changed?.Invoke();
                     throw new StudyException("单词本已在其他窗口更新，已重新载入，请重试。");
                 }
@@ -222,6 +233,7 @@ internal sealed class Notebook(string? path)
             }
             Entries = next;
             Imported = imported;
+            MatchedSpellings = matches;
             Changed?.Invoke();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)

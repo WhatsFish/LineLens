@@ -65,12 +65,13 @@ internal sealed class NotebookDatabase(string path) : SqliteDatabase(path, "ÂçïË
 {
     private int Revision => int.Parse(Execute("SELECT revision FROM local_revision").Single());
 
-    internal static (NotebookEntry[], HashSet<string>, int) Read(string path)
+    internal static (NotebookEntry[], HashSet<string>, Dictionary<string, string>, int) Read(string path)
     {
         using var store = new NotebookDatabase(path);
         store.Execute("BEGIN IMMEDIATE");
         store.Execute("CREATE TABLE IF NOT EXISTS entries_v1 (id TEXT PRIMARY KEY, payload TEXT NOT NULL)");
         store.Execute("CREATE TABLE IF NOT EXISTS maimemo (term TEXT PRIMARY KEY)");
+        store.Execute("CREATE TABLE IF NOT EXISTS maimemo_matches (term TEXT PRIMARY KEY, spelling TEXT NOT NULL)");
         store.Execute("CREATE TABLE IF NOT EXISTS local_revision (revision INTEGER NOT NULL)");
         store.Execute("INSERT INTO local_revision SELECT 0 WHERE NOT EXISTS(SELECT 1 FROM local_revision)");
         var revision = store.Revision;
@@ -79,12 +80,15 @@ internal sealed class NotebookDatabase(string path) : SqliteDatabase(path, "ÂçïË
             .OrderByDescending(e => e.Created).ToArray();
         foreach (var entry in entries) entry.Validate();
         var imported = store.Execute("SELECT term FROM maimemo").ToHashSet();
+        var matches = store.Execute("SELECT json_array(term, spelling) FROM maimemo_matches")
+            .Select(row => JsonSerializer.Deserialize<string[]>(row)!).ToDictionary(p => p[0], p => p[1]);
         store.Execute("COMMIT");
-        return (entries, imported, revision);
+        return (entries, imported, matches, revision);
     }
 
     internal static bool Write(string path, int revision, IReadOnlyList<NotebookEntry> previous,
-        List<NotebookEntry> next, IReadOnlySet<string> synced, HashSet<string> imported)
+        List<NotebookEntry> next, IReadOnlySet<string> synced, HashSet<string> imported,
+        IReadOnlyDictionary<string, string> previousMatches, Dictionary<string, string> matches)
     {
         using var store = new NotebookDatabase(path);
         store.Execute("BEGIN IMMEDIATE");
@@ -99,6 +103,10 @@ internal sealed class NotebookDatabase(string path) : SqliteDatabase(path, "ÂçïË
         foreach (var id in old.Keys) store.Execute("DELETE FROM entries_v1 WHERE id=?", id.ToString());
         foreach (var term in imported.Except(synced)) store.Execute("INSERT INTO maimemo VALUES (?)", term);
         foreach (var term in synced.Except(imported)) store.Execute("DELETE FROM maimemo WHERE term=?", term);
+        foreach (var term in previousMatches.Keys.Except(matches.Keys))
+            store.Execute("DELETE FROM maimemo_matches WHERE term=?", term);
+        foreach (var (term, spelling) in matches.Except(previousMatches))
+            store.Execute("INSERT OR REPLACE INTO maimemo_matches VALUES (?,?)", term, spelling);
         store.Execute("UPDATE local_revision SET revision = revision + 1");
         store.Execute("COMMIT");
         return true;
