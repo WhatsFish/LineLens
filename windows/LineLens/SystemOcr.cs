@@ -18,7 +18,7 @@ internal static class SystemOcr
         .Select(value => value >= 195 ? (byte)0 : (byte)255).ToArray();
 
     internal static async Task<string> ReadAsync(SoftwareBitmap image, string title, bool web,
-        CancellationToken cancellation = default, List<Row>? frameRows = null)
+        CancellationToken cancellation = default, List<Row>? frameRows = null, bool anchorOnly = false)
     {
         var english = OcrEngine.TryCreateFromLanguage(new Language("en-US"))
             ?? throw new InvalidOperationException("无法启动英文 OCR。请检查 Windows 英语（美国）语言包和应用包身份。");
@@ -47,7 +47,7 @@ internal static class SystemOcr
             }
         }
         int bandTop = image.PixelHeight - height;
-        var chinese = await RemoveChineseAsync(captions, band, cancellation, frameRows != null, web);
+        var chinese = await RemoveChineseAsync(captions, band, cancellation, frameRows != null && !anchorOnly, web);
         bool removedCredit = Subtitles.RemoveCredits(captions, chinese, width, image.PixelHeight, bandTop);
         frameRows?.AddRange(chinese.Select(row => row.InFrame(bandTop)));
         frameRows?.AddRange(captions.Select(row => row.InFrame(bandTop)));

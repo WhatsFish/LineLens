@@ -25,7 +25,8 @@ internal sealed record CaptionStill(string Source, Task<byte[]?> Jpeg, Cancellat
         return bounds.IsEmpty ? null : bounds;
     }
 
-    internal static CaptionStill? Capture(SoftwareBitmap image, string title, bool browser, Rect? anchor, CancellationToken disabled)
+    internal static CaptionStill? Capture(SoftwareBitmap image, string title, bool browser, Rect? anchor,
+        CancellationToken disabled, Int32Rect? client = null)
     {
         if (disabled.IsCancellationRequested || browser && anchor == null) return null;
         var source = title.Trim();
@@ -38,7 +39,7 @@ internal sealed record CaptionStill(string Source, Task<byte[]?> Jpeg, Cancellat
             var pixels = new byte[checked(width * height * 4)];
             image.CopyToBuffer(pixels.AsBuffer());
             return new(source, Task.Run(() => disabled.IsCancellationRequested ? null :
-                Encode(pixels, width, height, browser ? anchor : null)), disabled);
+                Encode(pixels, width, height, anchor, browser, client)), disabled);
         }
         catch (Exception ex) when (ex is COMException or ArgumentException or OverflowException or InvalidOperationException)
         {
@@ -47,19 +48,27 @@ internal sealed record CaptionStill(string Source, Task<byte[]?> Jpeg, Cancellat
         }
     }
 
-    internal static byte[]? Encode(byte[] pixels, int width, int height, Rect? anchor)
+    internal static byte[]? Encode(byte[] pixels, int width, int height, Rect? anchor, bool browser = false,
+        Int32Rect? client = null)
     {
         try
         {
             BitmapSource frame = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgr32, null, pixels, width * 4);
-            if (anchor is { } box)
+            if (browser)
             {
+                if (anchor is not { } box) return null;
                 var bottom = Math.Min(height, box.Bottom + height * .07);
                 int w = (int)Math.Min(width * .96, (bottom - height * .15) * 16 / 9);
                 if (w < 240) return null;
                 int x = Math.Clamp((int)(box.Left + (box.Width - w) / 2), 0, width - w);
                 int h = w * 9 / 16;
                 frame = new CroppedBitmap(frame, new Int32Rect(x, (int)bottom - h, w, h));
+            }
+            else
+            {
+                var area = PlayerPicture.Find(pixels, width, client ?? new Int32Rect(0, 0, width, height), anchor);
+                if (area.IsEmpty) return null;
+                if (area.Width != width || area.Height != height) frame = new CroppedBitmap(frame, area);
             }
             double scale = 960d / Math.Max(frame.PixelWidth, frame.PixelHeight);
             if (scale < 1) frame = new TransformedBitmap(frame, new ScaleTransform(scale, scale));

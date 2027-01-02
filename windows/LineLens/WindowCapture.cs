@@ -52,16 +52,18 @@ internal sealed class WindowCapture(VideoWindow target, bool useSystemOcr = fals
                 {
                     string? recent = lastFullRead != 0 && Environment.TickCount64 - lastFullRead < 300 ? lastCaption : null;
                     frame = await SubtitleMask.ReadAsync(image, target.Title, web, useSystemOcr,
-                        follow, manual, hint, cancellation, earlyMask, recent);
+                        follow, manual, hint, cancellation, earlyMask, recent, saveStill.HasValue);
                 }
                 else
                 {
-                    List<Row>? rows = web && saveStill.HasValue ? [] : null;
-                    var text = await CaptionOcr.ReadAsync(image, target.Title, web, useSystemOcr, cancellation, rows);
+                    List<Row>? rows = saveStill.HasValue ? [] : null;
+                    var text = await CaptionOcr.ReadAsync(image, target.Title, web, useSystemOcr, cancellation, rows,
+                        anchorOnly: !web);
                     frame = new(text, Anchor: rows == null ? null : CaptionStill.Anchor(rows, text));
                 }
                 if (saveStill is not { } disabled || frame.Text.Length == 0 || frame.Text == lastCaption) return frame;
-                return frame with { Still = CaptionStill.Capture(image, target.Title, web, frame.Anchor, disabled) };
+                return frame with { Still = CaptionStill.Capture(image, target.Title, web, frame.Anchor, disabled,
+                    web ? null : target.ClientArea(image.PixelWidth, image.PixelHeight)) };
             }, cancellation);
             cancellation.ThrowIfCancellationRequested();
             target.Validate();

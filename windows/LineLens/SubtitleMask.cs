@@ -94,7 +94,7 @@ internal static class SubtitleMask
 
     internal static async Task<CaptionFrame> ReadAsync(SoftwareBitmap image, string title, bool web, bool system,
         bool follow, Rect? manual, Rect? hint, CancellationToken token, Func<CaptionFrame, Task>? earlyMask = null,
-        string? recent = null)
+        string? recent = null, bool saveStill = false)
     {
         string text = "";
         Rect? box = manual;
@@ -110,14 +110,15 @@ internal static class SubtitleMask
                     hit.Height / near.Height is > .6 and < 1.6 && Math.Abs(hit.X + hit.Width / 2 - near.X - near.Width / 2) < .09)
                 {
                     var tracked = new CaptionFrame(text, Mosaic(image, hit), Tracked: true, FullRead: false,
-                        Anchor: web ? CaptionStill.Anchor(rows, text) : null);
+                        Anchor: web || saveStill ? CaptionStill.Anchor(rows, text) : null);
                     // Only skip the second pass for a verbatim match to a recent full reading.
                     if (!follow || text == recent) return tracked;
                     if (earlyMask != null) await earlyMask(tracked);
                     token.ThrowIfCancellationRequested();
                     rows.Clear();
-                    var full = await CaptionOcr.ReadAsync(image, title, web, system, token, web ? rows : null);
-                    return tracked with { Text = full, FullRead = true, Anchor = web ? CaptionStill.Anchor(rows, full) : null };
+                    var full = await CaptionOcr.ReadAsync(image, title, web, system, token, web || saveStill ? rows : null,
+                        anchorOnly: !web);
+                    return tracked with { Text = full, FullRead = true, Anchor = web || saveStill ? CaptionStill.Anchor(rows, full) : null };
                 }
                 rows.Clear();
                 box = null;
@@ -125,7 +126,7 @@ internal static class SubtitleMask
             text = await CaptionOcr.ReadAsync(image, title, web, system, token, rows);
             box ??= Locate(rows, text, image.PixelWidth, image.PixelHeight);
             token.ThrowIfCancellationRequested();
-            return new(text, box is { } region ? Mosaic(image, region) : null, Anchor: web ? CaptionStill.Anchor(rows, text) : null);
+            return new(text, box is { } region ? Mosaic(image, region) : null, Anchor: web || saveStill ? CaptionStill.Anchor(rows, text) : null);
         }
         token.ThrowIfCancellationRequested();
         return new(text, box is { } area ? Mosaic(image, area) : null);

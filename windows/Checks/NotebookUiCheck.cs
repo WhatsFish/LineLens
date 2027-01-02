@@ -78,6 +78,7 @@ internal static class NotebookUiCheck
         }
         try
         {
+            await PlayerPictureCheck.RunAsync(folder.FullName, directory);
             Require(window.Count.Text == "0 项" && window.Feedback.Text == "已收藏 0 项", "Empty notebook");
             await book.SaveAsync(dot, still);
             await book.SaveAsync(day);

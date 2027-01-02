@@ -38,11 +38,12 @@ internal static class CaptionOcr
     }
 
     public static Task<string> ReadAsync(SoftwareBitmap image, string title, bool web, bool useSystem,
-        CancellationToken cancellation = default, List<Row>? frameRows = null, System.Windows.Rect? hint = null)
+        CancellationToken cancellation = default, List<Row>? frameRows = null, System.Windows.Rect? hint = null,
+        bool anchorOnly = false)
     {
         cancellation.ThrowIfCancellationRequested();
-        if (useSystem) return SystemOcr.ReadAsync(image, title, web, cancellation, frameRows);
-        try { return Task.FromResult(ReadBundled(image, title, web, cancellation, frameRows, hint)); }
+        if (useSystem) return SystemOcr.ReadAsync(image, title, web, cancellation, frameRows, anchorOnly);
+        try { return Task.FromResult(ReadBundled(image, title, web, cancellation, frameRows, hint, anchorOnly)); }
         catch (Exception ex) when (ex is DllNotFoundException or BadImageFormatException or TypeInitializationException
             or EntryPointNotFoundException)
         {
@@ -55,9 +56,9 @@ internal static class CaptionOcr
     }
 
     private static string ReadBundled(SoftwareBitmap image, string title, bool web, CancellationToken cancellation,
-        List<Row>? frameRows, System.Windows.Rect? hint)
+        List<Row>? frameRows, System.Windows.Rect? hint, bool anchorOnly)
     {
-        try { return Bundled.Value.Read(image, title, web, cancellation, frameRows, hint); }
+        try { return Bundled.Value.Read(image, title, web, cancellation, frameRows, hint, anchorOnly); }
         catch (OnnxRuntimeException ex) { throw new InvalidDataException("OCR inference failed.", ex); }
     }
 }

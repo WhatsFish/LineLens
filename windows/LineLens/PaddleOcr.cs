@@ -86,7 +86,7 @@ internal sealed class PaddleOcr : IDisposable
     }
 
     public string Read(SoftwareBitmap image, string title, bool web, CancellationToken cancellation,
-        List<Row>? frameRows = null, Rect? hint = null)
+        List<Row>? frameRows = null, Rect? hint = null, bool anchorOnly = false)
     {
         cancellation.ThrowIfCancellationRequested();
         int width = image.PixelWidth, height = (int)Math.Ceiling(image.PixelHeight * (web ? 0.80 : 0.39));
@@ -111,7 +111,7 @@ internal sealed class PaddleOcr : IDisposable
             var pixels = buffer.AsMemory(top * width, width * height);
             var boxes = Detect(pixels.Span, width, height, w, h, tensor.Memory[..(3 * w * h)]);
             return ReadLines(pixels, width, height, title, web, boxes, tensor.Memory, cancellation,
-                frameRows, top, image.PixelHeight);
+                frameRows, top, image.PixelHeight, anchorOnly);
         }
         finally
         {
@@ -121,7 +121,8 @@ internal sealed class PaddleOcr : IDisposable
     }
 
     private string ReadLines(ReadOnlyMemory<byte> pixels, int width, int height, string title, bool web,
-        List<Rect> boxes, Memory<float> tensor, CancellationToken cancellation, List<Row>? frameRows, int bandTop, int frameHeight)
+        List<Rect> boxes, Memory<float> tensor, CancellationToken cancellation, List<Row>? frameRows, int bandTop, int frameHeight,
+        bool anchorOnly)
     {
         var candidates = boxes.Where(box => box.Height >= height * (web ? 0.016 : 0.033) &&
                      box.Left + box.Width / 2 < width * (web ? 0.70 : 0.68) &&
@@ -140,7 +141,7 @@ internal sealed class PaddleOcr : IDisposable
         }
         // Run the two paired recognitions concurrently on larger CPUs. Keep the
         // detector and caption-only path serial and preserve detection order.
-        if (frameRows != null && candidates.Length >= 2 && Environment.ProcessorCount >= 8)
+        if (frameRows != null && !anchorOnly && candidates.Length >= 2 && Environment.ProcessorCount >= 8)
         {
             using var second = MemoryPool<float>.Shared.Rent(3 * 3200 * 48);
             try

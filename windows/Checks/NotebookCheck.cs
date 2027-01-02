@@ -118,7 +118,7 @@ internal static class NotebookCheck
         var jpeg = CaptionStill.Encode(pixels, 1280, 720, null)!;
         var frame = BitmapFrame.Create(new MemoryStream(jpeg));
         Require(frame.PixelWidth == 960 && frame.PixelHeight == 540 && jpeg[0] == 255 && jpeg[1] == 216, "JPEG bounds");
-        var crop = CaptionStill.Encode(pixels, 1280, 720, new(200, 390, 300, 30))!;
+        var crop = CaptionStill.Encode(pixels, 1280, 720, new(200, 390, 300, 30), browser: true)!;
         var web = BitmapFrame.Create(new MemoryStream(crop));
         Require(web.PixelWidth < 800 && Math.Abs(web.PixelWidth * 9 - web.PixelHeight * 16) < 16, "Anchored crop");
         var still = new CaptionStill("Private sample", Task.FromResult<byte[]?>(jpeg));

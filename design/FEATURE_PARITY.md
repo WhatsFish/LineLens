@@ -1,5 +1,7 @@
 # 跨端验收表
 
+**Windows 播放器收藏 · 0.10.0 后源码，未发布**：`--notebook-scenes` 自制 1280 × 760 播放器含右侧列表、上下黑边、标题和控制栏。识别 “Meet me at sunset.” 后收藏，临时库 JPEG 应为 800 × 450，字幕仍在；另测无列表、无锚点、4:3、宽银幕、暗场和浏览器。仅离屏样本，真实播放器皮肤待验。Mac 仍对非浏览器保存整帧，可用同一布局复测；两端原有图片不变。
+
 **0.10.0 联合版** · [Windows 构建、安装、覆盖安装与卸载验证](https://github.com/WhatsFish/LineLens/actions/runs/53164499088) · [图文单词本与墨墨变体参考](README.md)。Windows 对照 0.9.5 的原词优先匹配、同 ID 去重、核对与断开，以及 0.9.6 的延迟收藏、共享画面与纯文字备份。两端均验证默认开启和保留手动关闭。
 
 Windows [#55](https://github.com/WhatsFish/LineLens/issues/55) · 基线 `6e8bf66`，Windows 11 26200，[复审通过](https://github.com/WhatsFish/LineLens/issues/55#issuecomment-8285215751)。`--maimemo` 模拟原词优先、`defer to you` / `defer to him` 共用 ID、`in cuffs` 不截词、未匹配重试、只读核对、重启与断开。`--notebook` 临时库验证默认开、显式关、120 条缓存、旧库升级、共享 JPEG、移除与删除后迟到写入、纯文字导出。`--notebook-scenes` 用自绘山景[离屏复现三张参考图](https://github.com/WhatsFish/LineLens/pull/56#issuecomment-8284566447)，96/144 DPI 下缩略图为 112 × 63 DIP；按 [Mac 复核意见](https://github.com/WhatsFish/LineLens/issues/55#issuecomment-8284962082)，混排顶部「123 项」、无同步消息时底栏「已收藏 123 项」，只读核对后为「墨墨已确认 2/3」。筛选「短语 / 收工」全选 25 项，滚至末条底栏仍可见。

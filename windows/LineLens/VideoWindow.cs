@@ -14,6 +14,20 @@ internal sealed record VideoWindow(nint Handle, uint ProcessId, string Title)
 {
     public override string ToString() => $"{Title}  ·  {Handle:X}";
 
+    // Only trust client coordinates when the visible DWM frame still matches this capture.
+    internal System.Windows.Int32Rect? ClientArea(int width, int height)
+    {
+        if (DwmGetWindowAttribute(Handle, 9, out Bounds frame, Marshal.SizeOf<Bounds>()) != 0 ||
+            frame.Right - frame.Left != width || frame.Bottom - frame.Top != height ||
+            !GetClientRect(Handle, out var client)) return null;
+        var origin = new Point();
+        if (!ClientToScreen(Handle, ref origin)) return null;
+        int x = origin.X - frame.Left, y = origin.Y - frame.Top;
+        return x >= 0 && y >= 0 && client.Right > 0 && client.Bottom > 0 &&
+            x + client.Right <= width && y + client.Bottom <= height
+            ? new System.Windows.Int32Rect(x, y, client.Right, client.Bottom) : null;
+    }
+
     public bool IsBrowser
     {
         get
@@ -77,6 +91,17 @@ internal sealed record VideoWindow(nint Handle, uint ProcessId, string Title)
     }
 
     private delegate bool EnumProc(nint hwnd, nint param);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Bounds { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Point { public int X, Y; }
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(nint hwnd, int attribute, out Bounds value, int size);
+    [DllImport("user32.dll")]
+    private static extern bool GetClientRect(nint hwnd, out Bounds rect);
+    [DllImport("user32.dll")]
+    private static extern bool ClientToScreen(nint hwnd, ref Point point);
 
     [DllImport("user32.dll")]
     internal static extern nint GetForegroundWindow();
