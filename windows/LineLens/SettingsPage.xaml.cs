@@ -188,11 +188,10 @@ public partial class SettingsPage : UserControl, IDisposable
     {
         if (Window.GetWindow(this) is not MainWindow main || !RecheckVideo.IsEnabled) return;
         RecheckVideo.IsEnabled = false;
-        VideoStatus.Text = "检测中…";
         string? issue = await main.VideoCheck(main.Follow.UseSystemOcr);
         if (disposed) return;
-        VideoIssue.Text = issue ?? "";
-        VideoStatus.Text = issue == null ? "✓  组件可用" : "不可用";
+        VideoIssue.Text = issue == null ? "" : $"{issue}可先在主页粘贴英文台词。";
+        VideoWarning.Visibility = issue == null ? Visibility.Collapsed : Visibility.Visible;
         RecheckVideo.IsEnabled = true;
     }
 

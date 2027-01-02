@@ -258,16 +258,15 @@
                 </StackPanel>
                 <StackPanel x:Name="Preferences">
                     <Border Style="{StaticResource SectionRule}"/>
-                    <DockPanel>
-                        <Button x:Name="RecheckVideo" Content="重新检测" DockPanel.Dock="Right" Click="CheckVideo"/>
-                        <TextBlock Text="视频取句" FontWeight="Bold" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="VideoStatus" VerticalAlignment="Center" Margin="10,0" Foreground="{DynamicResource Accent}"/>
-                    </DockPanel>
-                    <TextBlock x:Name="VideoIssue" Style="{StaticResource Status}" Foreground="{DynamicResource Secondary}"/>
-                    <Expander x:Name="Troubleshooting" Header="取句排查" Margin="0,6,0,0">
-                        <TextBlock Style="{StaticResource Note}" Text="请保持视频窗口可见，确认英文字幕已开启。受保护的画面可能无法取帧。可在「本地取句」切换系统 OCR，或直接粘贴英文台词。"/>
-                    </Expander>
-                    <Border Style="{StaticResource SectionRule}"/>
+                    <StackPanel x:Name="VideoWarning" Visibility="Collapsed">
+                        <DockPanel>
+                            <Button x:Name="RecheckVideo" Content="重新检测" DockPanel.Dock="Right" Click="CheckVideo"
+                                    VerticalAlignment="Center" Margin="12,0,0,0"/>
+                            <TextBlock x:Name="VideoIssue" TextWrapping="Wrap" Foreground="{DynamicResource Warning}"
+                                       VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+                        </DockPanel>
+                        <Border Style="{StaticResource SectionRule}"/>
+                    </StackPanel>
                     <Expander x:Name="Shortcuts" Header="视频快捷键">
                         <StackPanel>
                             <StackPanel x:Name="ShortcutRows"/>
@@ -321,6 +320,8 @@
                     <StackPanel>
                         <TextBlock Style="{StaticResource Note}" Text="最近 10 次操作，仅在内存中保留。截图精读含取帧和识别，所有耗时均不含屏幕绘制。"/>
                         <TextBlock x:Name="Entries" TextWrapping="Wrap" LineHeight="22" Margin="0,12,0,0"/>
+                        <TextBlock x:Name="VideoHelp" Style="{StaticResource Note}" Margin="0,12,0,0"
+                                   Text="取不到台词时，请保持视频窗口可见并开启英文字幕。受保护的画面可能无法取帧。可在「本地取句」切换 OCR。"/>
                     </StackPanel>
                 </Expander>
                 </StackPanel>

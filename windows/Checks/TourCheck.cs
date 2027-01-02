@@ -218,12 +218,13 @@ internal static class TourCheck
         var api = new SetupApi();
         using var client = new HttpClient(api);
         string? issue = null;
+        TaskCompletionSource<string?>? pendingVideo = null;
         async Task<MainWindow> Start(bool compact = false)
         {
             var host = new MainWindow(store, () => null, dataFolder: folder, memoHandler: api,
                 register: (chord, _) => chord == VideoChord.Study ? throw new System.ComponentModel.Win32Exception(1409) : new MemoryStream())
             {
-                SettingsTransport = client, VideoCheck = _ => Task.FromResult(issue),
+                SettingsTransport = client, VideoCheck = _ => pendingVideo?.Task ?? Task.FromResult(issue),
                 Width = compact ? 492 : 536, Height = compact ? 610 : 719
             };
             host.StartOnboarding();
@@ -364,19 +365,52 @@ internal static class TourCheck
         main.Close();
         main = await Start();
         Require(main.Tour == null, "Configured upgrade interrupted");
+        pendingVideo = new(TaskCreationOptions.RunContinuationsAsynchronously);
         Click(main.Settings);
         var page = main.Preferences!;
-        Require(!page.Troubleshooting.IsExpanded && page.ShowTray.IsChecked == true, "Preference defaults");
+        await Until(() => !page.RecheckVideo.IsEnabled, "initial video check");
+        main.UpdateLayout();
+        double ShortcutTop() => page.Shortcuts.TranslatePoint(new Point(), page.Preferences).Y;
+        double initialTop = ShortcutTop();
+        Require(!page.VideoWarning.IsVisible && !page.VideoHelp.IsVisible && page.ShowTray.IsChecked == true,
+            "Video check flashed or preferences changed");
+        pendingVideo.SetResult(null);
+        pendingVideo = null;
+        await Until(() => page.RecheckVideo.IsEnabled, "healthy video check");
+        main.UpdateLayout();
+        Require(!page.VideoWarning.IsVisible && initialTop == ShortcutTop() &&
+            initialTop == ((Border)page.Preferences.Children[0]).DesiredSize.Height, "Healthy video check left a gap");
         page.ShowTray.IsChecked = false;
         page.ShowTray.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        page.RecheckVideo.BringIntoView();
-        await Task.Delay(60);
+        if (directory != null) await Task.Delay(400);
         main.ApplyTheme(true);
         Capture(main, directory, "permission-on");
         main.ApplyTheme(false);
+        Capture(main, directory, "video-healthy");
+        Click(main.ReturnToStudy);
         issue = "Windows 当前不支持窗口取帧。";
-        Click(page.RecheckVideo);
+        Click(main.Settings);
+        page = main.Preferences!;
+        await Until(() => page.VideoWarning.IsVisible, "failed video check");
+        if (directory != null) await Task.Delay(400);
         Capture(main, directory, "permission-off");
+        Require(page.VideoIssue.Text.Contains(issue) && page.VideoIssue.Text.Contains("粘贴") &&
+            page.RecheckVideo.IsVisible && ShortcutTop() > initialTop, "Missing actionable video failure");
+        pendingVideo = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Click(page.RecheckVideo);
+        Require(!page.RecheckVideo.IsEnabled && page.VideoWarning.IsVisible, "Retry dropped the failure or remained clickable");
+        pendingVideo.SetResult(null);
+        pendingVideo = null;
+        issue = null;
+        await Until(() => !page.VideoWarning.IsVisible, "video recovery");
+        Capture(main, directory, "video-recovered");
+        Require(ShortcutTop() == initialTop && !page.RecheckVideo.IsVisible, "Retry left an empty section");
+        page.Diagnostics.IsExpanded = true;
+        await Until(() => page.VideoHelp.IsVisible, "video tips under diagnostics");
+        page.SettingsScroll.ScrollToEnd();
+        if (directory != null) await Task.Delay(400);
+        Capture(main, directory, "video-diagnostics");
+        page.Diagnostics.IsExpanded = false;
         page.ShowTray.BringIntoView();
         page.SettingsScroll.ScrollToEnd();
         await Task.Delay(60);
